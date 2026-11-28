@@ -60,6 +60,9 @@ export function normalizeThemeCatalog(raw) {
       size,
       sha256: e.sha256,
       preview: normalizePreview(e.preview),
+      // Ce que le décor animé montre, pour l'annoncer avant l'installation :
+      // 'weather' (suit la météo), 'animated', ou '' (couleurs seules).
+      decor: e.decor === 'weather' || e.decor === 'animated' ? e.decor : '',
     });
   }
   return { version: 1, themes };

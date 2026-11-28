@@ -8,6 +8,22 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.22.0] — 2026-11-28
+
+### Ajouté
+- **Thèmes animés** : un thème peut maintenant décrire sa propre animation
+  (neige, feuilles, pétales, pluie sur une vitre, soleil, nuages, brume,
+  étoiles, éclairs…), avec ses propres formes s'il le veut. Une nouvelle
+  animation se publie dans le catalogue de la communauté **sans mise à jour
+  d'Orbit**. Le thème ne contient jamais de code, seulement des valeurs.
+  Format décrit dans le guide des thèmes (§ 8).
+- **Sept nouveaux thèmes** dans Réglages → Apparence → Thèmes de la
+  communauté : Hiver, Été, Automne, Printemps, Pluie sur la vitre,
+  Pare-brise (avec essuie-glace) et **Météo vivante**, dont le décor suit le
+  temps de votre ville heure par heure, de jour comme de nuit.
+- Les thèmes animés sont signalés dans le sélecteur et dans le catalogue ;
+  choisir un thème météo sans ville réglée propose de la saisir sur place.
+
 ## [1.21.11] — 2026-11-27
 
 ### Corrigé

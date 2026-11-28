@@ -31,6 +31,7 @@ import {
   SKINS,
   checkContrast,
 } from './themes.js';
+import { parseDecor } from './ambient.js';
 
 // Version du format. Elle existe pour qu'un fichier écrit aujourd'hui puisse
 // être reconnu — ou refusé avec un message clair — par une version future
@@ -261,6 +262,13 @@ export function parseTheme(text) {
 
   const traits = validateTraits(raw.traits, errors);
 
+  // Décor animé (facultatif) : décrit en couches, jamais en code. Voir
+  // src/lib/ambient.js et le § 8 du guide (docs/guide-themes.md).
+  const parsedDecor = parseDecor(raw.decor);
+  errors.push(...parsedDecor.errors);
+  warnings.push(...parsedDecor.warnings);
+  const decor = parsedDecor.decor;
+
   if (errors.length) return { ok: false, theme: null, errors, warnings };
 
   const theme = {
@@ -271,6 +279,7 @@ export function parseTheme(text) {
     traits,
     ...(dark ? { dark } : {}),
     ...(light ? { light } : {}),
+    ...(decor ? { decor } : {}),
   };
 
   // Contraste : on avertit, paire par paire, sans refuser.
@@ -306,6 +315,7 @@ export function exportTheme(skin, customThemes = null) {
       traits: custom.traits || {},
       dark: custom.dark,
       light: custom.light,
+      decor: custom.decor,
     });
   }
 
@@ -325,7 +335,7 @@ function suffixId(id) {
   return `${String(id).slice(0, 25)}-copie`;
 }
 
-function serialize({ id, name, author, description, traits, dark, light }) {
+function serialize({ id, name, author, description, traits, dark, light, decor }) {
   const body = {
     orbitTheme: THEME_FORMAT,
     id,
@@ -335,6 +345,7 @@ function serialize({ id, name, author, description, traits, dark, light }) {
     traits,
     ...(dark ? { dark } : {}),
     ...(light ? { light } : {}),
+    ...(decor ? { decor } : {}),
   };
   return `${JSON.stringify(body, null, 2)}\n`;
 }

@@ -7,8 +7,7 @@ import { useDismiss } from '../../lib/useDismiss';
 import {
   describeWeather as describe,
   readWeatherCache,
-  writeWeatherCache,
-  fetchWeather,
+  loadWeather,
 } from '../../lib/weather';
 
 // Météo via Open-Meteo : la logique (codes WMO, cache, appel API) vit dans
@@ -56,11 +55,12 @@ export default function WeatherWidget({ placement = 'top', align = 'right-0' }) 
       }
       if (alive) setState('loading');
       try {
-        const payload = await fetchWeather(city, units);
+        // Chargeur partagé : un seul appel même si le décor d'un thème météo
+        // demande le même relevé au même moment. Il écrit le cache lui-même.
+        const payload = await loadWeather(city, units, { force: true });
         if (!alive) return;
         setData(payload);
         setState('idle');
-        writeWeatherCache(city, units, payload);
       } catch {
         if (alive) setState('error');
       }

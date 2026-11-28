@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Palette, Upload, Download, Trash2, AlertTriangle, Check, Sun, Moon, Monitor, Users, RefreshCw, Share2 } from 'lucide-react';
+import { Palette, Upload, Download, Trash2, AlertTriangle, Check, Sun, Moon, Monitor, Users, RefreshCw, Share2, Sparkles, CloudSun } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useT } from '../lib/i18n';
@@ -10,6 +10,7 @@ import {
   resolveTheme,
 } from '../lib/themes';
 import { exportTheme, parseTheme, removeTheme, themeFileName, upsertTheme } from '../lib/customTheme';
+import { decorUsesWeather } from '../lib/ambient';
 
 // ---------------------------------------------------------------------------
 // Réglages → Apparence → Thème.
@@ -134,8 +135,17 @@ export default function ThemePicker() {
 
   const entries = [
     ...SKIN_META.map((meta) => ({ id: meta.id, name: meta.name, desc: t(meta.descKey), custom: false })),
-    ...custom.map((c) => ({ id: c.id, name: c.name, desc: t('st.skin.imported'), custom: true })),
+    ...custom.map((c) => ({
+      id: c.id,
+      name: c.name,
+      desc: c.decor
+        ? t(decorUsesWeather(c.decor) ? 'st.skin.weatherThemed' : 'st.skin.animated')
+        : t('st.skin.imported'),
+      custom: true,
+      decor: c.decor ? (decorUsesWeather(c.decor) ? 'weather' : 'animated') : '',
+    })),
   ];
+  const activeCustom = custom.find((c) => c.id === skin);
 
   const pick = (id) => updateSettings({ themeSkin: id, themeMode: mode });
   const pickMode = (value) => updateSettings({ themeSkin: skin, themeMode: value });
@@ -217,6 +227,7 @@ export default function ThemePicker() {
               <ThemeSwatch theme={preview} />
               <div className="flex items-center gap-1 mt-2 min-w-0">
                 <span className="text-sm font-medium truncate flex-1">{entry.name}</span>
+                {entry.decor && <DecorIcon kind={entry.decor} />}
                 {active && <Check size={14} className="text-accent-primary flex-shrink-0" />}
                 {entry.custom && (
                   <span
@@ -239,6 +250,14 @@ export default function ThemePicker() {
           );
         })}
       </div>
+
+      {/* Thème qui suit la météo : il lui faut une ville. */}
+      {decorUsesWeather(activeCustom?.decor) && (
+        <WeatherCityPrompt
+          city={(settings.weather?.city || '').trim()}
+          onSave={(city) => updateSettings({ weather: { ...settings.weather, city } })}
+        />
+      )}
 
       {/* Ambiance */}
       <h5 className="text-xs font-semibold text-text-muted uppercase mt-5 mb-2">
@@ -428,7 +447,10 @@ function CommunityThemes({ custom, skin, previewMode, onInstalled, onError, onUs
                     <div className="h-12 w-16 shrink-0 rounded-lg bg-bg-hover" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">{entry.name}</div>
+                    <div className="text-sm font-medium truncate flex items-center gap-1">
+                      <span className="truncate">{entry.name}</span>
+                      {entry.decor && <DecorIcon kind={entry.decor} />}
+                    </div>
                     <div className="text-[11px] text-text-muted truncate">
                       {entry.author ? t('st.community.by', { author: entry.author }) : ''}
                     </div>
@@ -453,6 +475,64 @@ function CommunityThemes({ custom, skin, previewMode, onInstalled, onError, onUs
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Pastille « thème animé » / « suit la météo », sur les vignettes et dans le
+// catalogue : on sait avant d'installer qu'il y a une animation.
+function DecorIcon({ kind }) {
+  const t = useT();
+  const label = t(kind === 'weather' ? 'st.community.weather' : 'st.community.animated');
+  const Icon = kind === 'weather' ? CloudSun : Sparkles;
+  return (
+    <span title={label} aria-label={label} className="flex-shrink-0 text-accent-primary">
+      <Icon size={13} />
+    </span>
+  );
+}
+
+// Le thème actif suit la météo. Sans ville, on la demande ICI, au moment où
+// l'on choisit le thème : renvoyer vers un autre réglage ferait croire que le
+// thème est cassé (il afficherait un ciel dégagé pour toujours).
+function WeatherCityPrompt({ city, onSave }) {
+  const t = useT();
+  const [value, setValue] = useState('');
+  if (city) {
+    return (
+      <p className="mt-3 text-xs text-text-muted flex items-center gap-1.5">
+        <CloudSun size={13} className="text-accent-primary flex-shrink-0" />
+        {t('st.skin.weatherOn', { city })}
+      </p>
+    );
+  }
+  const save = () => {
+    const next = value.trim();
+    if (next) onSave(next);
+  };
+  return (
+    <div className="mt-3 p-3 rounded-lg border border-accent-primary/40 bg-accent-primary/10">
+      <div className="flex items-start gap-2 text-sm">
+        <CloudSun size={16} className="text-accent-primary flex-shrink-0 mt-0.5" />
+        <p className="text-text-secondary">{t('st.skin.weatherNeed')}</p>
+      </div>
+      <form
+        className="flex gap-2 mt-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={t('st.skin.weatherCity')}
+          className="input flex-1 min-w-0"
+        />
+        <button type="submit" disabled={!value.trim()} className="btn btn-primary btn-sm">
+          {t('st.skin.weatherSave')}
+        </button>
+      </form>
     </div>
   );
 }

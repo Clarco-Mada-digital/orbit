@@ -69,6 +69,7 @@ export function buildThemeCatalog(dir = DIR) {
       sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
       modes: Object.keys(preview),
       preview,
+      ...(theme.decor ? { decor: theme.decor.weather ? 'weather' : 'animated' } : {}),
     });
   }
   return { errors, catalog: { version: 1, themes } };

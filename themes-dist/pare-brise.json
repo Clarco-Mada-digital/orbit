@@ -1,0 +1,135 @@
+{
+  "orbitTheme": 1,
+  "id": "pare-brise",
+  "name": "Pare-brise",
+  "author": "Équipe Orbit",
+  "description": "Route de nuit sous l’averse : feux arrière flous, pluie sur le pare-brise et un essuie-glace qui passe régulièrement.",
+  "traits": {
+    "radiusCard": "10px",
+    "radiusControl": "6px",
+    "shadowCard": "0 10px 24px -12px rgb(0 0 0 / 0.6)",
+    "glow": 0.6,
+    "font": "Exo 2",
+    "tracking": "0.02em",
+    "texture": "none"
+  },
+  "dark": {
+    "bgPrimary": "#0b0d12",
+    "bgSecondary": "#10131a",
+    "bgElevated": "#171b24",
+    "bgHover": "#1f2430",
+    "textPrimary": "#eef0f4",
+    "textSecondary": "#b5bac6",
+    "textMuted": "#878e9c",
+    "border": "#232836",
+    "borderLight": "#2d3344",
+    "accent": "#ff9f43"
+  },
+  "light": {
+    "bgPrimary": "#eceff3",
+    "bgSecondary": "#f9fafb",
+    "bgElevated": "#e1e5eb",
+    "bgHover": "#d4d9e1",
+    "textPrimary": "#14181f",
+    "textSecondary": "#3c4350",
+    "textMuted": "#5f6674",
+    "border": "#c8ced8",
+    "borderLight": "#b6bdc9",
+    "accent": "#b85c00"
+  },
+  "decor": {
+    "layers": [
+      {
+        "type": "gradient",
+        "colors": [
+          "#00000000",
+          "#00000000",
+          "#ff3b3014"
+        ],
+        "angle": 180,
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "circle",
+        "colors": [
+          "#ff3b30",
+          "#ff6b4a",
+          "#ffb347",
+          "#fff1c1"
+        ],
+        "density": 0.16,
+        "size": [
+          14,
+          40
+        ],
+        "speed": [
+          0,
+          0
+        ],
+        "fade": true,
+        "alpha": [
+          0.16,
+          0.32
+        ],
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "streak",
+        "colors": [
+          "#c9d6e6"
+        ],
+        "density": 3.5,
+        "size": [
+          14,
+          28
+        ],
+        "speed": [
+          560,
+          760
+        ],
+        "angle": 96,
+        "spread": 4,
+        "alpha": [
+          0.2,
+          0.2
+        ]
+      },
+      {
+        "type": "droplets",
+        "density": 24,
+        "size": [
+          3,
+          14
+        ],
+        "color": "#d9e6f5",
+        "slide": 0.3,
+        "wiper": 14,
+        "wiperColor": "#0d0f14",
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "droplets",
+        "density": 24,
+        "size": [
+          3,
+          14
+        ],
+        "color": "#6c7a8c",
+        "slide": 0.3,
+        "wiper": 14,
+        "wiperColor": "#1c2029",
+        "modes": [
+          "light"
+        ]
+      }
+    ]
+  }
+}

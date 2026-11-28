@@ -18,6 +18,8 @@
 // hasard : deux lancements doivent donner exactement le même décor.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useStore } from '../stores/useStore';
+import AmbientDecor from './ambient/AmbientDecor';
 
 // --- Noël : flocons -------------------------------------------------------
 // Deux familles : des flocons proches, plus gros et plus rapides, et des
@@ -155,11 +157,20 @@ function useSkin() {
   return useSyncExternalStore(subscribeSkin, readSkin, () => '');
 }
 
+// Décor DÉCRIT par un thème importé ou installé depuis le catalogue (champ
+// `decor`, voir src/lib/ambient.js). Le sélecteur ne relit que ce thème : un
+// changement d'un autre réglage ne fait pas de rendu ici.
+function useCustomDecor(skin) {
+  return useStore((s) => (s.settings?.customThemes || []).find((c) => c?.id === skin)?.decor || null);
+}
+
 // Décor plein écran. Quand une app occupe la page, le CSS découpe la couche
 // (voir `[data-decor='chrome']` dans index.css) pour ne garder que l'en-tête
 // et le pied de fenêtre — et y fige les mouvements (voir plus bas).
 export default function ThemeDecor() {
   const skin = useSkin();
+  const customDecor = useCustomDecor(skin);
+  if (customDecor) return <AmbientDecor decor={customDecor} />;
   if (skin === 'noel') {
     return (
       <div className="orbit-snow" aria-hidden="true">
@@ -529,6 +540,8 @@ function TechNetwork({ side = false }) {
 // découpe plein écran laisse volontairement vide.
 export function ThemeSideDecor() {
   const skin = useSkin();
+  const customDecor = useCustomDecor(skin);
+  if (customDecor) return <AmbientDecor decor={customDecor} side />;
   if (skin === 'noel') {
     return (
       <div className="orbit-snow-side" aria-hidden="true">

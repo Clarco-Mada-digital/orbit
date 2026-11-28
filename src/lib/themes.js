@@ -403,6 +403,8 @@ export function resolveTheme(skin, mode, prefersLight = false, customThemes = nu
       traits: { ...TRAITS[DEFAULT_SKIN], ...(custom.traits || {}) },
       custom: true,
       name: custom.name || id,
+      // Décor animé décrit par le thème (src/lib/ambient.js), ou null.
+      decor: custom.decor || null,
     };
   }
 
@@ -413,6 +415,7 @@ export function resolveTheme(skin, mode, prefersLight = false, customThemes = nu
     traits: TRAITS[id],
     custom: false,
     name: SKIN_META.find((m) => m.id === id)?.name || id,
+    decor: null,
   };
 }
 

@@ -1,0 +1,128 @@
+{
+  "orbitTheme": 1,
+  "id": "printemps",
+  "name": "Printemps",
+  "author": "Équipe Orbit",
+  "description": "Rose cerisier et blanc tendre ; des pétales de sakura que le vent emporte en travers de la fenêtre.",
+  "traits": {
+    "radiusCard": "18px",
+    "radiusControl": "12px",
+    "shadowCard": "0 10px 26px -12px rgb(60 10 40 / 0.35)",
+    "glow": 0.45,
+    "font": "Quicksand",
+    "texture": "glow"
+  },
+  "dark": {
+    "bgPrimary": "#1a1219",
+    "bgSecondary": "#211720",
+    "bgElevated": "#2b1e2a",
+    "bgHover": "#372636",
+    "textPrimary": "#f8ecf3",
+    "textSecondary": "#d7bfcd",
+    "textMuted": "#a88f9d",
+    "border": "#3b2a39",
+    "borderLight": "#4a3548",
+    "accent": "#ff9ec7"
+  },
+  "light": {
+    "bgPrimary": "#fdf6f8",
+    "bgSecondary": "#ffffff",
+    "bgElevated": "#f8eaf0",
+    "bgHover": "#f2dde6",
+    "textPrimary": "#2b1622",
+    "textSecondary": "#5c3a4d",
+    "textMuted": "#7d5d6e",
+    "border": "#ecd5df",
+    "borderLight": "#e1c2d0",
+    "accent": "#b8336a"
+  },
+  "decor": {
+    "layers": [
+      {
+        "type": "glow",
+        "x": 0.0,
+        "y": 0.0,
+        "radius": 0.55,
+        "color": "#ffb6d5",
+        "opacity": 0.16
+      },
+      {
+        "type": "particles",
+        "shape": "petal",
+        "colors": [
+          "#ffc4dd",
+          "#ffb0cf",
+          "#ffe1ec",
+          "#f7a1c4"
+        ],
+        "density": 2.6,
+        "size": [
+          8,
+          15
+        ],
+        "speed": [
+          30,
+          60
+        ],
+        "angle": 60,
+        "spread": 25,
+        "sway": 30,
+        "swayPeriod": [
+          2.5,
+          5
+        ],
+        "spin": [
+          40,
+          140
+        ],
+        "tumble": true,
+        "depth": true,
+        "alpha": [
+          0.7,
+          1
+        ],
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "petal",
+        "colors": [
+          "#f59ac0",
+          "#ee86b2",
+          "#f7b5cf"
+        ],
+        "density": 2.6,
+        "size": [
+          8,
+          15
+        ],
+        "speed": [
+          30,
+          60
+        ],
+        "angle": 60,
+        "spread": 25,
+        "sway": 30,
+        "swayPeriod": [
+          2.5,
+          5
+        ],
+        "spin": [
+          40,
+          140
+        ],
+        "tumble": true,
+        "depth": true,
+        "alpha": [
+          0.7,
+          1
+        ],
+        "modes": [
+          "light"
+        ]
+      }
+    ]
+  }
+}

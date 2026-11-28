@@ -1,0 +1,123 @@
+{
+  "orbitTheme": 1,
+  "id": "automne",
+  "name": "Automne",
+  "author": "Équipe Orbit",
+  "description": "Rouille, ocre et bois brun ; des feuilles d’érable qui tombent en tournoyant dans la lumière basse d’octobre.",
+  "traits": {
+    "radiusCard": "14px",
+    "radiusControl": "9px",
+    "shadowCard": "0 10px 24px -10px rgb(20 8 0 / 0.55)",
+    "glow": 0.35,
+    "font": "Lora",
+    "texture": "glow"
+  },
+  "dark": {
+    "bgPrimary": "#1a100b",
+    "bgSecondary": "#22150e",
+    "bgElevated": "#2d1c12",
+    "bgHover": "#3a2517",
+    "textPrimary": "#f6e9dc",
+    "textSecondary": "#d5bba3",
+    "textMuted": "#a88d75",
+    "border": "#3f2a1b",
+    "borderLight": "#503623",
+    "accent": "#ee8a3c"
+  },
+  "light": {
+    "bgPrimary": "#fbf4ea",
+    "bgSecondary": "#fffaf3",
+    "bgElevated": "#f4e7d5",
+    "bgHover": "#ecdac2",
+    "textPrimary": "#2d1a0d",
+    "textSecondary": "#5e3d22",
+    "textMuted": "#80603f",
+    "border": "#e6d1b5",
+    "borderLight": "#d9bf9c",
+    "accent": "#b4441b"
+  },
+  "decor": {
+    "layers": [
+      {
+        "type": "glow",
+        "x": 0.05,
+        "y": 1.05,
+        "radius": 0.65,
+        "color": "#ff9a3c",
+        "opacity": 0.2
+      },
+      {
+        "type": "particles",
+        "shape": "leaf",
+        "colors": [
+          "#c9692a",
+          "#e0a040",
+          "#7d4a20"
+        ],
+        "density": 1.2,
+        "size": [
+          10,
+          18
+        ],
+        "speed": [
+          35,
+          70
+        ],
+        "angle": 85,
+        "spread": 25,
+        "sway": 45,
+        "swayPeriod": [
+          3,
+          7
+        ],
+        "spin": [
+          30,
+          110
+        ],
+        "tumble": true,
+        "depth": true,
+        "alpha": [
+          0.7,
+          1
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "maple",
+        "colors": [
+          "#d9481c",
+          "#ec7a26",
+          "#f2a93b",
+          "#a8341a",
+          "#8c5a2b"
+        ],
+        "density": 1.7,
+        "size": [
+          15,
+          28
+        ],
+        "speed": [
+          40,
+          85
+        ],
+        "angle": 85,
+        "spread": 25,
+        "sway": 55,
+        "swayPeriod": [
+          3,
+          7
+        ],
+        "spin": [
+          30,
+          120
+        ],
+        "tumble": true,
+        "depth": true,
+        "alpha": [
+          0.8,
+          1
+        ]
+      }
+    ]
+  }
+}

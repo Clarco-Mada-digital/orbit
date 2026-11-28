@@ -85,6 +85,51 @@ export function writeWeatherCache(city, units, data) {
   } catch {
     /* quota : tant pis, on reviendra à l'API */
   }
+  // Prévient les autres lecteurs de la même fenêtre (le décor des thèmes
+  // météo) : l'événement `storage` ne part que vers les AUTRES fenêtres.
+  try {
+    globalThis.dispatchEvent?.(new Event(WEATHER_EVENT));
+  } catch {
+    /* hors navigateur (tests) : personne à prévenir */
+  }
+}
+
+export const WEATHER_EVENT = 'orbit-weather';
+
+// Dernier relevé connu pour cette ville, QUEL QUE SOIT son âge. Le widget
+// veut un relevé frais (readWeatherCache) ; un décor de thème préfère un ciel
+// d'hier à pas de ciel du tout, le temps qu'un nouveau relevé arrive.
+export function readLastWeather(city, units) {
+  if (!city) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null');
+    if (raw && raw.key === cacheKey(city, units) && raw.data) return raw.data;
+  } catch {
+    /* cache illisible */
+  }
+  return null;
+}
+
+// Relevé frais si le cache le permet, sinon un appel — UN SEUL à la fois
+// pour une même ville : le widget de l'en-tête et le décor du thème météo
+// démarrent ensemble, ils ne doivent pas doubler la requête.
+const inFlight = new Map();
+export function loadWeather(city, units, { force = false } = {}) {
+  if (!city) return Promise.resolve(null);
+  if (!force) {
+    const cached = readWeatherCache(city, units);
+    if (cached) return Promise.resolve(cached);
+  }
+  const key = cacheKey(city, units);
+  if (inFlight.has(key)) return inFlight.get(key);
+  const promise = fetchWeather(city, units)
+    .then((payload) => {
+      writeWeatherCache(city, units, payload);
+      return payload;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, promise);
+  return promise;
 }
 
 // Va chercher la météo. Lève une erreur si la ville est introuvable ou si
@@ -98,8 +143,12 @@ export async function fetchWeather(city, units) {
   if (!place) throw new Error('ville introuvable');
   const w = await fetch(
     `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
-      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day` +
       `&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto` +
+      // Heure par heure sur 48 h (≈ 1 Ko) : le décor des thèmes météo y lit
+      // le temps de L'HEURE EN COURS, alors que le relevé n'est renouvelé
+      // que toutes les 12 heures (voir conditionsAt dans ambient.js).
+      `&hourly=weather_code,is_day&forecast_hours=48` +
       `&temperature_unit=${unit}&wind_speed_unit=${unit === 'fahrenheit' ? 'mph' : 'kmh'}`
   ).then((r) => r.json());
   if (!w?.current) throw new Error('météo indisponible');
@@ -107,6 +156,8 @@ export async function fetchWeather(city, units) {
     place: `${place.name}${place.country_code ? `, ${place.country_code}` : ''}`,
     current: w.current,
     daily: w.daily,
+    hourly: w.hourly,
+    utcOffset: w.utc_offset_seconds,
     windUnit: unit === 'fahrenheit' ? 'mph' : 'km/h',
     tempUnit: unit === 'fahrenheit' ? '°F' : '°C',
   };

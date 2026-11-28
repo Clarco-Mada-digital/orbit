@@ -1,0 +1,146 @@
+{
+  "orbitTheme": 1,
+  "id": "pluie",
+  "name": "Pluie sur la vitre",
+  "author": "Équipe Orbit",
+  "description": "Gris ardoise d’un jour de pluie : des gouttes se posent sur la vitre, fusionnent et coulent, devant les lumières floues de la ville.",
+  "traits": {
+    "radiusCard": "12px",
+    "radiusControl": "8px",
+    "shadowCard": "0 10px 24px -12px rgb(0 0 0 / 0.55)",
+    "glow": 0.25,
+    "font": "IBM Plex Sans",
+    "texture": "none"
+  },
+  "dark": {
+    "bgPrimary": "#0e141b",
+    "bgSecondary": "#131b24",
+    "bgElevated": "#1a2430",
+    "bgHover": "#222e3c",
+    "textPrimary": "#e4ecf3",
+    "textSecondary": "#aebccb",
+    "textMuted": "#8293a5",
+    "border": "#253242",
+    "borderLight": "#2f3f52",
+    "accent": "#7cc4e8"
+  },
+  "light": {
+    "bgPrimary": "#eef2f6",
+    "bgSecondary": "#fbfcfd",
+    "bgElevated": "#e3e9ef",
+    "bgHover": "#d7dfe7",
+    "textPrimary": "#121c26",
+    "textSecondary": "#3a4a5a",
+    "textMuted": "#5c6b7a",
+    "border": "#c9d3dd",
+    "borderLight": "#b7c3cf",
+    "accent": "#2a6f97"
+  },
+  "decor": {
+    "layers": [
+      {
+        "type": "particles",
+        "shape": "circle",
+        "colors": [
+          "#f2b56b",
+          "#e8775b",
+          "#7cc4e8",
+          "#d9d27a"
+        ],
+        "density": 0.12,
+        "size": [
+          18,
+          46
+        ],
+        "speed": [
+          0,
+          0
+        ],
+        "fade": true,
+        "alpha": [
+          0.12,
+          0.26
+        ],
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "streak",
+        "colors": [
+          "#b8d4ea"
+        ],
+        "density": 4,
+        "size": [
+          12,
+          26
+        ],
+        "speed": [
+          520,
+          720
+        ],
+        "angle": 100,
+        "spread": 4,
+        "alpha": [
+          0.22,
+          0.22
+        ],
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "streak",
+        "colors": [
+          "#6f8aa3"
+        ],
+        "density": 4,
+        "size": [
+          12,
+          26
+        ],
+        "speed": [
+          520,
+          720
+        ],
+        "angle": 100,
+        "spread": 4,
+        "alpha": [
+          0.25,
+          0.25
+        ],
+        "modes": [
+          "light"
+        ]
+      },
+      {
+        "type": "droplets",
+        "density": 26,
+        "size": [
+          3,
+          15
+        ],
+        "color": "#cfe6ff",
+        "slide": 0.45,
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "droplets",
+        "density": 26,
+        "size": [
+          3,
+          15
+        ],
+        "color": "#6f8ba6",
+        "slide": 0.45,
+        "modes": [
+          "light"
+        ]
+      }
+    ]
+  }
+}

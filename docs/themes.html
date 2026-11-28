@@ -305,6 +305,13 @@
           by.textContent = `par ${theme.author}`;
           meta.append(by);
         }
+        // Décor animé décrit par le thème (guide § 8).
+        if (theme.decor === 'weather' || theme.decor === 'animated') {
+          const anim = document.createElement('span');
+          anim.className = 'tag';
+          anim.textContent = theme.decor === 'weather' ? '☁ suit la météo' : '✦ animé';
+          meta.append(anim);
+        }
         const desc = document.createElement('p');
         desc.className = 'ext-desc';
         desc.textContent = theme.description || '';

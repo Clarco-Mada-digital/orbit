@@ -1,0 +1,170 @@
+{
+  "orbitTheme": 1,
+  "id": "ete",
+  "name": "Été",
+  "author": "Équipe Orbit",
+  "description": "Lagon le soir, sable le jour : un soleil qui rayonne, du pollen qui flotte et des feuilles vertes portées par la brise.",
+  "traits": {
+    "radiusCard": "18px",
+    "radiusControl": "12px",
+    "shadowCard": "0 10px 26px -12px rgb(40 24 0 / 0.4)",
+    "glow": 0.5,
+    "font": "Poppins",
+    "texture": "glow"
+  },
+  "dark": {
+    "bgPrimary": "#0c1a1f",
+    "bgSecondary": "#102329",
+    "bgElevated": "#163039",
+    "bgHover": "#1d3c47",
+    "textPrimary": "#f4efe3",
+    "textSecondary": "#c9d4cf",
+    "textMuted": "#93a8a6",
+    "border": "#234550",
+    "borderLight": "#2d5663",
+    "accent": "#ffc857"
+  },
+  "light": {
+    "bgPrimary": "#fff8ec",
+    "bgSecondary": "#ffffff",
+    "bgElevated": "#fbefd9",
+    "bgHover": "#f6e4c4",
+    "textPrimary": "#2a1d0e",
+    "textSecondary": "#5c4528",
+    "textMuted": "#7c6343",
+    "border": "#efdcbc",
+    "borderLight": "#e5cca3",
+    "accent": "#b4500b"
+  },
+  "decor": {
+    "layers": [
+      {
+        "type": "glow",
+        "x": 0.9,
+        "y": 0.0,
+        "radius": 0.55,
+        "color": "#ffd27a",
+        "rays": 14,
+        "raySpin": 2,
+        "pulse": 10,
+        "opacity": 0.24,
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "glow",
+        "x": 0.9,
+        "y": 0.0,
+        "radius": 0.55,
+        "color": "#ffb340",
+        "rays": 14,
+        "raySpin": 2,
+        "pulse": 10,
+        "opacity": 0.3,
+        "modes": [
+          "light"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "circle",
+        "colors": [
+          "#fff3c4",
+          "#ffe08a"
+        ],
+        "density": 5,
+        "size": [
+          2.5,
+          5.5
+        ],
+        "speed": [
+          4,
+          14
+        ],
+        "angle": -80,
+        "spread": 70,
+        "sway": 20,
+        "swayPeriod": [
+          3,
+          7
+        ],
+        "fade": true,
+        "alpha": [
+          0.4,
+          0.9
+        ],
+        "modes": [
+          "dark"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "circle",
+        "colors": [
+          "#d99a1e",
+          "#e8b04a"
+        ],
+        "density": 5,
+        "size": [
+          2.5,
+          5.5
+        ],
+        "speed": [
+          4,
+          14
+        ],
+        "angle": -80,
+        "spread": 70,
+        "sway": 20,
+        "swayPeriod": [
+          3,
+          7
+        ],
+        "fade": true,
+        "alpha": [
+          0.4,
+          0.8
+        ],
+        "modes": [
+          "light"
+        ]
+      },
+      {
+        "type": "particles",
+        "shape": "leaf",
+        "colors": [
+          "#6fbf5a",
+          "#4f9d3f",
+          "#9ccf62"
+        ],
+        "density": 1.3,
+        "size": [
+          13,
+          24
+        ],
+        "speed": [
+          30,
+          55
+        ],
+        "angle": 70,
+        "spread": 20,
+        "sway": 40,
+        "swayPeriod": [
+          3,
+          6
+        ],
+        "spin": [
+          20,
+          70
+        ],
+        "tumble": true,
+        "depth": true,
+        "alpha": [
+          0.75,
+          1
+        ]
+      }
+    ]
+  }
+}

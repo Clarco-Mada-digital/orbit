@@ -460,6 +460,7 @@
 .orbit-snow,
 .orbit-cosmos,
 .orbit-network,
+.orbit-ambient,
 .orbit-snow-side,
 .orbit-cosmos-side,
 .orbit-network-side {
@@ -468,7 +469,10 @@
 
 [data-skin='noel'] .orbit-snow,
 [data-skin='aurore'] .orbit-cosmos,
-[data-skin='tech'] .orbit-network {
+[data-skin='tech'] .orbit-network,
+/* Décor décrit par un thème (ambient/AmbientDecor.jsx) : il n'est monté que
+   si le thème actif en a un, inutile de le conditionner au thème ici. */
+.orbit-ambient {
   display: block;
   position: fixed;
   inset: 0;
@@ -491,9 +495,11 @@
 [data-decor='full'] .orbit-snow,
 [data-decor='full'] .orbit-cosmos,
 [data-decor='full'] .orbit-network,
+[data-decor='full'] .orbit-ambient,
 [data-decor='chrome'] .orbit-snow,
 [data-decor='chrome'] .orbit-cosmos,
-[data-decor='chrome'] .orbit-network {
+[data-decor='chrome'] .orbit-network,
+[data-decor='chrome'] .orbit-ambient {
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
   /* `max(…, 8px)` : même sans barre du bas, la guirlande garde sa place au
@@ -509,7 +515,8 @@
 /* Accueil : on ajoute la zone de contenu (à droite de la sidebar). */
 [data-decor='full'] .orbit-snow,
 [data-decor='full'] .orbit-cosmos,
-[data-decor='full'] .orbit-network {
+[data-decor='full'] .orbit-network,
+[data-decor='full'] .orbit-ambient {
   -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000), linear-gradient(#000, #000);
   -webkit-mask-size: 100% max(var(--decor-top, 3rem), 8px), calc(100% - var(--decor-left, 17.5rem)) 100%, 100% max(var(--decor-bottom, 2.5rem), 8px);
   -webkit-mask-position: 0 0, var(--decor-x, var(--decor-left, 17.5rem)) 0, 0 100%;
@@ -583,7 +590,8 @@
    mais avec ses propres points (peu nombreux) et calé sur la taille de la
    barre. `z-index: 1` : il passe sous le contenu de la barre, comme les
    autres décors latéraux. */
-[data-skin='tech'] .orbit-network-side {
+[data-skin='tech'] .orbit-network-side,
+.orbit-ambient-side {
   display: block;
   position: absolute;
   inset: 0;

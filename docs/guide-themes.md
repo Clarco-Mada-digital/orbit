@@ -283,7 +283,149 @@ installe la nouvelle version au prochain clic.
 
 ---
 
-## 8. Mémo du format
+## 8. Animer son thème : `decor`
+
+Un thème peut apporter son animation : neige, feuilles qui tombent, pluie sur
+une vitre, ciel qui suit la météo… ou une idée que personne n'a encore eue.
+Il ne l'apporte **pas sous forme de code** : un thème téléchargé n'exécute
+jamais rien. Il la **décrit**, en couches empilées, dans un champ `decor`
+placé à la racine du fichier (à côté de `traits`, pas dedans).
+
+```json
+"decor": {
+  "layers": [
+    { "type": "glow", "x": 0.9, "y": 0, "radius": 0.5, "color": "#ffd27a", "rays": 12, "opacity": 0.3 },
+    { "type": "particles", "shape": "leaf", "colors": ["#6fbf5a", "#9ccf62"],
+      "density": 1.3, "size": [13, 24], "speed": [30, 55], "angle": 70,
+      "sway": 40, "spin": [20, 70], "tumble": true, "depth": true }
+  ]
+}
+```
+
+La première couche est au fond, la dernière devant. Orbit dessine le décor
+par-dessus l'accueil, et le réduit aux bandes du haut et du bas quand une app
+est ouverte (il s'y fige pour ne pas ralentir la page). Il se fige aussi quand
+l'utilisateur coupe les animations ou que son système demande moins de
+mouvement.
+
+Les thèmes livrés dans `themes-dist/` (`hiver`, `ete`, `automne`,
+`printemps`, `pluie`, `pare-brise`, `meteo`) sont les meilleurs exemples :
+partez de l'un d'eux.
+
+> **Compatibilité.** Une version d'Orbit antérieure au moteur de décors
+> installe quand même votre thème : elle ignore `decor` et garde les couleurs.
+
+### Les couches
+
+Chaque couche a un `type` et, en option, `opacity` (0 à 1) et `modes`
+(`["dark"]` ou `["light"]`) pour ne la montrer que dans une ambiance — de la
+neige blanche ne se voit pas sur fond clair, donnez-lui une variante grise.
+
+Les couleurs s'écrivent `#RRGGBB`, `#RRGGBBAA` (avec opacité) ou avec le nom
+d'une couleur du thème : `accent`, `bgPrimary`, `bgSecondary`, `bgElevated`,
+`textPrimary`, `textSecondary`, `textMuted`, `border`. Une couleur nommée
+suit l'ambiance et l'accent choisi par l'utilisateur.
+
+Une valeur notée « intervalle » s'écrit `[min, max]` (chaque particule tire
+la sienne au hasard) ou un nombre seul.
+
+| `type` | Ce que c'est | Réglages |
+| --- | --- | --- |
+| `particles` | Des choses qui tombent, montent ou flottent | voir ci-dessous |
+| `glow` | Un halo (soleil, lampe, lueur) | `x`, `y` (position, 0 à 1 de la fenêtre, débordement permis), `radius` (fraction de la fenêtre), `color`, `pulse` (période en s), `rays` (nombre de rayons), `raySpin` (degrés/s) |
+| `disc` | Un astre plein : lune, soleil | `x`, `y`, `radius` (px), `color`, `halo` (taille du halo, en rayons), `crescent` (0 = plein, 1 = croissant fin), `bob` (flottement en px) |
+| `gradient` | Un voile de couleur | `colors` (au moins deux), `angle` (comme en CSS : 180 = de haut en bas) |
+| `clouds` | Des nuages qui dérivent | `count`, `color`, `y` (intervalle de hauteur, 0 à 1), `size` (largeur en px), `speed` (px/s, négatif = vers la gauche), `alpha` (intervalle) |
+| `fog` | Des bancs de brume | `bands`, `color`, `y` (intervalle), `speed` |
+| `stars` | Un ciel étoilé | `density`, `color`, `size`, `y`, `twinkle` (scintillement), `shooting` (étoiles filantes par minute) |
+| `droplets` | Des gouttes sur une vitre, qui fusionnent et coulent | `density`, `size` (diamètre), `color`, `slide` (part des grosses gouttes qui coulent, 0 à 1), `wiper` (un essuie-glace toutes les N s, 0 = aucun), `wiperColor` |
+| `lightning` | Des éclairs | `every` (intervalle en s, **7 au minimum**), `color`, `flash` (illumination de la fenêtre, **0,35 au plus**), `bolt` (dessiner le trait) |
+
+### Les particules
+
+La forme vient de **l'une** de ces quatre sources :
+
+- `shape` — une forme intégrée : `circle` (point doux), `snowflake`, `leaf`,
+  `maple`, `petal`, `drop`, `streak` (trait de pluie), `spark`, `star`,
+  `heart` ;
+- `path` — **votre propre forme**, en tracé SVG (l'attribut `d` d'un
+  `<path>`), dessinée dans un carré de `pathSize` unités (24 par défaut,
+  comme les icônes) ;
+- `glyph` — un caractère ou un emoji : `"🍂"`, `"✦"`, `"🫧"` ;
+- `image` — une petite image fournie dans `decor.images` (voir plus bas).
+
+| Réglage | Effet | Par défaut |
+| --- | --- | --- |
+| `colors` | Liste de 1 à 8 couleurs, une par particule au hasard (sans effet sur `image`) | `["#ffffff"]` |
+| `density` | Particules pour 100 000 px² — une fenêtre de 1366×768 en contient ~10 fois plus | 2 |
+| `size` | Taille en px (longueur du trait pour `streak`) | `[3, 6]` |
+| `speed` | Vitesse en px/s ; `0` = elles flottent sur place | `[30, 60]` |
+| `angle` | Direction en degrés : 90 = vers le bas, -90 = vers le haut, 0 = vers la droite | 90 |
+| `spread` | Écart de direction autour de `angle` | 10 |
+| `sway` | Balancement latéral, en px | 0 |
+| `swayPeriod` | Durée d'un balancement, en s | `[3, 6]` |
+| `spin` | Rotation en degrés/s | 0 |
+| `tumble` | Retournement en 3D, comme une feuille qui tombe | `false` |
+| `depth` | Profondeur : les lointaines sont plus petites, lentes et pâles | `false` |
+| `twinkle` | Scintillement | `false` |
+| `fade` | Apparaissent et s'effacent doucement (lucioles, pollen, lumières floues) | `false` |
+| `alpha` | Opacité de chaque particule | 1 |
+
+### Vos propres images
+
+```json
+"decor": {
+  "images": { "bulle": "data:image/png;base64,iVBORw0KGgo…" },
+  "layers": [ { "type": "particles", "image": "bulle", "angle": -90, "speed": [20, 40] } ]
+}
+```
+
+PNG, WebP ou JPEG, encodés dans le fichier (8 images, 96 Ko chacune au plus,
+et le fichier entier sous 256 Ko). Pas d'adresse web : un thème ne fait
+jamais de requête. Pas de SVG non plus : servez-vous de `path`.
+
+### Un décor qui suit la météo
+
+Au lieu de `layers`, décrivez `weather` : une liste de couches par temps.
+
+```json
+"decor": {
+  "weather": {
+    "clear":       [ …soleil… ],
+    "clear-night": [ …étoiles et lune… ],
+    "rain":        [ …nuages, pluie, gouttes… ],
+    "storm":       [ …et des éclairs… ],
+    "default":     [ …pour tout le reste… ]
+  }
+}
+```
+
+Les temps reconnus : `clear`, `partly` (éclaircies), `cloudy`, `fog`,
+`drizzle` (bruine), `rain`, `storm`, `snow`. Chacun peut avoir sa variante de
+nuit en ajoutant `-night`. Vous n'avez pas à tout décrire : Orbit cherche la
+variante de nuit, puis le temps, puis `default`, puis `clear`.
+
+La météo est celle de la ville réglée dans Orbit (Réglages → Apparence →
+Météo) ; le sélecteur la demande dès qu'on choisit un tel thème. Orbit prend
+le temps de **l'heure en cours** dans la prévision, relevée deux fois par jour.
+Sans ville ni relevé, il montre `clear` (de jour ou de nuit selon l'heure).
+
+### Les garde-fous
+
+Ils s'appliquent quoi que dise le fichier, pour qu'un décor reste un décor :
+12 couches au plus, 320 particules par couche et 700 en tout, 30 images par
+seconde au plus. Les éclairs sont espacés d'au moins 7 secondes et leur flash
+est atténué, par égard pour les personnes sensibles aux lumières clignotantes.
+Une valeur hors bornes est refusée à l'import, avec la clé fautive et la
+plage attendue :
+
+```
+decor.layers[1].density : nombre de 0.05 à 30
+```
+
+---
+
+## 9. Mémo du format
 
 ```json
 {
@@ -305,6 +447,9 @@ installe la nouvelle version au prochain clic.
              "border": "…", "borderLight": "…", "accent": "…" }
 }
 ```
+
+Facultatif : `"decor": { "layers": [ … ] }` ou `"decor": { "weather": { … } }`
+pour animer le thème (§ 8).
 
 Obligatoire : `orbitTheme`, `id`, `name`, et au moins une des deux ambiances
 avec ses dix couleurs. Tout le reste est facultatif — sauf pour le catalogue
