@@ -7,8 +7,8 @@
       "author": "Équipe Orbit",
       "description": "Rouille, ocre et bois brun ; des feuilles d’érable qui tombent en tournoyant dans la lumière basse d’octobre.",
       "file": "automne.json",
-      "size": 2421,
-      "sha256": "ee61c81bd60b807076ce6a9629c6409e11f57510dd45ede8d96a868c80270de0",
+      "size": 2727,
+      "sha256": "cebd0cba5668dcb55285544bff29355e606820d959ef34fb4a953b60983c78dd",
       "modes": [
         "dark",
         "light"
@@ -35,8 +35,8 @@
       "author": "Équipe Orbit",
       "description": "Lagon le soir, sable le jour : un soleil qui rayonne, du pollen qui flotte et des feuilles vertes portées par la brise.",
       "file": "ete.json",
-      "size": 3233,
-      "sha256": "d0d6256f2afb7cb0926f96f56cb5012a7111a14151f817c7272d100e32714926",
+      "size": 3540,
+      "sha256": "43b390459cd3b1c672a2f19ceebb0e3ae854d97f741c3591cc7494627873a048",
       "modes": [
         "dark",
         "light"
@@ -90,8 +90,8 @@
       "author": "Équipe Orbit",
       "description": "Bleus de glace et neige qui tombe en flocons et en cristaux, avec une brume givrée au pied de la fenêtre.",
       "file": "hiver.json",
-      "size": 3980,
-      "sha256": "451c946340aee3de40581fe2078b64eb8640045075b6e11fd3ff9157eaff46bb",
+      "size": 4287,
+      "sha256": "1f3e784f31fa2366f442b537a6f619e498ed3b8f3be8334a678eaa7f3a2e7c18",
       "modes": [
         "dark",
         "light"
@@ -145,8 +145,8 @@
       "author": "Équipe Orbit",
       "description": "Le décor suit le temps de votre ville, heure par heure : soleil, nuages, brume, pluie, orage ou neige, et ciel étoilé la nuit.",
       "file": "meteo.json",
-      "size": 13201,
-      "sha256": "3e869055f9a0f67db812bf9377ea9499b75b1b698cb019a89c209856f17dd01d",
+      "size": 13509,
+      "sha256": "15d18ea76d28f4e014612d074241eb38048401c5dfe412103881052391ab36a0",
       "modes": [
         "dark",
         "light"
@@ -200,8 +200,8 @@
       "author": "Équipe Orbit",
       "description": "Route de nuit sous l’averse : feux arrière flous, pluie sur le pare-brise et un essuie-glace qui passe régulièrement.",
       "file": "pare-brise.json",
-      "size": 2667,
-      "sha256": "91a81ba67b10a4de32f51c8b85b95ea5617201864741a1448c0c87bfa1955e15",
+      "size": 3089,
+      "sha256": "b0f8a0be1f1d540ed252640241c93889e8f909f996081363eb23053640a00c04",
       "modes": [
         "dark",
         "light"
@@ -228,8 +228,8 @@
       "author": "Équipe Orbit",
       "description": "Gris ardoise d’un jour de pluie : des gouttes se posent sur la vitre, fusionnent et coulent, devant les lumières floues de la ville.",
       "file": "pluie.json",
-      "size": 2809,
-      "sha256": "3ef82969cb23bc2e47e9f254c3488d17e967c24b8e6e2bf452e750a5857b09eb",
+      "size": 3231,
+      "sha256": "1d4e15925f40cf549c05cd1566ee80d4cfdc227984cd84727a6d7829129323d7",
       "modes": [
         "dark",
         "light"
@@ -256,8 +256,8 @@
       "author": "Équipe Orbit",
       "description": "Rose cerisier et blanc tendre ; des pétales de sakura que le vent emporte en travers de la fenêtre.",
       "file": "printemps.json",
-      "size": 2495,
-      "sha256": "25ebe250227c36c462c4a760c7a6f08f25f4e72c957e8b86e408edef2f01572b",
+      "size": 2802,
+      "sha256": "46d3fa27a81743edbf26532499d99b7fa887a841965afed45a590d54737110cc",
       "modes": [
         "dark",
         "light"

@@ -69,6 +69,8 @@ import ThemePicker from './ThemePicker';
 import { getBuiltinSound, resolveSoundUrl, playSound } from '../lib/sounds';
 import SoundPicker from './SoundPicker';
 import { normalizeHome, HOME_BACKGROUNDS, ACCENT_BACKGROUND } from '../lib/home';
+import { migrateThemeSetting, resolveTheme } from '../lib/themes';
+import { homeBackgroundCss } from '../lib/themeHome';
 
 // Polices proposées, groupées par style. Chaque entrée est rendue
 // dans sa propre police → aperçu en direct avant de choisir.
@@ -168,6 +170,12 @@ export default function Settings({ onClose }) {
   const updateHome = (updates) =>
     updateProfile(activeProfile, { home: { ...home, ...updates } });
   const homeFileRef = useRef(null);
+  // Fond d'accueil décrit par le thème actif, s'il en a un.
+  const activeThemeHomeBg = (() => {
+    const custom = settings.customThemes || [];
+    const { skin, mode } = migrateThemeSetting(settings, custom);
+    return homeBackgroundCss(resolveTheme(skin, mode, false, custom).home?.background);
+  })();
   const handleHomeImage = (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -833,21 +841,26 @@ export default function Settings({ onClose }) {
                     <div className="flex flex-wrap gap-3">
                       {HOME_BACKGROUNDS.map((b) => {
                         const selected = !home.imageUrl && home.background === b.id;
+                        // Le fond par défaut laisse parler le thème : si le
+                        // thème actif décrit un fond d'accueil, c'est lui que
+                        // cette pastille montre (src/lib/themeHome.js).
+                        const themeBg = b.accent ? activeThemeHomeBg : null;
+                        const label = themeBg ? t('home.bg.theme') : t(`home.bg.${b.id}`);
                         return (
                           <button
                             key={b.id}
                             onClick={() =>
                               updateHome({ background: b.id, imageUrl: '' })
                             }
-                            title={t(`home.bg.${b.id}`)}
-                            aria-label={t(`home.bg.${b.id}`)}
+                            title={label}
+                            aria-label={label}
                             className={`h-12 w-20 rounded-xl border-2 transition-all ${
                               selected ? 'border-white scale-105' : 'border-transparent hover:scale-105'
                             }`}
                             style={{
                               backgroundImage: b.imageUrl
                                 ? `url("${b.imageUrl}")`
-                                : (b.accent ? ACCENT_BACKGROUND : b.css),
+                                : (b.accent ? themeBg || ACCENT_BACKGROUND : b.css),
                               backgroundSize: 'cover',
                               backgroundPosition: 'center',
                             }}

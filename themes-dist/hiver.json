@@ -214,5 +214,24 @@
         ]
       }
     ]
+  },
+  "home": {
+    "apps": "tiles",
+    "background": {
+      "colors": [
+        "#0a1626",
+        "#12304d",
+        "#1d4a6e"
+      ],
+      "angle": 165,
+      "spots": [
+        {
+          "color": "#9fd8ff40",
+          "x": 0.8,
+          "y": 0.05,
+          "size": 0.7
+        }
+      ]
+    }
   }
 }

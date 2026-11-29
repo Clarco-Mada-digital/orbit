@@ -1248,3 +1248,44 @@
 @media (prefers-reduced-motion: reduce) {
   .orbit-profile-card, .orbit-view-anim { animation-duration: 0.01s !important; }
 }
+
+/* ===== Accueil : dock d'apps (thème avec "home": { "apps": "dock" }) ======
+   Effet de loupe en CSS pur : l'icône survolée grandit, ses deux voisines un
+   peu. `:has()` sert à atteindre la voisine de GAUCHE, que `+` ne sait pas
+   viser. Coupé avec les animations : le dock reste, la loupe non. */
+.orbit-dock__item {
+  transform-origin: 50% 100%;
+  transition: transform 0.18s ease-out, background-color 0.18s;
+}
+.orbit-dock__item:hover {
+  transform: scale(1.38) translateY(-4px);
+  background-color: rgb(255 255 255 / 0.2);
+  z-index: 1;
+}
+.orbit-dock__item:hover + .orbit-dock__item,
+.orbit-dock__item:has(+ .orbit-dock__item:hover) {
+  transform: scale(1.16) translateY(-2px);
+}
+.orbit-dock__label {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.7);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.orbit-dock__item:hover .orbit-dock__label {
+  opacity: 1;
+}
+.no-animations .orbit-dock__item,
+.no-animations .orbit-dock__item:hover,
+.no-animations .orbit-dock__item:hover + .orbit-dock__item,
+.no-animations .orbit-dock__item:has(+ .orbit-dock__item:hover) {
+  transform: none;
+}

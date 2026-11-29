@@ -425,7 +425,49 @@ decor.layers[1].density : nombre de 0.05 à 30
 
 ---
 
-## 9. Mémo du format
+## 9. Présenter l'accueil : `home`
+
+Un thème peut aussi changer la **page d'accueil** : la façon d'y présenter les
+apps, et son fond. Comme `decor`, le champ `home` se place à la racine du
+fichier.
+
+```json
+"home": {
+  "apps": "dock",
+  "background": {
+    "colors": ["#0b2a33", "#0e4450", "#6e3a12"],
+    "angle": 170,
+    "spots": [ { "color": "#ffb34755", "x": 0.88, "y": 0.02, "size": 0.6 } ]
+  }
+}
+```
+
+| Réglage | Effet |
+| --- | --- |
+| `apps` | `row` (la rangée d'icônes d'origine), `orbit` (les apps en cercle, comme Tech), `tiles` (grandes tuiles avec le nom de l'app) ou `dock` (une barre au bas de la page, les icônes grossissent sous le curseur) |
+| `background.colors` | 2 à 4 couleurs `#RRGGBB`, en dégradé |
+| `background.angle` | Direction du dégradé, comme en CSS (180 = de haut en bas) |
+| `background.spots` | Jusqu'à 3 taches de lumière : `color` (`#RRGGBBAA` pour l'opacité), `x`, `y` (position, fraction de l'écran) et `size` |
+
+**Le texte de l'accueil est toujours blanc**, car il se pose aussi sur des
+photos. Orbit mesure donc chaque couleur du fond, taches comprises, et refuse
+celles qui ne laissent pas au texte blanc un contraste de 4,5:1 :
+
+```
+home.background.colors : « #f5f5f5 » est trop clair pour le texte blanc de l'accueil (1.1:1, il faut 4.5:1)
+```
+
+**Le choix de l'utilisateur l'emporte.** Le fond du thème remplace le fond
+par défaut (« couleur d'accent »). Il disparaît dès que l'utilisateur choisit
+un autre fond ou une image dans Réglages → Apparence → Page d'accueil. La
+pastille du fond par défaut y montre alors le fond du thème.
+
+Sans `apps`, un thème garde la rangée d'origine, sauf s'il reprend la texture
+`grid` : il reçoit alors l'orbite, comme Tech.
+
+---
+
+## 10. Mémo du format
 
 ```json
 {
@@ -449,7 +491,8 @@ decor.layers[1].density : nombre de 0.05 à 30
 ```
 
 Facultatif : `"decor": { "layers": [ … ] }` ou `"decor": { "weather": { … } }`
-pour animer le thème (§ 8).
+pour animer le thème (§ 8), et `"home": { "apps": …, "background": … }` pour
+présenter l'accueil (§ 9).
 
 Obligatoire : `orbitTheme`, `id`, `name`, et au moins une des deux ambiances
 avec ses dix couleurs. Tout le reste est facultatif — sauf pour le catalogue

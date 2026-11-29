@@ -134,7 +134,13 @@ export default function ThemePicker() {
       : mode;
 
   const entries = [
-    ...SKIN_META.map((meta) => ({ id: meta.id, name: meta.name, desc: t(meta.descKey), custom: false })),
+    ...SKIN_META.map((meta) => ({
+      id: meta.id,
+      name: meta.name,
+      desc: t(meta.descKey),
+      custom: false,
+      decor: meta.animated ? 'animated' : '',
+    })),
     ...custom.map((c) => ({
       id: c.id,
       name: c.name,

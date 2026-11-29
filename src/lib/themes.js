@@ -313,11 +313,13 @@ const PALETTES = {
 // le dictionnaire ; on garde ici le nom propre, qui ne se traduit pas.
 export const SKIN_META = [
   { id: 'orbit', name: 'Orbit', descKey: 'st.skin.orbit' },
-  { id: 'tech', name: 'Tech', descKey: 'st.skin.tech' },
+  // `animated` : le thème a un décor animé (ThemeDecor.jsx) — signalé par
+  // une pastille dans le sélecteur, comme les thèmes animés du catalogue.
+  { id: 'tech', name: 'Tech', descKey: 'st.skin.tech', animated: true },
   { id: 'paper', name: 'Papier', descKey: 'st.skin.paper' },
   { id: 'amber', name: 'Nuit chaude', descKey: 'st.skin.amber' },
-  { id: 'noel', name: 'Noël', descKey: 'st.skin.noel' },
-  { id: 'aurore', name: 'Aurore', descKey: 'st.skin.aurore' },
+  { id: 'noel', name: 'Noël', descKey: 'st.skin.noel', animated: true },
+  { id: 'aurore', name: 'Aurore', descKey: 'st.skin.aurore', animated: true },
 ];
 
 // Tables des thèmes LIVRÉS. Exportées pour deux usages : l'export d'un thème
@@ -405,6 +407,8 @@ export function resolveTheme(skin, mode, prefersLight = false, customThemes = nu
       name: custom.name || id,
       // Décor animé décrit par le thème (src/lib/ambient.js), ou null.
       decor: custom.decor || null,
+      // Présentation de l'accueil décrite par le thème (src/lib/themeHome.js).
+      home: custom.home || null,
     };
   }
 
@@ -416,6 +420,7 @@ export function resolveTheme(skin, mode, prefersLight = false, customThemes = nu
     custom: false,
     name: SKIN_META.find((m) => m.id === id)?.name || id,
     decor: null,
+    home: null,
   };
 }
 

@@ -32,6 +32,7 @@ import {
   checkContrast,
 } from './themes.js';
 import { parseDecor } from './ambient.js';
+import { parseHome } from './themeHome.js';
 
 // Version du format. Elle existe pour qu'un fichier écrit aujourd'hui puisse
 // être reconnu — ou refusé avec un message clair — par une version future
@@ -269,6 +270,12 @@ export function parseTheme(text) {
   warnings.push(...parsedDecor.warnings);
   const decor = parsedDecor.decor;
 
+  // Présentation de l'accueil (facultative) : disposition des apps et fond.
+  // Voir src/lib/themeHome.js et le § 9 du guide (docs/guide-themes.md).
+  const parsedHome = parseHome(raw.home);
+  errors.push(...parsedHome.errors);
+  const home = parsedHome.home;
+
   if (errors.length) return { ok: false, theme: null, errors, warnings };
 
   const theme = {
@@ -280,6 +287,7 @@ export function parseTheme(text) {
     ...(dark ? { dark } : {}),
     ...(light ? { light } : {}),
     ...(decor ? { decor } : {}),
+    ...(home ? { home } : {}),
   };
 
   // Contraste : on avertit, paire par paire, sans refuser.
@@ -316,6 +324,7 @@ export function exportTheme(skin, customThemes = null) {
       dark: custom.dark,
       light: custom.light,
       decor: custom.decor,
+      home: custom.home,
     });
   }
 
@@ -335,7 +344,7 @@ function suffixId(id) {
   return `${String(id).slice(0, 25)}-copie`;
 }
 
-function serialize({ id, name, author, description, traits, dark, light, decor }) {
+function serialize({ id, name, author, description, traits, dark, light, decor, home }) {
   const body = {
     orbitTheme: THEME_FORMAT,
     id,
@@ -346,6 +355,7 @@ function serialize({ id, name, author, description, traits, dark, light, decor }
     ...(dark ? { dark } : {}),
     ...(light ? { light } : {}),
     ...(decor ? { decor } : {}),
+    ...(home ? { home } : {}),
   };
   return `${JSON.stringify(body, null, 2)}\n`;
 }

@@ -7,7 +7,8 @@ import { isMac } from '../lib/shortcuts';
 import { normalizeHome, resolveBackground, backgroundStyle, greetingKey } from '../lib/home';
 import { describeWeather, readWeatherCache, fetchWeather } from '../lib/weather';
 import { migrateThemeSetting, resolveTheme } from '../lib/themes';
-import { orbitLayout, overflowApps, wantsOrbit } from '../lib/orbitLayout';
+import { orbitLayout, overflowApps } from '../lib/orbitLayout';
+import { homeAppsLayout, homeBackgroundCss, themeBackgroundApplies } from '../lib/themeHome';
 
 // ---------------------------------------------------------------------------
 // Page d'accueil d'un profil : ce qui remplace l'écran noir quand aucune app
@@ -34,7 +35,24 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
   const profile = profiles.find((p) => p.id === activeProfile);
   const homeSettings = profile?.home || settings?.home;
   const home = useMemo(() => normalizeHome(homeSettings), [homeSettings]);
-  const bg = useMemo(() => resolveBackground(homeSettings), [homeSettings]);
+
+  // Le thème peut décrire sa présentation de l'accueil : disposition des apps
+  // et fond (champ `home`, voir src/lib/themeHome.js). L'ambiance ne compte
+  // pas ici : l'accueil est toujours sombre, texte blanc.
+  const customThemes = settings?.customThemes;
+  const theme = useMemo(() => {
+    const custom = customThemes || [];
+    const { skin, mode } = migrateThemeSetting(settings || {}, custom);
+    return resolveTheme(skin, mode, false, custom);
+  }, [settings, customThemes]);
+  const appsLayout = homeAppsLayout(theme);
+  const bg = useMemo(
+    () =>
+      themeBackgroundApplies(homeSettings, theme)
+        ? { kind: 'gradient', css: homeBackgroundCss(theme.home.background) }
+        : resolveBackground(homeSettings),
+    [homeSettings, theme],
+  );
 
   // L'heure sert au message (« Bonjour » / « Bonsoir ») et à l'horloge.
   const [now, setNow] = useState(() => new Date());
@@ -130,11 +148,17 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
           <div className="flex flex-wrap gap-3">
             {home.widgets.clock && <HomeClock now={now} />}
             {home.widgets.weather && <HomeWeather onConfigure={onOpenSettings} />}
-            {home.widgets.apps && (
-              <HomeApps apps={apps} onSelectApp={onSelectApp} onOpenStore={onOpenStore} />
+            {home.widgets.apps && appsLayout !== 'dock' && (
+              <HomeApps layout={appsLayout} apps={apps} onSelectApp={onSelectApp} onOpenStore={onOpenStore} />
             )}
           </div>
         </div>
+
+        {/* Dock : les apps quittent les widgets pour une barre au bas de la
+            page — la disposition qu'un thème choisit avec "apps": "dock". */}
+        {home.widgets.apps && appsLayout === 'dock' && (
+          <DockApps apps={apps} onSelectApp={onSelectApp} onOpenStore={onOpenStore} />
+        )}
       </div>
     </div>
   );
@@ -246,15 +270,14 @@ function HomeWeather({ onConfigure }) {
 // Deux dispositions, selon le thème. La rangée discrète est celle d'origine ;
 // l'ORBITE est la signature du thème Tech — le seul endroit où un thème change
 // la mise en page et non l'habillage (voir src/lib/orbitLayout.js).
-function HomeApps({ apps, onSelectApp, onOpenStore }) {
+function HomeApps({ layout, apps, onSelectApp, onOpenStore }) {
   const t = useT();
-  const settings = useStore((s) => s.settings);
-  const custom = settings.customThemes || [];
-  const { skin, mode } = migrateThemeSetting(settings, custom);
-  const theme = resolveTheme(skin, mode, false, custom);
 
-  if (wantsOrbit(theme) && apps.length > 0) {
+  if (layout === 'orbit' && apps.length > 0) {
     return <OrbitApps apps={apps} onSelectApp={onSelectApp} onOpenStore={onOpenStore} />;
+  }
+  if (layout === 'tiles' && apps.length > 0) {
+    return <TileApps apps={apps} onSelectApp={onSelectApp} onOpenStore={onOpenStore} />;
   }
 
   // Six apps suffisent : au-delà, la page se remplit et le fond disparaît.
@@ -391,6 +414,81 @@ function OrbitApps({ apps, onSelectApp, onOpenStore }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// --- Les apps en tuiles ("apps": "tiles") ---------------------------------
+//
+// De grandes tuiles avec le NOM de l'app : la rangée d'icônes demande de
+// reconnaître chaque logo, la tuile se lit. Huit au plus (deux rangées de
+// quatre) : au-delà, la page redevient une liste et on ne voit plus le fond.
+function TileApps({ apps, onSelectApp, onOpenStore }) {
+  const t = useT();
+  const shown = apps.slice(0, 7);
+  const animated = useStore((s) => s.settings.animationStyle !== 'none');
+  return (
+    <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {shown.map((app, i) => (
+        <button
+          key={app.id}
+          onClick={() => onSelectApp(app.id)}
+          title={app.name}
+          className={`${CARD} group flex flex-col items-center justify-center gap-2 h-24 px-2 hover:bg-white/20 hover:-translate-y-0.5 transition-all`}
+          style={{ animation: animated ? `fadeIn 0.35s ease-out ${i * 50}ms both` : undefined }}
+        >
+          <span className="w-11 h-11 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+            <AppIcon app={app} className="w-6 h-6 rounded" fallbackClassName="text-xl" />
+          </span>
+          <span className="text-xs font-medium truncate max-w-full">{app.name}</span>
+        </button>
+      ))}
+      <button
+        onClick={onOpenStore}
+        title={t('sb.store')}
+        className="rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/15 flex flex-col items-center justify-center gap-2 h-24 transition-colors"
+      >
+        <Plus size={20} />
+        <span className="text-xs text-white/70">{t('home.browseStore')}</span>
+      </button>
+    </div>
+  );
+}
+
+// --- Les apps dans un dock ("apps": "dock") --------------------------------
+//
+// Une barre au bas de l'accueil, les icônes grossissent sous le curseur et
+// leurs voisines un peu moins : c'est cet effet de loupe qui fait un dock, pas
+// la barre. Fait en CSS (groupe + survol), sans suivre la souris en JS.
+function DockApps({ apps, onSelectApp, onOpenStore }) {
+  const t = useT();
+  const shown = apps.slice(0, 12);
+  return (
+    <div className="w-full flex justify-center px-6 pb-6">
+      <div className={`${CARD} orbit-dock flex items-end gap-1.5 px-3 py-2.5 shadow-2xl`}>
+        {shown.map((app) => (
+          <button
+            key={app.id}
+            onClick={() => onSelectApp(app.id)}
+            title={app.name}
+            aria-label={app.name}
+            className="orbit-dock__item relative w-12 h-12 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center"
+          >
+            <AppIcon app={app} className="w-7 h-7 rounded-lg" fallbackClassName="text-2xl" />
+            <span className="orbit-dock__label">{app.name}</span>
+          </button>
+        ))}
+        {shown.length > 0 && <span aria-hidden="true" className="self-stretch w-px mx-1 bg-white/15" />}
+        <button
+          onClick={onOpenStore}
+          title={t('sb.store')}
+          aria-label={t('sb.store')}
+          className="orbit-dock__item relative w-12 h-12 rounded-2xl border border-dashed border-white/30 bg-white/5 flex items-center justify-center"
+        >
+          <Plus size={20} />
+          <span className="orbit-dock__label">{t('sb.store')}</span>
+        </button>
+      </div>
     </div>
   );
 }

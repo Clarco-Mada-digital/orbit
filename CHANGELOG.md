@@ -8,6 +8,23 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.22.1] — 2026-11-29
+
+### Ajouté
+- **Un thème peut présenter l'accueil à sa façon** : apps en rangée, en
+  orbite, en **tuiles** avec leur nom, ou dans un **dock** au bas de la page
+  dont les icônes grossissent sous le curseur. Le thème peut aussi apporter
+  son **fond d'accueil**, qui remplace le fond par défaut tant que vous n'en
+  avez pas choisi un autre. Tout se décrit dans le fichier du thème (guide
+  des thèmes, § 9), sans code.
+- Les sept thèmes animés en profitent : tuiles pour Hiver et Automne, dock
+  pour Été, Printemps et Pare-brise, orbite pour Météo vivante, chacun avec
+  son fond assorti.
+
+### Modifié
+- Noël, Aurore et Tech portent eux aussi la pastille « animé » dans le
+  sélecteur de thème.
+
 ## [1.22.0] — 2026-11-28
 
 ### Ajouté
