@@ -50,6 +50,8 @@ import * as pageScrollbar from './page-scrollbar.js';
 import * as mouseGestures from './mouse-gestures.js';
 import * as pageTranslate from './page-translate.js';
 import * as themeStore from './theme-store.js';
+import { createNotesLibrary } from './notes-library.js';
+import { pathToFileURL } from 'node:url';
 import { pickVoiceFor, baseLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
 import * as tts from './tts.js';
@@ -625,6 +627,152 @@ handleFromUi('documents:write', async (_event, { path: filePath, text } = {}) =>
     return { ok: true, bytes: Buffer.byteLength(text) };
   } catch (err) {
     return { ok: false, reason: 'write-failed', detail: String(err?.message || err) };
+  }
+});
+
+// --- Éditeur de documents : enregistrer sous, ouvrir, exporter ----------
+//
+// L'éditeur (src/components/editor/) écrit un document NOUVEAU, ou une copie
+// d'un document distant, là où l'utilisateur le décide. Le chemin vient
+// TOUJOURS d'une boîte de dialogue du système : l'interface ne peut pas en
+// inventer un. Le fichier enregistré rejoint ensuite `openedLocalFiles`, donc
+// la visionneuse peut le relire et le réenregistrer (Ctrl+S) sans redemander.
+const EDITOR_SAVE_FILTERS = {
+  markdown: [{ name: 'Markdown', extensions: ['md', 'markdown'] }, { name: 'Texte', extensions: ['txt'] }],
+  text: [{ name: 'Texte', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }],
+  html: [{ name: 'Page web', extensions: ['html'] }],
+};
+
+handleFromUi('documents:saveAs', async (_event, { defaultName, text, kind } = {}) => {
+  if (typeof text !== 'string' || text.length > MAX_DOCUMENT_BYTES * 4) return { ok: false, reason: 'bad-content' };
+  const filters = EDITOR_SAVE_FILTERS[kind] || [{ name: 'Tous les fichiers', extensions: ['*'] }];
+  const res = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: path.join(app.getPath('documents'), sanitizeFilename(String(defaultName || 'Sans titre.md'))),
+    filters: [...filters, { name: 'Tous les fichiers', extensions: ['*'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.promises.writeFile(res.filePath, text, 'utf8');
+    rememberOpenedFile(res.filePath);
+    return { ok: true, path: res.filePath, name: path.basename(res.filePath), url: pathToFileURL(res.filePath).href };
+  } catch (err) {
+    return { ok: false, reason: 'write-failed', detail: String(err?.message || err) };
+  }
+});
+
+// « Ouvrir un fichier… » (palette Alt+K) : même circuit qu'un fichier ouvert
+// depuis le système — il arrive dans une page volante, et devient lisible.
+handleFromUi('documents:openDialog', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Documents', extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'log', 'html', 'xml', 'yaml', 'yml', 'js', 'ts', 'css', 'py', 'sql'] },
+      { name: 'Tous les fichiers', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || !res.filePaths?.length) return { ok: false, canceled: true };
+  const items = extractOpenables(res.filePaths);
+  deliverOpenLinks(items);
+  return { ok: true, count: items.length };
+});
+
+// Export PDF et impression : le HTML déjà mis en forme par l'éditeur est
+// chargé dans une fenêtre CACHÉE, sans JavaScript ni accès à Node — il ne peut
+// rien exécuter, seulement être imprimé. Elle est détruite juste après.
+async function withPrintWindow(html, fn) {
+  const tmp = path.join(os.tmpdir(), `orbit-print-${process.pid}-${Date.now()}.html`);
+  await fs.promises.writeFile(tmp, String(html || ''), 'utf8');
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await win.loadFile(tmp);
+    return await fn(win);
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+    fs.promises.rm(tmp, { force: true }).catch(() => {});
+  }
+}
+
+handleFromUi('documents:exportPdf', async (_event, { html, defaultName } = {}) => {
+  if (typeof html !== 'string' || html.length > MAX_DOCUMENT_BYTES * 8) return { ok: false, reason: 'bad-content' };
+  const res = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: path.join(app.getPath('documents'), sanitizeFilename(String(defaultName || 'Document.pdf'))),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  try {
+    const pdf = await withPrintWindow(html, (win) =>
+      win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } })
+    );
+    await fs.promises.writeFile(res.filePath, pdf);
+    return { ok: true, path: res.filePath };
+  } catch (err) {
+    return { ok: false, reason: 'export-failed', detail: String(err?.message || err) };
+  }
+});
+
+handleFromUi('documents:print', async (_event, { html } = {}) => {
+  if (typeof html !== 'string' || html.length > MAX_DOCUMENT_BYTES * 8) return { ok: false, reason: 'bad-content' };
+  try {
+    return await withPrintWindow(html, (win) =>
+      new Promise((resolve) => {
+        win.webContents.print({ printBackground: true }, (success, reason) =>
+          resolve({ ok: success, reason: success ? undefined : reason })
+        );
+      })
+    );
+  } catch (err) {
+    return { ok: false, reason: 'print-failed', detail: String(err?.message || err) };
+  }
+});
+
+// --- Bibliothèque de notes (app native « notes ») --------------------------
+//
+// Active seulement quand l'extension Notes l'est (`orbit.nativeApp: "notes"`),
+// comme le pont du Téléphone : sans elle, aucune commande n'est acceptée. Le
+// module est créé au premier appel — rien ne tourne sur une installation qui
+// n'utilise pas la bibliothèque.
+let notesLibrary = null;
+const notesLib = () => {
+  if (!notesLibrary) notesLibrary = createNotesLibrary(path.join(app.getPath('userData'), 'notes'));
+  return notesLibrary;
+};
+const notesAllowed = () => !nativeAppsKnown || nativeAppKinds.has('notes');
+const NOTES_ACTIONS = {
+  list: (lib) => ({ ok: true, ...lib.list() }),
+  read: (lib, p) => lib.read(p.id),
+  write: (lib, p) => lib.write(p.id, p.text),
+  create: (lib, p) => lib.create(p),
+  rename: (lib, p) => lib.rename(p.id, p),
+  pin: (lib, p) => lib.setPinned(p.id, Boolean(p.pinned)),
+  remove: (lib, p) => lib.remove(p.id),
+  discardIfEmpty: (lib, p) => lib.discardIfEmpty(p.id),
+  trash: (lib) => ({ ok: true, items: lib.listTrash() }),
+  restore: (lib, p) => lib.restore(p.trashId),
+  purge: (lib, p) => lib.purge(p.trashId),
+  emptyTrash: (lib) => lib.emptyTrash(),
+  createFolder: (lib, p) => lib.createFolder(p.name, p.parent),
+  removeFolder: (lib, p) => lib.removeFolder(p.folder),
+  search: (lib, p) => ({ ok: true, hits: lib.search(p.query, p.limit) }),
+  reveal: (lib, p) => {
+    const target = path.resolve(p.id ? path.join(lib.root, String(p.id)) : lib.root);
+    if (target !== lib.root && !target.startsWith(lib.root + path.sep)) return { ok: false };
+    fs.mkdirSync(lib.root, { recursive: true });
+    if (p.id) shell.showItemInFolder(target);
+    else shell.openPath(lib.root);
+    return { ok: true };
+  },
+};
+handleFromUi('notes:call', async (_event, { action, payload } = {}) => {
+  if (!notesAllowed()) return { ok: false, reason: 'extension-missing' };
+  const fn = NOTES_ACTIONS[action];
+  if (!fn) return { ok: false, reason: 'unknown-action' };
+  try {
+    return fn(notesLib(), payload || {});
+  } catch (err) {
+    return { ok: false, reason: 'failed', detail: String(err?.message || err) };
   }
 });
 

@@ -34,6 +34,11 @@ import { BookOpen,
   Trash2,
   KeyRound,
   Clapperboard,
+  FilePlus2,
+  FileText,
+  FolderOpen,
+  NotebookPen,
+  History as HistoryIcon,
 } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -47,6 +52,10 @@ import { useHistoryStore } from '../lib/historyStore';
 import { searchHistory, searchOpenPages, hostLabel, countSince } from '../lib/historySearch';
 import { searchVaultEntries } from '../lib/vaultSearch';
 import { navigateApp } from '../lib/webviewRegistry';
+import { readDrafts, newDraftId } from '../lib/drafts';
+import { openNativeApp } from '../lib/nativeApps';
+import { useNotesStore, notesCall } from '../lib/notesStore';
+import { fold } from '../lib/textFold';
 
 // Icône + couleur de chaque type de résultat instantané (calcul, conversion…)
 const SMART_STYLE = {
@@ -169,6 +178,27 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     inputRef.current?.focus();
   }, []);
 
+  // Documents : brouillons non enregistrés (lus une fois, à l'ouverture de
+  // la palette), et notes de la bibliothèque si l'extension Notes est active.
+  // Rien n'est lu tant que la palette est fermée.
+  const notesEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('notes'));
+  const [drafts] = useState(() => {
+    const open = useStore.getState().flyPages;
+    const openIds = new Set(open.flatMap((p) => [p.draft, p.filePath ? `file:${p.filePath}` : null]).filter(Boolean));
+    return readDrafts().filter((d) => !openIds.has(d.id) && d.text.trim());
+  });
+  const [notes, setNotes] = useState([]);
+  useEffect(() => {
+    if (!notesEnabled) return undefined;
+    let alive = true;
+    notesCall('list').then((res) => {
+      if (alive && res?.ok) setNotes(res.notes || []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [notesEnabled]);
+
   // « help » → afficher le panneau d'aide complet
   const trimmed = query.trim().toLowerCase();
   const isHelpQuery =
@@ -181,7 +211,72 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
 
   // Actions disponibles (recherchables)
   const actions = useMemo(() => {
+    // Nouveau document : une page en mode écriture, rangée nulle part tant
+    // qu'on ne l'enregistre pas (son texte est gardé en brouillon).
+    const newDocument = (kind) =>
+      useStore.getState().openDraftPage({ kind, draft: newDraftId() });
     const list = [
+      {
+        id: 'new-markdown',
+        name: t('qs.newMarkdown'),
+        subtitle: t('qs.newMarkdownSub'),
+        icon: <FilePlus2 size={22} />,
+        color: '#6366f1',
+        keywords: ['nouveau', 'nouvelle', 'markdown', 'md', 'document', 'note', 'ecrire', 'écrire', 'rediger', 'rédiger', 'bloc-notes', 'notepad', 'editeur', 'éditeur', 'new', 'write'],
+        run: () => newDocument('markdown'),
+      },
+      {
+        id: 'new-text',
+        name: t('qs.newText'),
+        subtitle: t('qs.newTextSub'),
+        icon: <FileText size={22} />,
+        color: '#64748b',
+        keywords: ['nouveau', 'texte', 'txt', 'brut', 'bloc-notes', 'notepad', 'new', 'text', 'plain'],
+        run: () => newDocument('text'),
+      },
+      {
+        id: 'open-file',
+        name: t('qs.openFile'),
+        subtitle: t('qs.openFileSub'),
+        icon: <FolderOpen size={22} />,
+        color: '#0ea5e9',
+        keywords: ['ouvrir', 'fichier', 'open', 'file', 'document', 'markdown', 'md', 'txt', 'json', 'csv'],
+        run: () => window.electronAPI?.documents?.openDialog?.(),
+      },
+      ...(notesEnabled
+        ? [
+            {
+              id: 'notes-open',
+              name: t('qs.notes'),
+              subtitle: t('qs.notesSub'),
+              icon: <NotebookPen size={22} />,
+              color: '#f59e0b',
+              keywords: ['notes', 'note', 'bibliotheque', 'bibliothèque', 'carnet', 'bloc-notes', 'notepad', 'memo', 'mémo'],
+              run: () => openNativeApp('notes'),
+            },
+            {
+              id: 'notes-new',
+              name: t('qs.notesNew'),
+              subtitle: t('qs.notesNewSub'),
+              icon: <NotebookPen size={22} />,
+              color: '#f59e0b',
+              keywords: ['nouvelle', 'note', 'notes', 'new', 'memo', 'mémo', 'idee', 'idée'],
+              run: () => {
+                useNotesStore.getState().newNote('markdown');
+                openNativeApp('notes');
+              },
+            },
+          ]
+        : []),
+      ...drafts.map((d) => ({
+        id: `draft-${d.id}`,
+        name: t('qs.draft', { name: d.name }),
+        subtitle: t('qs.draftSub', { when: new Date(d.updatedAt).toLocaleString() }),
+        icon: <HistoryIcon size={22} />,
+        color: '#eab308',
+        keywords: ['brouillon', 'draft', 'reprendre', 'recuperer', 'récupérer', 'non enregistre', String(d.name).toLowerCase()],
+        run: () => useStore.getState().openDraftPage({ kind: d.kind === 'text' ? 'text' : 'markdown', name: d.name, draft: d.id }),
+      })),
       {
         id: 'help',
         name: t('qs.help'),
@@ -415,6 +510,8 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     return list;
   }, [
     t,
+    notesEnabled,
+    drafts,
     workspaces,
     applyWorkspace,
     sidebarCollapsed,
@@ -704,6 +801,29 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         list.push({ type: 'action', id: `action-${a.id}`, ...a, action: a.run })
       );
 
+    // Notes de la bibliothèque dont le titre ou le début correspond.
+    if (notes.length && trimmed.length >= 2) {
+      const needle = fold(trimmed);
+      notes
+        .filter((n) => fold(`${n.title} ${n.folder} ${n.excerpt}`).includes(needle))
+        .slice(0, 6)
+        .forEach((n) =>
+          list.push({
+            type: 'action',
+            id: `note-${n.id}`,
+            name: n.title,
+            subtitle: `${t('qs.noteIn')}${n.folder ? ` · ${n.folder}` : ''}${n.excerpt ? ` — ${n.excerpt.slice(0, 70)}` : ''}`,
+            icon: <NotebookPen size={22} />,
+            color: '#f59e0b',
+            keywords: [],
+            action: () => {
+              useNotesStore.getState().openNote(n.id);
+              openNativeApp('notes');
+            },
+          })
+        );
+    }
+
     // Pages OUVERTES en ce moment : on cherche dans le titre courant de chaque
     // webview. C'est ce qui permet de retrouver « la facture » ouverte dans un
     // onglet Drive, alors que l'app s'appelle juste « Drive ».
@@ -789,7 +909,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     trimmed, isHelpQuery, smart.cards, url, t, apps, profiles, actions,
     setActiveApp, setActiveProfile, openFlyPage, history, forgetPage, vaultEntries,
     searchHistoryOn, searchOpenPagesOn, searchVault, searchVaultTotp,
-    omni, webSearchOn, lang, searchRows,
+    omni, webSearchOn, lang, searchRows, notes,
   ]);
 
   // Navigation clavier

@@ -8,6 +8,8 @@ import {
   FolderOpen,
   Globe,
   Loader2,
+  PenLine,
+  BookOpen,
   RefreshCw,
   WrapText,
 } from 'lucide-react';
@@ -22,6 +24,13 @@ import { useDevToolsStore } from '../lib/devToolsStore';
 // markdown, KaTeX, la coloration syntaxique ni l'explorateur JSON.
 const MarkdownView = lazy(() => import('./docviewer/MarkdownView'));
 const JsonExplorer = lazy(() => import('./docviewer/JsonExplorer'));
+// Éditeur (CodeMirror, export…) : seulement quand on modifie un document.
+const EditSession = lazy(() => import('./editor/EditSession'));
+import { getDraft } from '../lib/drafts';
+
+// Natures qu'on peut modifier ici. Le JSON a déjà son propre éditeur
+// (l'explorateur) ; une base SQLite n'est pas du texte.
+const EDITABLE = new Set([KIND.markdown, KIND.text, KIND.code, KIND.csv]);
 import { useT } from '../lib/i18n';
 
 // ---------------------------------------------------------------------------
@@ -63,6 +72,12 @@ async function readDocument(app) {
   // Base SQLite : un fichier binaire, jamais lu comme du texte — l'app Base de
   // données s'en charge (voir DatabaseFile).
   if (app.kind === KIND.database) return { status: 'database' };
+  // Nouveau document (palette Alt+K) : pas encore de fichier, son texte vit
+  // dans les brouillons.
+  if (app.draft) {
+    const text = getDraft(app.draft)?.text || '';
+    return { status: 'ready', text, bytes: text.length, truncated: false };
+  }
   const api = window.electronAPI?.documents;
   if (!api) return { status: 'error', reason: 'no-bridge' };
   let res;
@@ -272,6 +287,8 @@ export default function DocumentViewer({ app, visible = true, flexLayout = false
   const [showSource, setShowSource] = useState(false);
   const [wrap, setWrap] = useState(true);
   const [copied, setCopied] = useState(false);
+  // Mode édition : d'emblée pour un nouveau document.
+  const [editing, setEditing] = useState(Boolean(app.draft));
 
   // Chargement initial et à chaque changement de document. Le setState est
   // dans le callback de la promesse : rien n'est publié pendant le rendu, et
@@ -339,13 +356,23 @@ export default function DocumentViewer({ app, visible = true, flexLayout = false
             {formatLabel}
           </span>
         )}
-        {state.status === 'ready' && (
+        {state.status === 'ready' && !editing && (
           <span className="text-[11px] text-text-muted flex-shrink-0 tabular-nums">
             {formatBytes(state.bytes)} · {stats.lines} {t('doc.lines')}
           </span>
         )}
         <div className="flex-1" />
-        {state.status === 'ready' && canToggleSource && (
+        {state.status === 'ready' && EDITABLE.has(app.kind) && !state.truncated && !app.draft && (
+          <button
+            onClick={() => setEditing((v) => !v)}
+            className={`btn btn-sm ${editing ? 'btn-secondary' : 'btn-primary'}`}
+            title={editing ? 'Revenir à la lecture' : 'Modifier ce document'}
+          >
+            {editing ? <BookOpen size={13} /> : <PenLine size={13} />}
+            {editing ? 'Lecture' : 'Modifier'}
+          </button>
+        )}
+        {state.status === 'ready' && canToggleSource && !editing && (
           <button
             onClick={() => setShowSource((v) => !v)}
             className="btn btn-ghost btn-sm"
@@ -354,7 +381,7 @@ export default function DocumentViewer({ app, visible = true, flexLayout = false
             {showSource ? t('doc.rendered') : t('doc.source')}
           </button>
         )}
-        {state.status === 'ready' && (
+        {state.status === 'ready' && !editing && (
           <>
             <button
               onClick={() => setWrap((v) => !v)}
@@ -377,21 +404,34 @@ export default function DocumentViewer({ app, visible = true, flexLayout = false
             <FolderOpen size={14} />
           </button>
         )}
-        <button
-          onClick={() => openExternally(app.url)}
-          className="btn-icon w-7 h-7"
-          title={t('doc.browser')}
-        >
-          <ExternalLink size={14} />
-        </button>
-        <button onClick={reload} className="btn-icon w-7 h-7" title={t('doc.reload')}>
-          <RefreshCw size={14} />
-        </button>
+        {app.url && (
+          <button
+            onClick={() => openExternally(app.url)}
+            className="btn-icon w-7 h-7"
+            title={t('doc.browser')}
+          >
+            <ExternalLink size={14} />
+          </button>
+        )}
+        {!app.draft && !editing && (
+          <button onClick={reload} className="btn-icon w-7 h-7" title={t('doc.reload')}>
+            <RefreshCw size={14} />
+          </button>
+        )}
       </div>
 
       {/* JSON : l'explorateur occupe tout le corps (barres d'outils, arbre
           virtualisé, inspecteur) — il gère lui-même son défilement. */}
-      {state.status === 'ready' && app.kind === KIND.json ? (
+      {state.status === 'ready' && editing ? (
+        <Lazy>
+          <EditSession
+            key={app.id}
+            app={app}
+            initialText={state.text}
+            onSaved={(text) => setState((s) => ({ ...s, text, bytes: text.length }))}
+          />
+        </Lazy>
+      ) : state.status === 'ready' && app.kind === KIND.json ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {state.truncated && (
             <p className="border-b border-border bg-bg-elevated px-3 py-2 text-xs text-text-muted">

@@ -537,9 +537,18 @@ const app = apps.find((a) => a.id === activeApp)
     const activeTabTitle = app?.title || app?.name || '';
 
     const lancer = (resolu) => {
-      // Extension « app native » (Téléphone, Base de données, API) : elle n'a
-      // pas de panneau, la cliquer ouvre l'app qu'elle active.
-      if (resolu?.nativeApp && openNativeApp(resolu.nativeApp)) {
+      // Une page est-elle affichée ? Une extension qui a À LA FOIS une action
+      // dans la page et une app native (Notes : note du site + bibliothèque)
+      // agit sur la page quand il y en a une, et ouvre son app sinon.
+      let pageShown = false;
+      try {
+        pageShown = Boolean(getWebview(activeApp)?.executeJavaScript);
+      } catch {
+        /* aucune page */
+      }
+      // Extension « app native » (Téléphone, Base de données, API, Notes) :
+      // la cliquer ouvre l'app qu'elle active.
+      if (resolu?.nativeApp && !(resolu.launcher && pageShown) && openNativeApp(resolu.nativeApp)) {
         setShowExtsPopover(false);
         setExtMenu(null);
         return;

@@ -5,7 +5,7 @@ import { flyPageTarget, outsideFallbackFor } from '../lib/urls.js';
 import { DEFAULT_TOPBAR, DEFAULT_BOTTOMBAR } from '../lib/topbarLayout.js';
 
 // Apps natives qu'une extension peut activer (`orbit.nativeApp`).
-const NATIVE_APP_KINDS = new Set(['phone', 'database', 'api']);
+const NATIVE_APP_KINDS = new Set(['phone', 'database', 'api', 'notes']);
 import { stampSync, NO_STAMP } from '../lib/syncStamp.js';
 import { reconcileLocal } from '../lib/syncMerge.js';
 import {
@@ -999,6 +999,42 @@ export const useStore = create(
               order: state.flyPages.length,
               container: wantsContainer ? nextContainerNumber(state.flyPages, url) : null,
             }),
+          ],
+          activeApp: id,
+        }));
+        return id;
+      },
+
+      // Document NOUVEAU (palette Alt+K, brouillon rouvert) : une page volante
+      // sans fichier ni adresse, affichée par la visionneuse directement en
+      // mode édition. `draft` est l'identifiant du brouillon qui garde son
+      // texte (lib/drafts.js) ; « Enregistrer » lui donne un vrai fichier.
+      openDraftPage: ({ kind = 'markdown', name, draft } = {}) => {
+        flySeq += 1;
+        const id = flyPageId(false, flySeq);
+        set((state) => ({
+          flyPages: [
+            ...state.flyPages,
+            {
+              id,
+              scope: 'all',
+              sessionKey: `fly:${id}`,
+              ephemeral: true,
+              private: false,
+              kind: kind === 'text' ? 'text' : 'markdown',
+              filePath: null,
+              name: name || (kind === 'text' ? 'Sans titre.txt' : 'Sans titre.md'),
+              url: '',
+              homeUrl: '',
+              icon: kind === 'text' ? '🗒️' : '📝',
+              color: '#6366f1',
+              draft,
+              unread: 0,
+              sleeping: false,
+              zoom: 1,
+              order: state.flyPages.length,
+              createdAt: Date.now(),
+            },
           ],
           activeApp: id,
         }));

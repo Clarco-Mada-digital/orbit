@@ -7,18 +7,27 @@
 // ---------------------------------------------------------------------------
 import { usePhoneStore } from './phoneStore';
 import { useDevToolsStore } from './devToolsStore';
+import { useNotesStore } from './notesStore';
 
-export const NATIVE_APP_KINDS = ['phone', 'database', 'api'];
+export const NATIVE_APP_KINDS = ['phone', 'database', 'api', 'notes'];
 
 export function openNativeApp(kind) {
   if (kind === 'phone') {
     useDevToolsStore.getState().setOpen(null);
+    useNotesStore.getState().setOpen(false);
     usePhoneStore.getState().setOpen(true);
     return true;
   }
   if (kind === 'database' || kind === 'api') {
     usePhoneStore.getState().setOpen(false);
+    useNotesStore.getState().setOpen(false);
     useDevToolsStore.getState().setOpen(kind);
+    return true;
+  }
+  if (kind === 'notes') {
+    usePhoneStore.getState().setOpen(false);
+    useDevToolsStore.getState().setOpen(null);
+    useNotesStore.getState().setOpen(true);
     return true;
   }
   return false;

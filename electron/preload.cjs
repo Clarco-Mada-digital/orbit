@@ -207,6 +207,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     asset: (payload) => ipcRenderer.invoke('documents:asset', payload),
     openRelative: (payload) => ipcRenderer.invoke('documents:openRelative', payload),
     write: (payload) => ipcRenderer.invoke('documents:write', payload),
+    // Éditeur : enregistrer sous (boîte du système), ouvrir, exporter, imprimer
+    saveAs: (payload) => ipcRenderer.invoke('documents:saveAs', payload),
+    openDialog: () => ipcRenderer.invoke('documents:openDialog'),
+    exportPdf: (payload) => ipcRenderer.invoke('documents:exportPdf', payload),
+    print: (payload) => ipcRenderer.invoke('documents:print', payload),
   },
   // JAMAIS SILENCIEUX : un document qu'Orbit ne sait pas afficher (bureautique,
   // archive…) est confié au navigateur du système, qui le téléchargera. Le
@@ -494,6 +499,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   apiClient: {
     send: (request) => ipcRenderer.invoke('api:send', request),
     cancel: (id) => ipcRenderer.invoke('api:cancel', { id }),
+  },
+  // Bibliothèque de notes (app native « notes », extension Notes)
+  notes: {
+    call: (action, payload) => ipcRenderer.invoke('notes:call', { action, payload }),
   },
   // Fichiers des outils développeur (.sql, .http, exports)
   devFiles: {

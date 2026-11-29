@@ -1289,3 +1289,18 @@
 .no-animations .orbit-dock__item:has(+ .orbit-dock__item:hover) {
   transform: none;
 }
+
+/* ===== Éditeur de documents (components/editor/) ===========================
+   Colonne de lecture centrée pour le texte : une ligne de 200 caractères ne
+   se lit pas. Le code garde toute la largeur. */
+.orbit-editor[data-narrow='true'] .cm-content {
+  flex: 0 1 820px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+.orbit-editor[data-zen='true'] {
+  background: rgb(var(--bg-primary));
+}
+.orbit-editor .cm-editor {
+  height: 100%;
+}

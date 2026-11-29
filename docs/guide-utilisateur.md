@@ -926,6 +926,64 @@ connexion), une base `.sqlite` dans **Base de données** sur son diagramme des
 relations. Sans l’extension, la visionneuse affiche le fichier et indique
 laquelle installer.
 
+### Écrire et modifier des documents
+
+Un document Markdown, texte ou code ouvert dans Orbit se **modifie** sur
+place : bouton **Modifier** en haut de la visionneuse. Pour en créer un,
+tapez **Alt+K** puis « nouveau » : **Nouveau document Markdown** ou **Nouveau
+texte**. **Ouvrir un fichier…**, au même endroit, ouvre n’importe quel
+document du disque.
+
+L’éditeur est fait pour écrire longtemps :
+
+- **Trois vues** : écrire, **côte à côte** avec l’aperçu qui suit le
+  défilement, ou aperçu seul. Le Markdown se lit déjà mis en forme pendant
+  la frappe (titres plus grands, gras, liens).
+- **Barre d’outils et raccourcis** : gras `Ctrl+B`, italique `Ctrl+I`, barré
+  `Ctrl+Maj+X`, code `Ctrl+E`, lien `Ctrl+K`, titres `Ctrl+1` à `Ctrl+3`,
+  listes, tâches (`Ctrl+Entrée` coche la tâche de la ligne), citation,
+  tableau, bloc de code, formule, séparateur, date du jour.
+- **Tapez « / » en début de ligne** : un menu propose les blocs à insérer,
+  sans connaître la syntaxe.
+- Les **listes se continuent** toutes seules à l’Entrée (et se terminent sur
+  un élément vide) ; une liste numérotée se renumérote.
+- **Rechercher et remplacer** (`Ctrl+F`), plusieurs curseurs, annuler et
+  rétablir, **plan du document** cliquable, **mode zen** (rien que le texte),
+  taille du texte, colonne de lecture centrée, correcteur orthographique.
+- **Barre d’état** : mots, caractères, temps de lecture, position du curseur,
+  état de l’enregistrement.
+- **Enregistrer** : `Ctrl+S` réécrit le fichier ouvert ; un nouveau document
+  demande où l’enregistrer (`Ctrl+Maj+S` pour **Enregistrer sous**). Un
+  document distant n’est jamais modifié sur son serveur : vous en gardez une
+  copie.
+- **Exporter** (menu `…`) : Markdown, texte brut, **page web**, **PDF**,
+  copier en HTML, ou **imprimer** — dans une mise en page claire, faite pour
+  le papier.
+
+**Rien ne se perd** : tant qu’un texte n’est pas enregistré, Orbit en garde un
+brouillon. Après une fermeture distraite ou un plantage, **Alt+K** propose
+« Reprendre … », et un document rouvert signale les modifications récupérées.
+
+### Notes (extension)
+
+L’extension **Notes** (Réglages → Extensions) réunit deux usages :
+
+- **sur un site**, un bloc-notes collant attaché à son domaine (clic sur
+  l’extension ou `Alt+N`), qui se rouvre à chaque visite ;
+- **partout ailleurs**, la **bibliothèque de notes** : un clic sur l’extension
+  depuis l’accueil, ou **Alt+K** → « Mes notes » / « Nouvelle note ».
+
+La bibliothèque utilise le même éditeur, avec **enregistrement automatique**
+pendant la frappe. Les notes se rangent en **dossiers**, s’**épinglent**, se
+déplacent, et une **recherche plein texte** (sans tenir compte des accents)
+les retrouve par leur contenu — Alt+K les trouve aussi par leur titre. Une note
+prend le nom de son premier titre ; une note laissée vide disparaît d’elle-même.
+Supprimer met à la **corbeille**, d’où l’on restaure au même endroit.
+
+Chaque note est un **vrai fichier** `.md` ou `.txt` dans le dossier de votre
+profil Orbit (bouton ↗ dans la bibliothèque pour l’ouvrir) : elles se
+sauvegardent avec le reste et s’ouvrent avec n’importe quel éditeur.
+
 ## 9. Confidentialité et sécurité
 
 ### Mode panique

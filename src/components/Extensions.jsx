@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Puzzle, FolderOpen, Trash2, Loader2, Info, Globe, Download, Settings2, AlertTriangle, RotateCw, Dice6, Check, X, Upload, Smartphone, Database, CloudOff, WifiOff, Search, FileJson } from 'lucide-react';
+import { Puzzle, FolderOpen, Trash2, Loader2, Info, Globe, Download, Settings2, AlertTriangle, RotateCw, Dice6, Check, X, Upload, Smartphone, Database, CloudOff, WifiOff, Search, FileJson, NotebookPen } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getRegisteredWebviews } from '../lib/webviewRegistry';
@@ -818,6 +818,8 @@ export default function Extensions({ onClose }) {
                       <Database size={17} className="text-accent-primary" />
                     ) : item.nativeApp === 'api' ? (
                       <Globe size={17} className="text-accent-primary" />
+                    ) : item.nativeApp === 'notes' ? (
+                      <NotebookPen size={17} className="text-accent-primary" />
                     ) : (
                       <Puzzle size={17} className="text-text-muted" />
                     )}

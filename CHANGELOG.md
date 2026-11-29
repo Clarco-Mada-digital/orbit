@@ -8,6 +8,31 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.22.2] — 2026-11-29
+
+### Ajouté
+- **Modifier les documents** : un bouton **Modifier** dans la visionneuse
+  pour les fichiers Markdown, texte et code. Éditeur complet : aperçu côte à
+  côte qui suit le défilement, barre d'outils et raccourcis, menu « / » pour
+  insérer un bloc, listes qui se continuent, rechercher/remplacer, plan du
+  document, mode zen, statistiques. `Ctrl+S` enregistre le fichier.
+- **Nouveau document depuis Alt+K** : « Nouveau document Markdown », « Nouveau
+  texte » et « Ouvrir un fichier… ». On écrit tout de suite, on enregistre où
+  l'on veut.
+- **Export** en Markdown, texte, page web ou **PDF**, et **impression**, dans
+  une mise en page claire faite pour le papier.
+- **Jamais de texte perdu** : un brouillon est gardé tant que rien n'est
+  enregistré ; Alt+K propose de le reprendre après une fermeture ou un
+  plantage.
+- **Extension Notes** (anciennement Sticky Notes) : en plus des notes par
+  site, une **bibliothèque de notes** avec dossiers, épinglées, recherche
+  plein texte, corbeille et enregistrement automatique. Les notes sont de
+  vrais fichiers Markdown, et se retrouvent aussi depuis Alt+K.
+
+### Corrigé
+- Le décor animé d'un thème ne passe plus par-dessus Notes, Téléphone, Base
+  de données ou API quand ils sont ouverts depuis l'accueil.
+
 ## [1.22.1] — 2026-11-29
 
 ### Ajouté

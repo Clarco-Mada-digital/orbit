@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Sticky Notes",
-  "version": "1.1.0",
-  "description": "Notes collantes par site : un clic sur l'extension dans la barre d'Orbit (ou Alt+N) ouvre un bloc-notes attaché au domaine courant. Les notes se rouvrent automatiquement à chaque visite. Aucune donnée ne quitte la machine.",
+  "name": "Notes",
+  "version": "1.2.0",
+  "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -32,6 +32,7 @@
   "orbit": {
     "launcher": "stickyNotes",
     "sharedSettings": true,
-    "minOrbitVersion": "1.21.5"
+    "minOrbitVersion": "1.21.5",
+    "nativeApp": "notes"
   }
 }
