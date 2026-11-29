@@ -162,10 +162,13 @@ export default function NotesApp({ onClose }) {
 
   // Premier chargement, et demandes venues de la palette.
   useEffect(() => {
-    refresh().then((res) => {
-      if (!res.ok || useNotesStore.getState().request) return;
-      if (res.notes[0]) select(res.notes[0].id);
-    });
+    // Chargement asynchrone (IPC) : l'état n'est publié qu'à la réponse.
+    Promise.resolve()
+      .then(refresh)
+      .then((res) => {
+        if (!res.ok || useNotesStore.getState().request) return;
+        if (res.notes[0]) select(res.notes[0].id);
+      });
     return () => {
       // Fermeture de l'app : la dernière frappe ne doit pas se perdre.
       const job = pending.current;
@@ -180,17 +183,13 @@ export default function NotesApp({ onClose }) {
     if (!request || handledRequest.current === request) return;
     handledRequest.current = request;
     useNotesStore.getState().consumeRequest();
-    if (request.create) create(request.create);
-    else if (request.id) select(request.id);
+    Promise.resolve().then(() => (request.create ? create(request.create) : request.id ? select(request.id) : null));
   }, [request, create, select]);
 
   // Recherche plein texte (contenu), après une courte pause de frappe.
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
-      setHits(null);
-      return undefined;
-    }
+    if (q.length < 2) return undefined;
     const timer = setTimeout(async () => {
       const res = await notesCall('search', { query: q });
       if (res.ok) setHits(res.hits);
@@ -280,13 +279,16 @@ export default function NotesApp({ onClose }) {
     return byFolder;
   }, [lib.notes]);
 
+  // Résultats de recherche seulement pour la recherche en cours : effacer le
+  // champ revient à la liste, sans attendre une nouvelle réponse.
+  const activeHits = query.trim().length >= 2 ? hits : null;
   const visible = useMemo(() => {
-    if (hits) return hits;
+    if (activeHits) return activeHits;
     if (scope.kind === 'pinned') return lib.notes.filter((n) => n.pinned);
     if (scope.kind === 'folder') return lib.notes.filter((n) => n.folder === scope.folder || n.folder.startsWith(`${scope.folder}/`));
     // Épinglées d'abord, puis les plus récentes.
     return [...lib.notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified);
-  }, [hits, scope, lib.notes]);
+  }, [activeHits, scope, lib.notes]);
 
   const currentNote = current && lib.notes.find((n) => n.id === current.id);
 
