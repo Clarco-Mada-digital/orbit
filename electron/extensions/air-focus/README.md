@@ -31,10 +31,26 @@ Chaque Boost combine trois couches réglables indépendamment :
   bruit brun, ou aucune ;
 - **musique** — lo-fi feutré, piano nocturne, nappes ambiantes, ou aucune.
 
+Chaque boucle est rendue hors ligne, raccordée à son début par un fondu croisé
+(pas de « clac » toutes les 8 s) et **normalisée à une même sonie** : l'océan ne
+domine plus la forêt. Un limiteur en sortie évite la saturation, même avec les
+trois curseurs à 100 %. Le bourdon binaural reste volontairement discret : sur
+des enceintes, un sinus à 200 Hz domine vite tout le reste.
+
 Minuteur 15 / 30 / 45 / 60 / 90 min ou illimité, avec fondu de sortie. La
 lecture continue quand le panneau est réduit (mini-lecteur) et reste
 sélectionnée après un changement de page ; elle ne redémarre pas toute seule,
 car le navigateur exige un geste de l'utilisateur.
+
+**Favoris et récents** : l'étoile d'une carte ajoute le Boost à une liste
+« ★ Favoris » filtrée, remontée en tête de la vue « Tous » ; les six derniers
+Boosts lancés restent accessibles sous « Récents ». Les deux listes sont
+conservées dans le stockage et synchronisées entre les sessions d'Orbit.
+
+**Touches média** : l'extension s'annonce auprès du système (`Media Session`),
+donc les boutons lecture/pause d'un casque ou du clavier multimédia pilotent
+Air Focus. Les touches précédent/suivant parcourent les favoris (ou tout le
+catalogue s'il est vide).
 
 ### Pause — Take a Break
 

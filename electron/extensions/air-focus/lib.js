@@ -297,12 +297,57 @@
     lastAmbient: 'rain',
     lastMusic: 'lofi',
     customHz: 8,
+    favorites: [],
+    recent: [],
   };
+
+  var MAX_FAVORITES = 40;
+  var MAX_RECENT = 6;
 
   function clamp(value, min, max) {
     var n = Number(value);
     if (!Number.isFinite(n)) return min;
     return Math.min(max, Math.max(min, n));
+  }
+
+  function isBoostId(id) {
+    for (var i = 0; i < BOOSTS.length; i += 1) {
+      if (BOOSTS[i].id === id) return true;
+    }
+    return false;
+  }
+
+  // Liste d'identifiants : doublons et presets disparus retirés, ordre gardé.
+  function normalizeIdList(raw, max) {
+    var out = [];
+    if (!Array.isArray(raw)) return out;
+    for (var i = 0; i < raw.length && out.length < max; i += 1) {
+      var id = raw[i];
+      if (typeof id === 'string' && isBoostId(id) && out.indexOf(id) === -1) out.push(id);
+    }
+    return out;
+  }
+
+  function normalizeFavorites(raw) {
+    return normalizeIdList(raw, MAX_FAVORITES);
+  }
+
+  // Ajoute ou retire un favori, en renvoyant une NOUVELLE liste : l'appelant
+  // l'affecte ensuite à la configuration, sans effet de bord sur l'entrée.
+  function toggleFavorite(list, id) {
+    var current = normalizeFavorites(list);
+    if (!isBoostId(id)) return current;
+    var at = current.indexOf(id);
+    if (at === -1) return current.concat(id);
+    current.splice(at, 1);
+    return current;
+  }
+
+  // Historique : le dernier Boost utilisé passe en tête, sans doublon.
+  function pushRecent(list, id) {
+    var current = normalizeIdList(list, MAX_RECENT).filter(function (item) { return item !== id; });
+    if (!isBoostId(id)) return current;
+    return [id].concat(current).slice(0, MAX_RECENT);
   }
 
   function normalizeConfig(raw) {
@@ -333,6 +378,8 @@
         ? source.lastMusic
         : DEFAULTS.lastMusic,
       customHz: clamp(source.customHz ?? DEFAULTS.customHz, 4, 40),
+      favorites: normalizeFavorites(source.favorites),
+      recent: normalizeIdList(source.recent, MAX_RECENT),
     };
   }
 
@@ -501,6 +548,11 @@
     normalizeConfig: normalizeConfig,
     boostById: boostById,
     clamp: clamp,
+    MAX_FAVORITES: MAX_FAVORITES,
+    MAX_RECENT: MAX_RECENT,
+    normalizeFavorites: normalizeFavorites,
+    toggleFavorite: toggleFavorite,
+    pushRecent: pushRecent,
     breathAt: breathAt,
     programSeconds: programSeconds,
     batteryLevel: batteryLevel,

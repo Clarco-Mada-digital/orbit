@@ -173,6 +173,40 @@ test('statistiques : entrées invalides neutralisées, mutations ignorées', () 
   assert.equal(empty.focusSeconds, 0);
 });
 
+test('favoris : ajout, retrait, nettoyage des entrées invalides', () => {
+  const start = LIB.normalizeFavorites(['focused-calm', 'focused-calm', 'inconnu', 42, 'deep-work']);
+  assert.deepEqual(start, ['focused-calm', 'deep-work']);
+  const added = LIB.toggleFavorite(['focused-calm'], 'alpha-flow');
+  assert.deepEqual(added, ['focused-calm', 'alpha-flow']);
+  const removed = LIB.toggleFavorite(added, 'focused-calm');
+  assert.deepEqual(removed, ['alpha-flow']);
+  assert.deepEqual(LIB.toggleFavorite([], 'nope'), []);
+  assert.deepEqual(LIB.normalizeFavorites(null), []);
+  assert.notEqual(added, start, 'toggleFavorite renvoie une nouvelle liste');
+});
+
+test('récents : le dernier Boost passe en tête, sans doublon', () => {
+  let recent = [];
+  for (const id of ['focused-calm', 'deep-work', 'focused-calm']) recent = LIB.pushRecent(recent, id);
+  assert.deepEqual(recent, ['focused-calm', 'deep-work']);
+  for (let i = 0; i < 10; i += 1) recent = LIB.pushRecent(recent, LIB.BOOSTS[i].id);
+  assert.equal(recent.length, LIB.MAX_RECENT);
+  assert.equal(recent[0], LIB.BOOSTS[9].id);
+  assert.equal(new Set(recent).size, recent.length);
+});
+
+test('normalizeConfig : favoris et récents conservés et assainis', () => {
+  const config = LIB.normalizeConfig({
+    favorites: ['insight', 'insight', 'flash', 'optimal-brain'],
+    recent: ['deep-work', null, 'deep-work'],
+  });
+  assert.deepEqual(config.favorites, ['insight', 'optimal-brain']);
+  assert.deepEqual(config.recent, ['deep-work']);
+  const fresh = LIB.normalizeConfig(null);
+  assert.deepEqual(fresh.favorites, []);
+  assert.deepEqual(fresh.recent, []);
+});
+
 test('formatage lisible', () => {
   assert.equal(LIB.formatClock(0), '0:00');
   assert.equal(LIB.formatClock(65), '1:05');

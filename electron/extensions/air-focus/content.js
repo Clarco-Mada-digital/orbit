@@ -194,9 +194,19 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
+      // Un limiteur en bout de chaîne : même avec tous les curseurs à 100 %,
+      // les trois couches additionnées ne peuvent pas écrêter (le son devenait
+      // dur et « bruyant » bien avant le maximum).
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -8;
+      this.limiter.knee.value = 6;
+      this.limiter.ratio.value = 12;
+      this.limiter.attack.value = 0.004;
+      this.limiter.release.value = 0.25;
+      this.limiter.connect(this.ctx.destination);
       this.master = this.ctx.createGain();
       this.master.gain.value = cfg.masterVolume;
-      this.master.connect(this.ctx.destination);
+      this.master.connect(this.limiter);
       this.playGain = this.ctx.createGain();
       this.playGain.gain.value = 1;
       this.playGain.connect(this.master);
@@ -222,20 +232,36 @@
       this.master.gain.setTargetAtTime(cfg.masterVolume, now, 0.08);
     },
 
-    stopNodes(fade = 0.45) {
+    stopBinaural(fade = 0.25) {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
-      const all = [...this.bin, ...this.loops];
-      this.bin = [];
-      this.loops = [];
+      const oscillators = this.bin;
       for (const gain of this.binGains) {
         try {
-          gain.disconnect();
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setValueAtTime(gain.gain.value, now);
+          gain.gain.linearRampToValueAtTime(0, now + fade);
         } catch {
           /* ignore */
         }
       }
+      for (const node of oscillators) {
+        try {
+          node.stop(now + fade + 0.02);
+        } catch {
+          /* déjà arrêté */
+        }
+      }
+      this.bin = [];
       this.binGains = [];
+    },
+
+    stopNodes(fade = 0.45) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const all = [...this.loops];
+      this.loops = [];
+      this.stopBinaural(fade);
       this.playGain.gain.cancelScheduledValues(now);
       this.playGain.gain.setValueAtTime(this.playGain.gain.value, now);
       this.playGain.gain.linearRampToValueAtTime(0, now + fade);
@@ -268,23 +294,12 @@
 
     startBinaural(hz) {
       if (!this.ctx) return;
-      for (const node of this.bin) {
-        try {
-          node.stop();
-        } catch {
-          /* ignore */
-        }
-      }
-      for (const gain of this.binGains) {
-        try {
-          gain.disconnect();
-        } catch {
-          /* ignore */
-        }
-      }
-      this.bin = [];
-      this.binGains = [];
+      this.stopBinaural(0.2);
+      // Le bourdon porteur était à 0.32 : sur des enceintes, un sinus à 200 Hz
+      // dominait toute la musique et sonnait comme un bruit sourd. Il reste
+      // audible au casque, mais en arrière-plan.
       const base = 200;
+      const gainLevel = 0.09;
       const offset = Number(hz) / 2;
       const merger = this.binBus;
       const fade = this.ctx.currentTime + 1.5;
@@ -297,7 +312,7 @@
         osc.type = 'sine';
         osc.frequency.value = Math.max(20, freq);
         gain.gain.value = 0;
-        gain.gain.linearRampToValueAtTime(0.32, fade);
+        gain.gain.linearRampToValueAtTime(gainLevel, fade);
         osc.connect(gain);
         gain.connect(merger, 0, channel);
         osc.start();
@@ -548,6 +563,62 @@
     }
   }
 
+  // Raccorde la fin du buffer à son début par un fondu croisé : sans cela, le
+  // saut d'un échantillon à chaque tour produisait un « clac » toutes les 8 s.
+  function seamlessLoop(buffer, fadeSeconds) {
+    if (typeof AudioBuffer === 'undefined') return buffer;
+    const sr = buffer.sampleRate;
+    const total = buffer.length;
+    const fade = Math.min(Math.floor(fadeSeconds * sr), Math.floor(total * 0.2));
+    if (fade < 64) return buffer;
+    const length = total - fade;
+    let out;
+    try {
+      out = new AudioBuffer({ length, numberOfChannels: buffer.numberOfChannels, sampleRate: sr });
+    } catch {
+      return buffer;
+    }
+    for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
+      const src = buffer.getChannelData(ch);
+      const dst = out.getChannelData(ch);
+      dst.set(src.subarray(0, length));
+      for (let i = 0; i < fade; i += 1) {
+        const t = i / fade;
+        dst[i] = src[i] * t + src[length + i] * (1 - t);
+      }
+    }
+    return out;
+  }
+
+  // Les ambiances n'avaient pas du tout le même volume (l'océan 10 dB au-dessus
+  // de la forêt) : on ramène chaque boucle à une même sonie perçue, en gardant
+  // une marge sous 1 pour que l'addition des couches ne sature pas.
+  function normalizeLoop(buffer, targetRms, peakCeiling) {
+    let sum = 0;
+    let peak = 0;
+    let count = 0;
+    const channels = [];
+    for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
+      const data = buffer.getChannelData(ch);
+      channels.push(data);
+      for (let i = 0; i < data.length; i += 1) {
+        const abs = Math.abs(data[i]);
+        if (abs > peak) peak = abs;
+        sum += data[i] * data[i];
+      }
+      count += data.length;
+    }
+    const rms = count ? Math.sqrt(sum / count) : 0;
+    if (!rms || !peak) return buffer;
+    let gain = targetRms / rms;
+    if (peak * gain > peakCeiling) gain = peakCeiling / peak;
+    if (!Number.isFinite(gain) || Math.abs(gain - 1) < 0.03) return buffer;
+    for (const data of channels) {
+      for (let i = 0; i < data.length; i += 1) data[i] *= gain;
+    }
+    return buffer;
+  }
+
   function getLoop(kind, id, seconds, sampleRate) {
     const key = `${kind}:${id}:${seconds}`;
     if (audio.buffers.has(key)) return audio.buffers.get(key);
@@ -558,7 +629,15 @@
       const ctx = new Offline(2, Math.floor(sampleRate * seconds), sampleRate);
       if (kind === 'ambient') buildAmbience(ctx, id, seconds);
       else buildMusic(ctx, id, seconds);
-      promise = ctx.startRendering().catch(() => null);
+      promise = ctx
+        .startRendering()
+        .then((buffer) => {
+          const looped = seamlessLoop(buffer, kind === 'ambient' ? 0.5 : 0.7);
+          return kind === 'ambient'
+            ? normalizeLoop(looped, 0.055, 0.42)
+            : normalizeLoop(looped, 0.05, 0.42);
+        })
+        .catch(() => null);
     } catch (err) {
       promise = Promise.reject(err);
     }
@@ -682,7 +761,7 @@
       text-align: left; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 12px;
       padding: 9px 10px; background: rgba(255, 255, 255, 0.03);
       display: flex; flex-direction: column; gap: 3px; min-height: 74px; position: relative;
-      transition: background 0.15s, border-color 0.15s;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s;
     }
     .boost:hover { background: rgba(255, 255, 255, 0.065); border-color: rgba(148, 163, 184, 0.3); }
     .boost.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
@@ -690,9 +769,18 @@
     .boost-name { font-size: 11.5px; font-weight: 600; }
     .boost-hz { font-size: 9.5px; color: var(--c); font-weight: 700; white-space: nowrap; }
     .boost-desc { font-size: 9.5px; color: #8397b4; line-height: 1.3; flex: 1; }
-    .boost-foot { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #6f819f; margin-top: 2px; }
+    .boost-foot { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #6f819f; margin-top: 2px; padding-right: 17px; }
     .boost-foot svg { width: 11px; height: 11px; }
     .boost.on .boost-foot svg { color: var(--c); }
+    .boost-star {
+      position: absolute; right: 5px; bottom: 4px; width: 20px; height: 20px;
+      display: grid; place-items: center; border: 0; border-radius: 6px;
+      background: transparent; color: #4c5d78; font-size: 12px; line-height: 1;
+    }
+    .boost-star:hover { background: rgba(251, 191, 36, 0.14); color: #fbbf24; }
+    .boost-star.on { color: #fbbf24; }
+    .empty { padding: 16px 12px; text-align: center; font-size: 11px; color: #8397b4; line-height: 1.5; }
+    .empty b { color: #e8eefc; font-weight: 600; }
     .mixer { display: grid; gap: 8px; }
     .slider-row { display: grid; grid-template-columns: 78px 1fr 34px; align-items: center; gap: 8px; }
     .slider-row label { font-size: 10.5px; color: #9fb1cc; display: flex; align-items: center; gap: 5px; }
@@ -953,27 +1041,56 @@
     const ambience = playback.ambient || boost.ambient;
     const music = playback.music || boost.music;
 
-    const cards = LIB.BOOSTS.filter((item) => state.filter === 'all' || item.band === state.filter)
+    const favorites = cfg.favorites;
+    const isFavorite = (id) => favorites.includes(id);
+    const visible = LIB.BOOSTS.filter((item) => {
+      if (state.filter === 'favorites') return isFavorite(item.id);
+      if (state.filter === 'recent') return cfg.recent.includes(item.id);
+      return state.filter === 'all' || item.band === state.filter;
+    });
+    // En vue « Tous », les favoris remontent en tête : ils restent à un clic
+    // sans avoir à changer de filtre.
+    if (state.filter === 'all') {
+      visible.sort((a, b) => Number(isFavorite(b.id)) - Number(isFavorite(a.id)));
+    }
+
+    const cards = visible
       .map((item) => {
         const itemBand = LIB.BANDS[item.band];
         const active = item.id === boost.id;
-        return `<button class="boost ${active ? 'on' : ''}" style="--c:${itemBand.color}" data-boost="${item.id}" title="${esc(item.desc)} · ${itemBand.wave} ${item.hz} Hz">
+        const fav = isFavorite(item.id);
+        return `<div class="boost ${active ? 'on' : ''}" style="--c:${itemBand.color}" data-boost="${item.id}" role="button" tabindex="0" title="${esc(item.desc)} · ${itemBand.wave} ${item.hz} Hz">
           <div class="boost-top"><span class="boost-name">${esc(item.name)}</span><span class="boost-hz">${item.hz} Hz</span></div>
           <div class="boost-desc">${esc(item.desc)}</div>
           <div class="boost-foot">${I.headphones}<span>${esc(itemBand.wave)}</span></div>
-        </button>`;
+          <button class="boost-star ${fav ? 'on' : ''}" data-fav="${item.id}" title="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}" aria-pressed="${fav}">★</button>
+        </div>`;
       })
       .join('');
 
-    const categories = [
-      { id: 'all', label: 'Tous', color: '#5eead4' },
-      ...LIB.CATEGORY_ORDER.map((id) => ({ id, label: LIB.BANDS[id].label, color: LIB.BANDS[id].color })),
-    ]
+    let emptyCard = '';
+    if (!visible.length) {
+      emptyCard =
+        state.filter === 'favorites'
+          ? `<div class="card empty">Aucun favori pour l’instant.<br>Touchez l’étoile <b>★</b> d’un Boost pour le retrouver ici.</div>`
+          : `<div class="card empty">Aucun Boost récent.<br>Lancez-en un pour le voir apparaître ici.</div>`;
+    }
+
+    const filterChips = [
+      { id: 'all', label: 'Tous' },
+      { id: 'favorites', label: `★ Favoris${favorites.length ? ` (${favorites.length})` : ''}` },
+    ];
+    if (cfg.recent.length) filterChips.push({ id: 'recent', label: 'Récents' });
+    LIB.CATEGORY_ORDER.forEach((id) => filterChips.push({ id, label: LIB.BANDS[id].label }));
+
+    const categories = filterChips
       .map(
         (item) =>
           `<button class="chip ${state.filter === item.id ? 'on' : ''}" data-filter="${item.id}">${esc(item.label)}</button>`,
       )
       .join('');
+
+    const cardHint = `${LIB.BOOSTS.length} ambiances · ${favorites.length} favori${favorites.length > 1 ? 's' : ''}`;
 
     const timers = LIB.TIMERS.map(
       (item) =>
@@ -1005,9 +1122,9 @@
       </div>
 
       <div class="section">
-        <div class="section-head"><h3>Choisir un Boost</h3><span class="hint">${LIB.BOOSTS.length} ambiances</span></div>
+        <div class="section-head"><h3>Choisir un Boost</h3><span class="hint">${esc(cardHint)}</span></div>
         <div class="chips" style="margin-bottom:8px">${categories}</div>
-        <div class="boost-grid">${cards}</div>
+        <div class="boost-grid">${cards}</div>${emptyCard}
       </div>
 
       <div class="section">
@@ -1054,12 +1171,30 @@
       });
     });
 
-    ui.view.querySelectorAll('[data-boost]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const id = button.dataset.boost;
+    ui.view.querySelectorAll('[data-boost]').forEach((card) => {
+      const choose = () => {
+        const id = card.dataset.boost;
         selectBoost(id);
         if (playback.playing) startPlayback(id);
         else renderView();
+      };
+      card.addEventListener('click', (event) => {
+        // L'étoile fait partie de la carte : elle ne doit pas lancer le Boost.
+        if (event.target.closest('[data-fav]')) return;
+        choose();
+      });
+      card.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          choose();
+        }
+      });
+    });
+
+    ui.view.querySelectorAll('[data-fav]').forEach((star) => {
+      star.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleFavorite(star.dataset.fav);
       });
     });
 
@@ -1378,10 +1513,24 @@
     else renderSettings();
   }
 
+  // ── Favoris ───────────────────────────────────────────────────────────────
+  function toggleFavorite(id) {
+    const wasFavorite = cfg.favorites.includes(id);
+    cfg.favorites = LIB.toggleFavorite(cfg.favorites, id);
+    saveConfig();
+    renderView();
+    const boost = LIB.boostById(id);
+    toast(
+      wasFavorite ? `${boost.name} retiré des favoris` : `${boost.name} ajouté aux favoris`,
+      1900,
+    );
+  }
+
   // ── Lecture d'un Boost ────────────────────────────────────────────────────
   function selectBoost(id) {
     const boost = LIB.boostById(id);
     playback.boostId = boost.id;
+    cfg.recent = LIB.pushRecent(cfg.recent, boost.id);
     cfg.lastBoost = boost.id;
     cfg.lastAmbient = boost.ambient;
     cfg.lastMusic = boost.music;
@@ -1390,6 +1539,7 @@
     playback.music = boost.music;
     playback.hz = boost.hz;
     saveConfig();
+    updateMediaSession();
   }
 
   async function startPlayback(boostId) {
@@ -1416,6 +1566,7 @@
       LIB.recordBoost(stats, dayKey());
       saveStats();
     }
+    updateMediaSession();
     renderView();
     updateMini();
   }
@@ -1428,6 +1579,7 @@
     savePlayback();
     saveStats();
     audio.stopNodes(0.9);
+    updateMediaSession();
     renderView();
     updateMini();
   }
@@ -1435,6 +1587,77 @@
   function togglePlayback() {
     if (playback.playing) stopPlayback();
     else startPlayback();
+  }
+
+  // ── Touches média (casque, clavier multimédia) ─────────────────────────────
+  // Sans cela, la touche lecture d'un casque ne faisait rien : l'extension
+  // n'était pas une source média pour le système.
+  function mediaArtwork() {
+    try {
+      const url = chrome?.runtime?.getURL?.('icons/icon128.png');
+      return url ? [{ src: url, sizes: '128x128', type: 'image/png' }] : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function updateMediaSession() {
+    const media = navigator.mediaSession;
+    if (!media) return;
+    try {
+      if (playback.playing) {
+        const boost = currentBoost();
+        if (typeof MediaMetadata !== 'undefined') {
+          media.metadata = new MediaMetadata({
+            title: boost.name,
+            artist: 'Air Focus',
+            album: `${bandOf(boost).wave} · ${customHz()} Hz`,
+            artwork: mediaArtwork(),
+          });
+        }
+        media.playbackState = 'playing';
+      } else {
+        media.playbackState = 'paused';
+      }
+    } catch {
+      /* API partielle : on continue sans */
+    }
+  }
+
+  // Les boutons précédent/suivant parcourent les favoris (ou tout le catalogue
+  // s'il n'y en a pas) : de quoi changer d'ambiance sans ouvrir le panneau.
+  function stepBoost(delta) {
+    const pool = cfg.favorites.length ? cfg.favorites : LIB.BOOSTS.map((item) => item.id);
+    const at = pool.indexOf(playback.boostId);
+    const next = pool[(at + delta + pool.length) % pool.length];
+    selectBoost(next);
+    if (playback.playing) startPlayback(next);
+    else renderView();
+  }
+
+  function bindMediaSession() {
+    const media = navigator.mediaSession;
+    if (!media || typeof media.setActionHandler !== 'function') return;
+    const handlers = {
+      play: () => {
+        if (!playback.playing) startPlayback();
+      },
+      pause: () => {
+        if (playback.playing) stopPlayback();
+      },
+      stop: () => {
+        if (playback.playing) stopPlayback();
+      },
+      nexttrack: () => stepBoost(1),
+      previoustrack: () => stepBoost(-1),
+    };
+    Object.keys(handlers).forEach((name) => {
+      try {
+        media.setActionHandler(name, handlers[name]);
+      } catch {
+        /* action non prise en charge */
+      }
+    });
   }
 
   // ── Mini-lecteur ──────────────────────────────────────────────────────────
@@ -1656,6 +1879,9 @@
     speak(session.program.steps[session.index].text);
     renderRunner();
     session.last = performance.now();
+    // `nextStep` est appelée depuis `tick`, qui sort alors sans replanifier sa
+    // frame : sans ce redémarrage, le décompte se figeait à la 2e étape.
+    sessionTick();
   }
 
   function toggleSessionPause() {
@@ -1968,6 +2194,7 @@
     }
     renderChrome();
     updateMini();
+    bindMediaSession();
     beginUsageClock();
     setInterval(updateClocks, 1000);
     console.log('[air-focus] Air Focus actif (Alt+A, ou clic sur l’extension)');
