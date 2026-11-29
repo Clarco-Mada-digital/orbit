@@ -21,6 +21,8 @@ electron/extensions/*
 !electron/extensions/color-picker/**
 !electron/extensions/qr-code-generator/
 !electron/extensions/qr-code-generator/**
+!electron/extensions/air-focus/
+!electron/extensions/air-focus/**
 extensions-src/*
 
 # Extensions distribuables (ZIPs) — dossier dédié, suivi en git

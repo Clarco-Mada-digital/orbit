@@ -1,0 +1,185 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+// `lib.js` est le script chargé dans la page avant `content.js` : il s'expose
+// sur `globalThis`, sans `export`. On le charge tel quel pour vérifier le code
+// réellement livré dans l'extension.
+await import('../electron/extensions/air-focus/lib.js');
+const LIB = globalThis.AirFocus;
+
+test('lib.js : s’expose sur globalThis avec les données attendues', () => {
+  assert.ok(LIB, 'AirFocus doit être défini');
+  assert.equal(typeof LIB.normalizeConfig, 'function');
+  assert.equal(LIB.CATEGORY_ORDER.length, 4);
+  assert.equal(LIB.BOOSTS.length, 21);
+  assert.equal(LIB.AMBIENCES.length, 8);
+  assert.equal(LIB.MUSIC_TRACKS.length, 4);
+});
+
+test('BOOSTS : ids uniques, familles et fréquences cohérentes', () => {
+  const ids = new Set();
+  for (const boost of LIB.BOOSTS) {
+    assert.ok(!ids.has(boost.id), `id en double : ${boost.id}`);
+    ids.add(boost.id);
+    const band = LIB.BANDS[boost.band];
+    assert.ok(band, `famille inconnue pour ${boost.id}`);
+    assert.ok(
+      boost.hz >= band.range[0] && boost.hz <= band.range[1],
+      `${boost.id} : ${boost.hz} Hz hors de ${band.wave} (${band.range.join('–')})`,
+    );
+    assert.ok(boost.name && boost.desc, `${boost.id} : nom et description requis`);
+    assert.ok(LIB.AMBIENCES.some((item) => item.id === boost.ambient), `${boost.id} : ambiance inconnue`);
+    assert.ok(LIB.MUSIC_TRACKS.some((item) => item.id === boost.music), `${boost.id} : musique inconnue`);
+  }
+});
+
+test('BOOSTS : les presets d’Opera Air gardent leurs fréquences', () => {
+  const expected = {
+    'dream-recall': 4,
+    'deep-relaxation': 5,
+    creativity: 6,
+    'winter-night': 6,
+    'emotional-navigation': 7,
+    'focused-calm': 8,
+    'energized-focus': 12,
+    'cognitive-enhancement-38': 38,
+    'optimal-brain': 40,
+  };
+  for (const [id, hz] of Object.entries(expected)) {
+    assert.equal(LIB.boostById(id).hz, hz, `${id} doit rester à ${hz} Hz`);
+  }
+});
+
+test('normalizeConfig : borne tout, répare les valeurs absurdes', () => {
+  const config = LIB.normalizeConfig({
+    reminderEnabled: 'oui',
+    reminderMinutes: 12,
+    voice: 'non',
+    masterVolume: 4,
+    levels: { binaural: -2, ambient: 'beaucoup', music: 3 },
+    lastBoost: 'inexistant',
+    lastAmbient: 'lave',
+    lastMusic: 'rock',
+    customHz: 900,
+  });
+  assert.equal(config.reminderEnabled, true);
+  assert.equal(config.reminderMinutes, 60);
+  assert.equal(config.voice, true);
+  assert.equal(config.masterVolume, 1);
+  assert.equal(config.levels.binaural, 0);
+  assert.equal(config.levels.ambient, 0);
+  assert.equal(config.levels.music, 1);
+  assert.equal(config.lastBoost, LIB.DEFAULTS.lastBoost);
+  assert.equal(config.lastAmbient, LIB.DEFAULTS.lastAmbient);
+  assert.equal(config.lastMusic, LIB.DEFAULTS.lastMusic);
+  assert.equal(config.customHz, 40);
+  assert.deepEqual(LIB.normalizeConfig(null), LIB.normalizeConfig({}));
+});
+
+test('normalizeConfig : les valeurs par défaut ne tombent pas à zéro', () => {
+  const config = LIB.normalizeConfig(null);
+  assert.equal(config.masterVolume, LIB.DEFAULTS.masterVolume);
+  assert.equal(config.levels.binaural, LIB.DEFAULTS.levels.binaural);
+  assert.equal(config.levels.ambient, LIB.DEFAULTS.levels.ambient);
+  assert.equal(config.levels.music, LIB.DEFAULTS.levels.music);
+  assert.ok(config.masterVolume > 0, 'le son ne doit pas être muet par défaut');
+  assert.equal(config.customHz, LIB.DEFAULTS.customHz);
+});
+
+test('breathAt : phases, progressions et cycles', () => {
+  const coherence = LIB.BREATH_PATTERNS.coherence;
+  assert.equal(LIB.breathAt(0, coherence).phase, 'in');
+  assert.equal(LIB.breathAt(4999, coherence).phase, 'in');
+  assert.equal(LIB.breathAt(5000, coherence).phase, 'out');
+  assert.equal(LIB.breathAt(9999, coherence).phase, 'out');
+  const nextCycle = LIB.breathAt(10000, coherence);
+  assert.equal(nextCycle.phase, 'in');
+  assert.equal(nextCycle.cycle, 2);
+  assert.equal(LIB.breathAt(-40, coherence).phase, 'in');
+
+  const box = LIB.BREATH_PATTERNS.box;
+  assert.equal(LIB.breathAt(1000, box).phase, 'in');
+  assert.equal(LIB.breathAt(4500, box).phase, 'hold');
+  assert.equal(LIB.breathAt(8500, box).phase, 'out');
+  assert.equal(LIB.breathAt(12500, box).phase, 'rest');
+  assert.equal(LIB.breathAt(16900, box).cycle, 2);
+});
+
+test('programmes : durées positives et étapes complètes', () => {
+  for (const program of LIB.PROGRAMS) {
+    assert.ok(program.name && program.desc, `${program.id} : présentation manquante`);
+    assert.ok(program.steps.length > 0, `${program.id} : aucune étape`);
+    for (const step of program.steps) {
+      assert.ok(step.label && step.text, `${program.id} : étape incomplète`);
+      assert.ok(step.seconds > 0, `${program.id} : durée d’étape invalide`);
+    }
+  }
+  assert.equal(LIB.programSeconds(LIB.PROGRAMS.find((item) => item.id === 'neck')), 220);
+  assert.ok(LIB.formatMinutes(LIB.programSeconds(LIB.PROGRAMS[0])).includes('min'));
+});
+
+test('jauge : trois barres qui se vident', () => {
+  assert.equal(LIB.batteryLevel(0, 60), 3);
+  assert.equal(LIB.batteryLevel(19 * 60, 60), 3);
+  assert.equal(LIB.batteryLevel(20 * 60, 60), 2);
+  assert.equal(LIB.batteryLevel(40 * 60, 60), 1);
+  assert.equal(LIB.batteryLevel(59 * 60, 60), 1);
+  assert.equal(LIB.batteryLevel(60 * 60, 60), 0);
+  assert.equal(LIB.batteryLevel(999 * 60, 60), 0);
+  assert.equal(LIB.batteryLevel(5, 0), 3, 'intervalle absurde → 1 min au moins');
+  assert.equal(LIB.shouldRemind(3599, 60), false);
+  assert.equal(LIB.shouldRemind(3600, 60), true);
+});
+
+test('dates et statistiques : jour, série, semaine', () => {
+  assert.match(LIB.dayKey(new Date(2026, 10, 29, 12)), /^2026-11-29$/);
+  assert.equal(LIB.shiftDayKey('2026-03-01', -1), '2026-02-28');
+  assert.equal(LIB.shiftDayKey('2026-12-31', 1), '2027-01-01');
+
+  const today = '2026-11-29';
+  const stats = LIB.emptyStats();
+  LIB.recordFocus(stats, 120, today);
+  LIB.recordFocus(stats, 60, LIB.shiftDayKey(today, -1));
+  LIB.recordFocus(stats, 30, today);
+  LIB.recordBoost(stats, today);
+  LIB.recordBreak(stats, today);
+
+  const summary = LIB.statsSummary(stats, today);
+  assert.equal(summary.todaySeconds, 150);
+  assert.equal(summary.weekSeconds, 210);
+  assert.equal(summary.totalSeconds, 210);
+  assert.equal(summary.boosts, 1);
+  assert.equal(summary.breaks, 1);
+  assert.equal(summary.streak, 2, 'aujourd’hui et hier');
+  assert.equal(summary.last7.length, 7);
+  assert.equal(summary.last7[6].key, today);
+  assert.equal(summary.last7[6].seconds, 150);
+});
+
+test('statistiques : entrées invalides neutralisées, mutations ignorées', () => {
+  const stats = LIB.normalizeStats({
+    focusSeconds: -8,
+    boosts: '3',
+    breaks: 2.7,
+    days: { '2026-11-29': { focusSeconds: 60 }, pasUneDate: { focusSeconds: 5 } },
+  });
+  assert.equal(stats.focusSeconds, 0);
+  assert.equal(stats.boosts, 3);
+  assert.equal(stats.breaks, 2);
+  assert.deepEqual(Object.keys(stats.days), ['2026-11-29']);
+  const empty = LIB.normalizeStats(null);
+  assert.deepEqual(empty, LIB.emptyStats());
+  LIB.recordFocus(empty, 0, '2026-11-29');
+  assert.equal(empty.focusSeconds, 0);
+});
+
+test('formatage lisible', () => {
+  assert.equal(LIB.formatClock(0), '0:00');
+  assert.equal(LIB.formatClock(65), '1:05');
+  assert.equal(LIB.formatClock(3600), '60:00');
+  assert.equal(LIB.formatClock(-3), '0:00');
+  assert.equal(LIB.formatMinutes(30), 'moins d’1 min');
+  assert.equal(LIB.formatMinutes(120), '2 min');
+  assert.equal(LIB.formatMinutes(3600), '1 h');
+  assert.equal(LIB.formatMinutes(5400), '1 h 30');
+});
