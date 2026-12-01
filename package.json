@@ -131,6 +131,7 @@
       "src/lib/themeCatalog.js",
       "src/lib/shortcuts.js",
       "src/lib/rules.js",
+      "src/lib/popupOpener.js",
       "src/lib/automations.js",
       "src/lib/fileTypes.js",
       "src/lib/documents.js",

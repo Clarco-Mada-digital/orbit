@@ -61,6 +61,7 @@ import { sanitizeFilename } from './download/engine.js';
 import electronUpdater from 'electron-updater';
 import { matchShortcutInput } from '../src/lib/shortcuts.js';
 import { matchLinkRule } from '../src/lib/rules.js';
+import { popupNeedsOpener } from '../src/lib/popupOpener.js';
 import { hasBinaryContent } from '../src/lib/documents.js';
 import { isCompatibleWithOrbit } from '../src/lib/extensionCatalog.js';
 import { MAIN_FILE_NAMES, mergeDbConnections, mergePermissions, portableDbConnections } from '../src/lib/backupCategories.js';
@@ -4998,8 +4999,14 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
   // « navigateur » / « autre app » / « page volante », style « externe »)
   // passe d'abord par l'assistant ; sinon la fenêtre reste dans le tunnel.
   const inTunnel = Boolean(tunnelOf(guestContents));
+  // Connexion « avec Google / Facebook… » ou vraie fenêtre demandée par la
+  // page : elle doit garder son `window.opener` pour renvoyer le résultat à
+  // la page d'origine. Ni aperçu, ni habillage Orbit, ni navigateur externe
+  // (voir src/lib/popupOpener.js) — sinon la connexion n'aboutit jamais.
+  const needsOpener = popupNeedsOpener(url, disposition);
   const leaves =
-    (rule && ['external', 'openInApp', 'flyPage'].includes(rule.action)) || popupStyle === 'external';
+    (rule && ['external', 'openInApp', 'flyPage'].includes(rule.action)) ||
+    (popupStyle === 'external' && !needsOpener);
   if (inTunnel && leaves) {
     const partition = guestPartitions.get(guestContents.id);
     confirmTunnelExit(guestContents, url, 'Ce lien').then((choice) => {
@@ -5040,16 +5047,18 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
 
   // Lien ouvert « dans un nouvel onglet » : aperçu dans Orbit d'abord.
   // L'aperçu s'ouvre dans une autre session : pas pour une app en tunnel.
-  if (!inTunnel && peekLink(guestContents, url, disposition)) return { action: 'deny' };
+  if (!needsOpener && !inTunnel && peekLink(guestContents, url, disposition)) return { action: 'deny' };
 
-  if (popupStyle === 'external') {
+  if (needsOpener) {
+    permLog(`fenêtre ${hostOf(url)} demandée par ${from} — fenêtre liée à la page (connexion)`);
+  } else if (popupStyle === 'external') {
     permLog(`fenêtre ${hostOf(url)} demandée par ${from} — navigateur externe`);
     // argus-disable-next-line — même garde de schéma en tête de fonction.
     shell.openExternal(url);
     return { action: 'deny' };
   }
 
-  if (popupStyle === 'orbit') {
+  if (!needsOpener && popupStyle === 'orbit') {
     permLog(`fenêtre ${hostOf(url)} demandée par ${from} — habillage Orbit`);
     // On refuse la fenêtre par défaut d'Electron pour construire la nôtre,
     // habillée, avec la partition de l'app d'origine.
@@ -5057,7 +5066,7 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
     return { action: 'deny' };
   }
 
-  permLog(`fenêtre ${hostOf(url)} demandée par ${from} — fenêtre système`);
+  if (!needsOpener) permLog(`fenêtre ${hostOf(url)} demandée par ${from} — fenêtre système`);
 
   return {
     action: 'allow',
