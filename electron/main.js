@@ -1564,6 +1564,8 @@ function setupHeaderBypass(ses) {
   attachMediaButton(ses);
   // speechSynthesis des pages → voix d'Orbit (Réglages → Lecture vocale).
   attachTtsBridge(ses);
+  // Air Focus : le son des Boosts est joué par Orbit (survit à la veille).
+  attachAirFocusBridge(ses);
   try {
     // Blocage réseau des pubs/traceurs (no-op si l'adblock est désactivé)
     ses.webRequest.onBeforeRequest((details, callback) => {
@@ -2512,6 +2514,150 @@ ipcMain.on('tts:page', (event, msg = {}) => {
   const id = Number(msg.id) || 0;
   if (!text || !id) return;
   speakForPage(frame, id, text, msg.rate, baseLang(msg.lang)).catch(() => {});
+});
+
+const airFocusBridgeSessions = new WeakSet();
+function attachAirFocusBridge(ses) {
+  if (!ses || airFocusBridgeSessions.has(ses)) return;
+  const filePath = path.join(__dirname, 'air-focus-bridge-preload.cjs');
+  try {
+    if (typeof ses.registerPreloadScript === 'function') {
+      ses.registerPreloadScript({ type: 'frame', filePath });
+    } else {
+      const existing = ses.getPreloads?.() || [];
+      if (!existing.includes(filePath)) ses.setPreloads([...existing, filePath]);
+    }
+    airFocusBridgeSessions.add(ses);
+  } catch (err) {
+    console.error('[orbit] pont Air Focus non posé :', err.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Air Focus joué par Orbit — voir electron/air-focus-bridge-preload.cjs et
+// src/lib/airFocusHost.js. Main ne fait que relayer : page → interface
+// (commandes), interface → pages (état), et garde la liste « Ma musique ».
+// Rien ne passe si l'extension Air Focus (`orbit.launcher: "airFocus"`) n'est
+// pas active.
+// ---------------------------------------------------------------------------
+let airFocusEnabled = false;
+let airFocusState = { playing: false };
+const AIR_FOCUS_AUDIO = ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac', 'webm'];
+const AIR_FOCUS_MAX_TRACKS = 50;
+const AIR_FOCUS_MAX_BYTES = 200 * 1024 * 1024;
+const airFocusMusicFile = () => path.join(app.getPath('userData'), 'air-focus-music.json');
+
+function airFocusTracks() {
+  try {
+    const list = JSON.parse(fs.readFileSync(airFocusMusicFile(), 'utf8'));
+    return Array.isArray(list) ? list.filter((t) => t && typeof t.path === 'string').slice(0, AIR_FOCUS_MAX_TRACKS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function airFocusMusicInfo() {
+  const tracks = airFocusTracks();
+  return { count: tracks.length, names: tracks.map((t) => String(t.name || path.basename(t.path))) };
+}
+
+function saveAirFocusTracks(paths) {
+  const tracks = paths
+    .filter((p) => AIR_FOCUS_AUDIO.includes(path.extname(p).slice(1).toLowerCase()))
+    .slice(0, AIR_FOCUS_MAX_TRACKS)
+    .map((p) => ({ path: p, name: path.basename(p, path.extname(p)) }));
+  fs.writeFileSync(airFocusMusicFile(), JSON.stringify(tracks));
+  return tracks;
+}
+
+// Toutes les pages et fenêtres d'apps (pas l'interface d'Orbit).
+function broadcastAirFocus(msg) {
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      if (wc.isDestroyed() || wc === mainWindow?.webContents) continue;
+      const type = wc.getType();
+      if (type === 'webview' || type === 'window') wc.send('orbit:airfocus', msg);
+    } catch {
+      /* fenêtre en cours de fermeture */
+    }
+  }
+}
+
+function readOrbitLauncher(extPath) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(extPath, 'manifest.json'), 'utf8')).orbit?.launcher || null;
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.on('air-focus:page', async (event, msg = {}) => {
+  if (fromOrbitUi(event) || !airFocusEnabled || panicActive) return;
+  const wc = event.sender;
+  const reply = (m) => {
+    if (!wc.isDestroyed()) wc.send('orbit:airfocus', m);
+  };
+  const op = String(msg.op || '');
+  if (op === 'hello') {
+    reply({ type: 'ready', state: airFocusState, music: airFocusMusicInfo() });
+    return;
+  }
+  if (op === 'pickMusic') {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Air Focus — ma musique',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Audio', extensions: AIR_FOCUS_AUDIO }],
+    });
+    if (res.canceled || !res.filePaths.length) return;
+    saveAirFocusTracks(res.filePaths);
+    broadcastAirFocus({ type: 'music', music: airFocusMusicInfo() });
+    return;
+  }
+  if (op === 'clearMusic') {
+    saveAirFocusTracks([]);
+    broadcastAirFocus({ type: 'music', music: airFocusMusicInfo() });
+    return;
+  }
+  if (!['start', 'stop', 'config', 'beat', 'timer', 'claim'].includes(op)) return;
+  if (!sendToUi(mainWindow, 'air-focus:command', { ...msg, op, from: wc.id }) && op === 'start') {
+    reply({ type: 'ack', id: String(msg.id || ''), ok: false });
+  }
+});
+
+handleFromUi('air-focus:ack', (_e, { to, id, ok } = {}) => {
+  const wc = webContents.fromId(Number(to));
+  if (wc && !wc.isDestroyed()) wc.send('orbit:airfocus', { type: 'ack', id: String(id || ''), ok: ok === true });
+  return { success: true };
+});
+
+handleFromUi('air-focus:state', (_e, state = {}) => {
+  airFocusState = {
+    playing: state.playing === true,
+    boostId: String(state.boostId || '').slice(0, 60),
+    name: String(state.name || '').slice(0, 120),
+    hz: Number(state.hz) || 0,
+    startedAt: Number(state.startedAt) || 0,
+    endAt: Number(state.endAt) || 0,
+    counted: state.counted !== false,
+  };
+  broadcastAirFocus({ type: 'state', state: airFocusState });
+  return { success: true };
+});
+
+handleFromUi('air-focus:info', () => ({ enabled: airFocusEnabled, music: airFocusMusicInfo() }));
+
+// Un morceau de « Ma musique », lu pour le moteur de l'interface.
+handleFromUi('air-focus:readTrack', async (_e, index) => {
+  const tracks = airFocusTracks();
+  if (!tracks.length) return null;
+  const track = tracks[Math.abs(Number(index) || 0) % tracks.length];
+  try {
+    const stat = await fs.promises.stat(track.path);
+    if (!stat.isFile() || stat.size > AIR_FOCUS_MAX_BYTES) return null;
+    return { name: track.name, data: await fs.promises.readFile(track.path) };
+  } catch {
+    return null;
+  }
 });
 
 const ttsBridgeSessions = new WeakSet();
@@ -4582,6 +4728,8 @@ async function syncExtensions(list) {
   }
   const previous = nativeAppKinds;
   nativeAppKinds = await computeNativeAppKinds(enabledExtensions);
+  airFocusEnabled = enabledExtensions.some((ext) => ext?.path && readOrbitLauncher(ext.path) === 'airFocus');
+  if (!airFocusEnabled && airFocusState.playing) sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade: 0.5 });
   nativeAppsKnown = true;
   // Extension retirée ou désactivée pendant qu'un miroir tournait : on ferme
   // la fenêtre scrcpy plutôt que de laisser un processus orphelin.
@@ -6606,6 +6754,113 @@ handleFromUi('ai-provider:test-model', async (_event, { providerId, model, confi
 handleFromUi('ai-provider:complete', async (_event, request = {}) =>
   (await loadAiProviders()).completeWithAiProvider(request)
 );
+handleFromUi('ai-provider:complete-tools', async (_event, request = {}) =>
+  (await loadAiProviders()).completeWithAiProviderTools(request)
+);
+
+// ---------------------------------------------------------------------------
+// Outils d'Orbit pilotés par une IA (voir src/lib/orbitTools.js)
+// ---------------------------------------------------------------------------
+// Les outils s'exécutent DANS l'interface principale (c'est elle qui tient le
+// store et les <webview>). Deux appelants passent par ce relais :
+//   • une fenêtre-panneau de l'assistant (fenêtre détachée) — elle a déjà
+//     demandé la confirmation dans sa propre carte ;
+//   • le serveur MCP — l'interface demande alors confirmation elle-même.
+const pendingToolCalls = new Map(); // requestId → { resolve, timer }
+let toolCallSeq = 0;
+const TOOL_CALL_TIMEOUT_MS = 3 * 60 * 1000; // le temps de cliquer « Autoriser »
+
+function relayToolCall({ name, args, client = '', confirm = false }) {
+  return new Promise((resolve) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      resolve({ ok: false, error: 'Orbit window is not available' });
+      return;
+    }
+    toolCallSeq += 1;
+    const requestId = `tool-${Date.now()}-${toolCallSeq}`;
+    const timer = setTimeout(() => {
+      pendingToolCalls.delete(requestId);
+      resolve({ ok: false, error: 'the user did not answer in time' });
+    }, TOOL_CALL_TIMEOUT_MS);
+    pendingToolCalls.set(requestId, { resolve, timer });
+    sendToUi(mainWindow, 'orbit:tools:call', { requestId, name, args, client, confirm });
+    // Une confirmation attend l'utilisateur : Orbit en arrière-plan le signale
+    // dans la barre des tâches (rien de plus : pas de vol du focus).
+    if (confirm && !mainWindow.isFocused()) {
+      try {
+        mainWindow.flashFrame(true);
+        mainWindow.once('focus', () => mainWindow.flashFrame(false));
+      } catch {
+        /* plateforme sans clignotement : la carte reste visible dans Orbit */
+      }
+    }
+  });
+}
+
+handleFromUi('tools:reply', (_event, { requestId, outcome } = {}) => {
+  const pending = pendingToolCalls.get(requestId);
+  if (!pending) return { success: false };
+  pendingToolCalls.delete(requestId);
+  clearTimeout(pending.timer);
+  const ok = Boolean(outcome?.ok);
+  pending.resolve(ok
+    ? { ok: true, result: outcome.result }
+    : { ok: false, error: String(outcome?.error || 'failed').slice(0, 2000) });
+  return { success: true };
+});
+
+handleFromUi('tools:call', async (event, { name, args } = {}) => {
+  // La fenêtre principale exécute elle-même ; seul un panneau passe ici.
+  if (mainWindow && event.sender === mainWindow.webContents) return { ok: false, error: 'use the local executor' };
+  return relayToolCall({ name: String(name || ''), args, client: '', confirm: false });
+});
+
+// --- Serveur MCP --------------------------------------------------------------
+let orbitMcp = null;
+async function loadOrbitMcp() {
+  if (!orbitMcp) {
+    const { createOrbitMcp } = await import('./orbit-mcp.js');
+    orbitMcp = createOrbitMcp({
+      dir: app.getPath('userData'),
+      version: app.getVersion(),
+      relay: relayToolCall,
+      onLog: (entry) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('orbit:mcp:activity', { at: Date.now(), ...entry });
+        }
+      },
+    });
+  }
+  return orbitMcp;
+}
+
+handleFromUi('mcp:state', async () => (await loadOrbitMcp()).state());
+handleFromUi('mcp:configure', async (_event, config = {}) => (await loadOrbitMcp()).setConfig(config));
+handleFromUi('mcp:create-token', async (_event, payload = {}) => (await loadOrbitMcp()).createToken(payload));
+handleFromUi('mcp:revoke-token', async (_event, { id } = {}) => (await loadOrbitMcp()).revokeToken(String(id || '')));
+handleFromUi('mcp:clear-log', async () => (await loadOrbitMcp()).clearLog());
+
+// --- Historique du presse-papiers ------------------------------------------
+let clipboardHistory = null;
+async function loadClipboardHistory() {
+  if (!clipboardHistory) {
+    const { createClipboardHistory } = await import('./clipboard-history.js');
+    const { readText, copyText, isMarkedSecret } = await import('./clipboard-compat.js');
+    clipboardHistory = createClipboardHistory({ read: readText, write: copyText, isSecret: isMarkedSecret });
+  }
+  return clipboardHistory;
+}
+handleFromUi('clipboard-history:set-enabled', async (_event, on) =>
+  (await loadClipboardHistory()).setEnabled(Boolean(on))
+);
+handleFromUi('clipboard-history:list', async () => {
+  const history = await loadClipboardHistory();
+  return { success: true, enabled: history.enabled(), items: history.list() };
+});
+handleFromUi('clipboard-history:copy', async (_event, { id } = {}) => (await loadClipboardHistory()).copy(String(id || '')));
+handleFromUi('clipboard-history:remove', async (_event, { id } = {}) => (await loadClipboardHistory()).remove(String(id || '')));
+handleFromUi('clipboard-history:clear', async () => (await loadClipboardHistory()).clear());
+
 handleFromUi('assistant:set-chat-shortcut', (_event, key) => {
   const normalized = typeof key === 'string' ? key.toLowerCase() : null;
   if (normalized !== null && !['a', 'j', 'u', 'y'].includes(normalized)) {
@@ -11109,6 +11364,18 @@ function installAppMenu() {
 }
 
 app.whenReady().then(async () => {
+  // Serveur MCP : démarré seulement s'il a été activé dans les réglages (le
+  // module n'est même pas chargé sinon — rien ne pèse au démarrage).
+  setTimeout(() => {
+    try {
+      const configFile = path.join(app.getPath('userData'), 'mcp.json');
+      if (fs.existsSync(configFile) && JSON.parse(fs.readFileSync(configFile, 'utf8'))?.enabled) {
+        loadOrbitMcp().then((mcp) => mcp.autostart()).catch((err) => console.error('[orbit] démarrage MCP impossible:', err));
+      }
+    } catch (err) {
+      console.error('[orbit] lecture de la configuration MCP impossible:', err);
+    }
+  }, 4000);
   installAppMenu();
   // Seconde instance : on a déjà quitté plus haut, on ne construit rien.
   if (!gotInstanceLock) return;
@@ -11326,6 +11593,12 @@ function forgetShieldSites() {
 }
 
 app.on('will-quit', () => {
+  try {
+    orbitMcp?.stop();
+    clipboardHistory?.setEnabled(false);
+  } catch {
+    /* ignore */
+  }
   privateNet.stopAll();
   try {
     forgetShieldSites();

@@ -1,5 +1,10 @@
+import { airFocusState, subscribeAirFocus, startFocusBoost, stopFocusBoost } from '../lib/airFocusHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { callOrbitTool } from '../lib/orbitToolHost';
 import { BookOpen,
+  BookmarkPlus,
+  ClipboardList,
+  Sparkles,
   Languages,
   RotateCcw,
   EyeOff,
@@ -39,6 +44,7 @@ import { BookOpen,
   FolderOpen,
   NotebookPen,
   History as HistoryIcon,
+  Headphones,
 } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -58,6 +64,8 @@ import { useNotesStore, notesCall } from '../lib/notesStore';
 import { fold } from '../lib/textFold';
 
 // Icône + couleur de chaque type de résultat instantané (calcul, conversion…)
+const EMPTY_LIST = [];
+
 const SMART_STYLE = {
   calc: { icon: Calculator, color: '#6366f1' },
   unit: { icon: Ruler, color: '#0ea5e9' },
@@ -199,11 +207,51 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     };
   }, [notesEnabled]);
 
+  // « ? ma question » → demander à l'assistant à propos de la page affichée.
+  const askQuestion = assistantChatEnabled && /^\?\s*\S/.test(query.trim())
+    ? query.trim().replace(/^\?\s*/, '')
+    : null;
+  // « cb … » → historique du presse-papiers ; « rl … » → pages à lire plus tard.
+  const clipboardHistoryOn = useStore((s) => s.settings?.clipboardHistoryEnabled === true);
+  // Air Focus : lancer / arrêter un Boost (joué par Orbit) depuis la palette.
+  const [airFocusOn, setAirFocusOn] = useState(false);
+  const [boostPlaying, setBoostPlaying] = useState(() => airFocusState().playing === true);
+  useEffect(() => {
+    let alive = true;
+    window.electronAPI?.airFocus?.info?.()
+      .then((res) => {
+        if (alive) setAirFocusOn(res?.enabled === true);
+      })
+      .catch(() => {});
+    const off = subscribeAirFocus((st) => setBoostPlaying(st.playing === true));
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  const cbMatch = /^cb(?:\s+(.*))?$/i.exec(query.trim());
+  const cbQuery = clipboardHistoryOn && cbMatch ? (cbMatch[1] || '').toLowerCase() : null;
+  const rlMatch = /^rl(?:\s+(.*))?$/i.exec(query.trim());
+  const rlQuery = rlMatch ? (rlMatch[1] || '').toLowerCase() : null;
+  const readLater = useStore((s) => s.readLater) || EMPTY_LIST;
+  const [clipItems, setClipItems] = useState([]);
+  const cbMode = cbQuery !== null;
+  useEffect(() => {
+    if (!cbMode) return undefined;
+    let alive = true;
+    window.electronAPI?.clipboardHistory?.list?.().then((res) => {
+      if (alive && res?.success) setClipItems(res.items || []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cbMode]);
+
   // « help » → afficher le panneau d'aide complet
   const trimmed = query.trim().toLowerCase();
-  const isHelpQuery =
+  const isHelpQuery = askQuestion === null && cbQuery === null && rlQuery === null && (
     /^(help|aide|raccourci|shortcut|\?)$/.test(trimmed) ||
-    /(raccourci|aide|help|shortcut)/.test(trimmed);
+    /(raccourci|aide|help|shortcut)/.test(trimmed));
 
   // Nature de la confirmation en cours, UNIQUEMENT si elle porte encore sur la
   // recherche affichée (déclarée après `trimmed`, dont elle dépend).
@@ -296,6 +344,52 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         keywords: ['parametre', 'settings', 'reglage', 'theme', 'police'],
         run: onOpenSettings,
       },
+      {
+        id: 'read-later-add',
+        name: t('qs.readLater.add'),
+        subtitle: t('qs.readLater.addSub'),
+        icon: <BookmarkPlus size={22} />,
+        color: '#0ea5e9',
+        keywords: ['lire', 'plus tard', 'lecture', 'read', 'later', 'garder', 'marque-page', 'bookmark'],
+        run: () => callOrbitTool('add_read_later', {}),
+      },
+      {
+        id: 'read-later-list',
+        name: t('qs.readLater.list'),
+        subtitle: t('qs.readLater.listSub'),
+        icon: <BookOpen size={22} />,
+        color: '#0ea5e9',
+        keywords: ['lire', 'plus tard', 'lecture', 'read', 'later', 'liste', 'rl'],
+        run: () => setQuery('rl '),
+        keepOpen: true,
+      },
+      ...(boostPlaying ? [{
+        id: 'air-focus-stop',
+        name: t('qs.airFocus.stop'),
+        subtitle: t('qs.airFocus.stopSub'),
+        icon: <Headphones size={22} />,
+        color: '#14b8a6',
+        keywords: ['air focus', 'boost', 'arrêter', 'stop', 'son', 'musique', 'concentration', 'focus'],
+        run: () => stopFocusBoost(),
+      }] : airFocusOn ? [{
+        id: 'air-focus-start',
+        name: t('qs.airFocus.start'),
+        subtitle: t('qs.airFocus.startSub'),
+        icon: <Headphones size={22} />,
+        color: '#14b8a6',
+        keywords: ['air focus', 'boost', 'lancer', 'son', 'musique', 'concentration', 'focus', 'binaural'],
+        run: () => startFocusBoost({}),
+      }] : []),
+      ...(clipboardHistoryOn ? [{
+        id: 'clipboard-history',
+        name: t('qs.clipboard.open'),
+        subtitle: t('qs.clipboard.openSub'),
+        icon: <ClipboardList size={22} />,
+        color: '#14b8a6',
+        keywords: ['presse-papiers', 'presse papier', 'copie', 'copies', 'clipboard', 'historique', 'cb'],
+        run: () => setQuery('cb '),
+        keepOpen: true,
+      }] : []),
       ...(assistantChatEnabled ? [{
         id: 'assistant-chat',
         name: t('assistant.chat.open'),
@@ -528,6 +622,9 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     onOpenStore,
     onOpenProfileManager,
     assistantChatEnabled,
+    clipboardHistoryOn,
+    airFocusOn,
+    boostPlaying,
     history,
     confirmClear,
     trimmed,
@@ -638,6 +735,66 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   const results = useMemo(() => {
     const q = trimmed;
     if (isHelpQuery) return []; // le panneau d'aide remplace la liste
+
+    // « ? question » : une seule ligne, envoyer la question à l'assistant
+    // avec la page affichée jointe.
+    if (askQuestion !== null) {
+      return [{
+        type: 'action',
+        id: 'ask-page',
+        name: t('qs.ask.run', { question: askQuestion }),
+        subtitle: t('qs.ask.sub'),
+        icon: <Sparkles size={22} />,
+        color: '#8b5cf6',
+        keywords: [],
+        action: () => window.dispatchEvent(new CustomEvent('orbit:assistant-ask-request', { detail: { question: askQuestion } })),
+      }];
+    }
+
+    // « cb … » : historique du presse-papiers (en mémoire, côté principal).
+    if (cbQuery !== null) {
+      const rows = clipItems
+        .filter((item) => !cbQuery || item.text.toLowerCase().includes(cbQuery))
+        .slice(0, 12)
+        .map((item) => ({
+          type: 'action',
+          id: `cb-${item.id}`,
+          name: item.text.replace(/\s+/g, ' ').slice(0, 120),
+          subtitle: t('qs.clipboard.itemSub', { when: new Date(item.at).toLocaleTimeString(lang) }),
+          icon: <ClipboardList size={22} />,
+          color: '#14b8a6',
+          keywords: [],
+          action: () => window.electronAPI?.clipboardHistory?.copy?.(item.id),
+        }));
+      return rows.length
+        ? rows
+        : [{ type: 'action', id: 'cb-empty', name: t('qs.clipboard.empty'), subtitle: t('qs.clipboard.emptySub'), icon: <ClipboardList size={22} />, color: '#64748b', keywords: [], keepOpen: true, action: () => {} }];
+    }
+
+    // « rl … » : pages à lire plus tard (non lues d'abord).
+    if (rlQuery !== null) {
+      const rows = [...readLater]
+        .sort((a, b) => Number(Boolean(a.read)) - Number(Boolean(b.read)))
+        .filter((item) => !rlQuery || `${item.title} ${item.url}`.toLowerCase().includes(rlQuery))
+        .slice(0, 12)
+        .map((item) => ({
+          type: 'action',
+          id: `rl-${item.id}`,
+          name: `${item.read ? '✓ ' : ''}${item.title}`,
+          subtitle: `${hostLabel(item.url)} — ${t('qs.readLater.itemSub')}`,
+          icon: <BookOpen size={22} />,
+          color: item.read ? '#64748b' : '#0ea5e9',
+          keywords: [],
+          forget: () => useStore.getState().removeReadLater(item.id),
+          action: () => {
+            useStore.getState().markReadLater(item.id, true);
+            openFlyPage(item.url);
+          },
+        }));
+      return rows.length
+        ? rows
+        : [{ type: 'action', id: 'rl-empty', name: t('qs.readLater.empty'), subtitle: t('qs.readLater.emptySub'), icon: <BookOpen size={22} />, color: '#64748b', keywords: [], keepOpen: true, action: () => {} }];
+    }
 
     // « @… » : choix du moteur. La liste des moteurs REMPLACE les résultats —
     // on est au milieu d'un geste précis, mélanger des apps dedans ne ferait
@@ -910,6 +1067,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     setActiveApp, setActiveProfile, openFlyPage, history, forgetPage, vaultEntries,
     searchHistoryOn, searchOpenPagesOn, searchVault, searchVaultTotp,
     omni, webSearchOn, lang, searchRows, notes,
+    askQuestion, cbQuery, clipItems, rlQuery, readLater,
   ]);
 
   // Navigation clavier

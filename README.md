@@ -65,6 +65,17 @@ Récupérez la dernière version sur la page des **[Releases](https://github.com
   (Liquid AI), Qwen (Alibaba), pour corriger, reformuler, résumer ou discuter ;
   le texte reste sur l’appareil. Orbit recommande les modèles adaptés à la
   mémoire détectée et à WebGPU.
+- 🛠️ **Un assistant qui agit** — avec un fournisseur qui gère les outils, l'assistant
+  lit la page affichée (« Joindre la page », ou `? question` dans `Alt+K`), ouvre
+  une app ou une adresse à côté, met des apps côte à côte ou en veille, crée une app,
+  une note, une automatisation… Chaque action passe par une carte **Faire / Annuler**
+- 🔌 **Serveur MCP local** — Claude Desktop, Claude Code ou Cursor pilotent Orbit avec
+  les mêmes outils : désactivé par défaut, `127.0.0.1` uniquement, jetons révocables
+  par client avec niveaux d'accès, confirmation dans Orbit
+- 💡 **Conseils d'utilisation** — sans IA ni réseau : raccourcis, écran partagé,
+  veille des apps oubliées, sites à transformer en app, habitudes à automatiser
+- 📚 **Lire plus tard** (`rl` dans `Alt+K`) et **historique du presse-papiers**
+  facultatif (`cb`), en mémoire seulement et sans jamais garder de secret
 - 🌐 **Fournisseurs IA au choix** — Ollama, LM Studio, OpenRouter, Groq, Gemini,
   xAI, OpenAI, Anthropic, Mistral, DeepSeek et d’autres services compatibles OpenAI.
   Orbit local reste le choix par défaut ; les clés sont chiffrées par le stockage

@@ -15,8 +15,8 @@
   if (window.top !== window.self) return;
 
   const LIB = globalThis.AirFocus;
-  if (!LIB) {
-    console.warn('[air-focus] lib.js n’a pas été chargé');
+  if (!LIB || !globalThis.AirFocusEngine) {
+    console.warn('[air-focus] lib.js ou engine.js n’a pas été chargé');
     return;
   }
   if (document.getElementById('airfocus-host')) return;
@@ -127,6 +127,7 @@
   }
 
   function musicLabel(id) {
+    if (id === LIB.OWN_MUSIC.id) return LIB.OWN_MUSIC.label;
     return (LIB.MUSIC_TRACKS.find((item) => item.id === id) || LIB.MUSIC_TRACKS[3]).label;
   }
 
@@ -178,472 +179,198 @@
   };
 
   // ── Moteur audio ──────────────────────────────────────────────────────────
-  const audio = {
-    ctx: null,
-    master: null,
-    playGain: null,
-    layers: {},
-    bin: [],
-    binGains: [],
-    loops: [],
-    buffers: new Map(),
-    token: 0,
+  // Voir engine.js. Le son est joué par ORBIT quand il le peut (il survit
+  // alors à la mise en veille ou au rechargement de la page), par la page
+  // sinon : `audio` choisit (voir « Lecture par Orbit » plus bas).
+  const localAudio = globalThis.AirFocusEngine.create(cfg);
 
-    ensure() {
-      if (this.ctx) return;
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      this.ctx = new AC();
-      // Un limiteur en bout de chaîne : même avec tous les curseurs à 100 %,
-      // les trois couches additionnées ne peuvent pas écrêter (le son devenait
-      // dur et « bruyant » bien avant le maximum).
-      this.limiter = this.ctx.createDynamicsCompressor();
-      this.limiter.threshold.value = -8;
-      this.limiter.knee.value = 6;
-      this.limiter.ratio.value = 12;
-      this.limiter.attack.value = 0.004;
-      this.limiter.release.value = 0.25;
-      this.limiter.connect(this.ctx.destination);
-      this.master = this.ctx.createGain();
-      this.master.gain.value = cfg.masterVolume;
-      this.master.connect(this.limiter);
-      this.playGain = this.ctx.createGain();
-      this.playGain.gain.value = 1;
-      this.playGain.connect(this.master);
-      for (const key of ['binaural', 'ambient', 'music']) {
-        const gain = this.ctx.createGain();
-        gain.gain.value = cfg.levels[key] ?? 0.4;
-        gain.connect(this.playGain);
-        this.layers[key] = gain;
-      }
-      // Un seul bus stéréo pour les battements : recréé à chaque titre, il
-      // laisserait des nœuds silencieux connectés à chaque changement de Boost.
-      this.binBus = this.ctx.createChannelMerger(2);
-      this.binBus.connect(this.layers.binaural);
-    },
+  // ── Lecture par Orbit ─────────────────────────────────────────────────────
+  // Dans Orbit, un pont (electron/air-focus-bridge-preload.cjs) relaie ces
+  // messages DOM vers Orbit, qui joue le son avec le même moteur : il survit
+  // alors à la mise en veille ou au rechargement de l'app, répond aux touches
+  // média, peut activer « Ne pas déranger » et lire « Ma musique ». Hors
+  // d'Orbit, ou si le pont ne répond pas, la page joue elle-même.
+  //   page → Orbit : 'orbit:airfocus-out' (détail JSON : { op, … })
+  //   Orbit → page : 'orbit:airfocus-in'  (détail JSON : { type, … })
+  const bridge = { ready: false, host: null, music: { count: 0, names: [] }, waiters: new Map(), seq: 0 };
 
-    setLevels() {
-      if (!this.ctx) return;
-      const now = this.ctx.currentTime;
-      for (const key of ['binaural', 'ambient', 'music']) {
-        this.layers[key].gain.cancelScheduledValues(now);
-        this.layers[key].gain.setTargetAtTime(cfg.levels[key] ?? 0.4, now, 0.08);
-      }
-      this.master.gain.setTargetAtTime(cfg.masterVolume, now, 0.08);
-    },
+  function bridgeSend(op, data = {}) {
+    try {
+      document.documentElement.dispatchEvent(
+        new CustomEvent('orbit:airfocus-out', { detail: JSON.stringify({ ...data, op }) }),
+      );
+    } catch {
+      /* pas de pont */
+    }
+  }
 
-    stopBinaural(fade = 0.25) {
-      if (!this.ctx) return;
-      const now = this.ctx.currentTime;
-      const oscillators = this.bin;
-      for (const gain of this.binGains) {
-        try {
-          gain.gain.cancelScheduledValues(now);
-          gain.gain.setValueAtTime(gain.gain.value, now);
-          gain.gain.linearRampToValueAtTime(0, now + fade);
-        } catch {
-          /* ignore */
-        }
-      }
-      for (const node of oscillators) {
-        try {
-          node.stop(now + fade + 0.02);
-        } catch {
-          /* déjà arrêté */
-        }
-      }
-      this.bin = [];
-      this.binGains = [];
-    },
+  function hostConfig() {
+    return {
+      levels: { ...cfg.levels },
+      masterVolume: cfg.masterVolume,
+      beatMode: cfg.beatMode,
+      orbitDnd: cfg.orbitDnd,
+      orbitDim: cfg.orbitDim,
+    };
+  }
 
-    stopNodes(fade = 0.45) {
-      if (!this.ctx) return;
-      const now = this.ctx.currentTime;
-      const all = [...this.loops];
-      this.loops = [];
-      this.stopBinaural(fade);
-      this.playGain.gain.cancelScheduledValues(now);
-      this.playGain.gain.setValueAtTime(this.playGain.gain.value, now);
-      this.playGain.gain.linearRampToValueAtTime(0, now + fade);
-      for (const node of all) {
-        try {
-          node.stop(now + fade + 0.05);
-        } catch {
-          /* déjà arrêté */
-        }
-      }
-    },
-
-    async start(conf) {
-      this.ensure();
-      if (!this.ctx) return false;
-      await this.ctx.resume();
-      this.stopNodes(0.2);
-      this.token += 1;
-      const token = this.token;
-      this.playGain.gain.cancelScheduledValues(this.ctx.currentTime);
-      this.playGain.gain.setValueAtTime(0, this.ctx.currentTime);
-      this.playGain.gain.linearRampToValueAtTime(1, this.ctx.currentTime + 1.2);
-      this.startBinaural(conf.hz);
-      await Promise.all([
-        this.startLoop('ambient', conf.ambient, 8, token),
-        this.startLoop('music', conf.music, 16, token),
-      ]);
-      return token === this.token;
-    },
-
-    startBinaural(hz) {
-      if (!this.ctx) return;
-      this.stopBinaural(0.2);
-      // Le bourdon porteur était à 0.32 : sur des enceintes, un sinus à 200 Hz
-      // dominait toute la musique et sonnait comme un bruit sourd. Il reste
-      // audible au casque, mais en arrière-plan.
-      const base = 200;
-      const gainLevel = 0.09;
-      const offset = Number(hz) / 2;
-      const merger = this.binBus;
-      const fade = this.ctx.currentTime + 1.5;
-      [
-        { freq: base - offset, channel: 0 },
-        { freq: base + offset, channel: 1 },
-      ].forEach(({ freq, channel }) => {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = Math.max(20, freq);
-        gain.gain.value = 0;
-        gain.gain.linearRampToValueAtTime(gainLevel, fade);
-        osc.connect(gain);
-        gain.connect(merger, 0, channel);
-        osc.start();
-        this.bin.push(osc);
-        this.binGains.push(gain);
+  function remoteStart(conf) {
+    bridge.seq += 1;
+    const id = `${OWNER}:${bridge.seq}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        bridge.waiters.delete(id);
+        resolve(false);
+      }, 2500);
+      bridge.waiters.set(id, (ok) => {
+        clearTimeout(timer);
+        resolve(ok);
       });
-    },
+      const boost = currentBoost();
+      bridgeSend('start', {
+        id,
+        boost: { id: boost.id, name: boost.name, band: boost.band },
+        hz: conf.hz,
+        ambient: conf.ambient,
+        music: conf.music,
+        endAt: playback.endAt,
+        config: hostConfig(),
+      });
+    });
+  }
 
-    async startLoop(kind, id, seconds, token) {
-      if (!this.ctx || !id || id === 'none') return;
-      try {
-        const buffer = await getLoop(kind, id, seconds, this.ctx.sampleRate);
-        if (!buffer || token !== this.token) return;
-        const source = this.ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        source.connect(this.layers[kind]);
-        source.start();
-        this.loops.push(source);
-      } catch (err) {
-        console.warn('[air-focus] boucle audio indisponible', err);
+  // Même interface que le moteur : le reste du fichier ne sait pas qui joue.
+  const audio = {
+    mode: null, // 'local' | 'orbit' : qui joue la lecture en cours
+    ensure() {
+      localAudio.ensure();
+    },
+    setLevels() {
+      localAudio.setLevels();
+      if (this.mode === 'orbit') bridgeSend('config', { config: hostConfig() });
+    },
+    stopBinaural(fade) {
+      localAudio.stopBinaural(fade);
+    },
+    stopNodes(fade = 0.45) {
+      if (this.mode === 'orbit') bridgeSend('stop', { fade });
+      this.mode = null;
+      localAudio.stopNodes(fade);
+    },
+    // Une autre app a pris la main (ou a tout arrêté) : on lâche notre
+    // lecture locale sans toucher à celle d'Orbit, que l'autre gère.
+    release(fade = 0.4) {
+      this.mode = null;
+      localAudio.stopNodes(fade);
+    },
+    async start(conf) {
+      if (bridge.ready && cfg.playInOrbit && (await remoteStart(conf))) {
+        localAudio.stopNodes(0.2);
+        this.mode = 'orbit';
+        return true;
       }
+      this.mode = 'local';
+      const ok = await localAudio.start(conf);
+      if (!ok) this.mode = null;
+      return ok;
     },
-
+    startBinaural(hz) {
+      if (this.mode === 'orbit') bridgeSend('beat', { hz, config: hostConfig() });
+      else localAudio.startBinaural(hz);
+    },
+    timer(endAt) {
+      if (this.mode === 'orbit') bridgeSend('timer', { endAt });
+    },
     suspend() {
-      try {
-        this.ctx?.suspend();
-      } catch {
-        /* ignore */
-      }
+      localAudio.suspend();
     },
-
     resume() {
-      try {
-        this.ctx?.resume();
-      } catch {
-        /* ignore */
-      }
+      localAudio.resume();
     },
   };
 
-  // ── Synthèse des boucles (aucun fichier audio) ────────────────────────────
-  const RND = (min, max) => min + Math.random() * (max - min);
-
-  function noiseBuffer(ctx, seconds, color) {
-    const frames = Math.floor(ctx.sampleRate * seconds);
-    const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    for (let i = 0; i < frames; i += 1) {
-      const white = Math.random() * 2 - 1;
-      if (color === 'brown') {
-        last = (last + 0.02 * white) / 1.02;
-        data[i] = last * 3.2;
-      } else if (color === 'pink') {
-        b0 = 0.99765 * b0 + white * 0.099046;
-        b1 = 0.963 * b1 + white * 0.2965164;
-        b2 = 0.57 * b2 + white * 1.0526913;
-        data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.12;
-      } else {
-        data[i] = white * 0.55;
-      }
-    }
-    return buffer;
-  }
-
-  function addNoise(ctx, seconds, color, level, filter) {
-    const source = ctx.createBufferSource();
-    source.buffer = noiseBuffer(ctx, seconds, color);
-    source.loop = true;
-    let node = source;
-    if (filter) {
-      const biquad = ctx.createBiquadFilter();
-      biquad.type = filter.type;
-      biquad.frequency.value = filter.freq;
-      if (filter.q) biquad.Q.value = filter.q;
-      node.connect(biquad);
-      node = biquad;
-    }
-    const gain = ctx.createGain();
-    gain.gain.value = level;
-    node.connect(gain);
-    gain.connect(ctx.destination);
-    source.start(0);
-    return gain;
-  }
-
-  function blip(ctx, at, freq, seconds, level, type = 'sine') {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, at);
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(level, at + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(at);
-    osc.stop(at + seconds + 0.05);
-  }
-
-  function crackle(ctx, at, level) {
-    const source = ctx.createBufferSource();
-    const length = Math.floor(ctx.sampleRate * 0.16);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 6);
-    }
-    source.buffer = buffer;
-    const gain = ctx.createGain();
-    gain.gain.value = level;
-    source.connect(gain);
-    gain.connect(ctx.destination);
-    source.start(at);
-  }
-
-  function buildAmbience(ctx, id, seconds) {
-    if (id === 'rain') {
-      addNoise(ctx, seconds, 'white', 0.22, { type: 'highpass', freq: 900 });
-      addNoise(ctx, seconds, 'brown', 0.3, { type: 'lowpass', freq: 520 });
-      for (let i = 0; i < seconds * 3; i += 1) {
-        blip(ctx, RND(0, seconds), RND(1400, 3200), 0.06, RND(0.01, 0.03));
-      }
-    } else if (id === 'forest') {
-      addNoise(ctx, seconds, 'pink', 0.16, { type: 'bandpass', freq: 1400, q: 0.7 });
-      addNoise(ctx, seconds, 'brown', 0.14, { type: 'lowpass', freq: 380 });
-      for (let i = 0; i < seconds * 0.8; i += 1) {
-        const at = RND(0, seconds);
-        const base = RND(1900, 3000);
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(base, at);
-        osc.frequency.exponentialRampToValueAtTime(base * RND(1.1, 1.5), at + 0.09);
-        gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.035, at + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(at);
-        osc.stop(at + 0.3);
-      }
-    } else if (id === 'ocean') {
-      const swell = addNoise(ctx, seconds, 'brown', 0.45, { type: 'lowpass', freq: 620 });
-      const lfo = ctx.createOscillator();
-      const depth = ctx.createGain();
-      lfo.frequency.value = 0.08;
-      depth.gain.value = 0.22;
-      lfo.connect(depth);
-      depth.connect(swell.gain);
-      lfo.start(0);
-      addNoise(ctx, seconds, 'white', 0.05, { type: 'highpass', freq: 1800 });
-    } else if (id === 'fire') {
-      addNoise(ctx, seconds, 'brown', 0.4, { type: 'lowpass', freq: 320 });
-      for (let t = 0.2; t < seconds; t += RND(0.12, 0.6)) {
-        crackle(ctx, t, RND(0.03, 0.12));
-      }
-    } else if (id === 'night') {
-      addNoise(ctx, seconds, 'brown', 0.22, { type: 'lowpass', freq: 240 });
-      for (let t = 0.4; t < seconds; t += RND(0.8, 1.6)) {
-        for (let pulse = 0; pulse < 3; pulse += 1) {
-          blip(ctx, t + pulse * 0.075, 4200, 0.035, 0.018, 'square');
-        }
-      }
-    } else if (id === 'cafe') {
-      const murmur = addNoise(ctx, seconds, 'pink', 0.28, { type: 'bandpass', freq: 780, q: 0.8 });
-      const lfo = ctx.createOscillator();
-      const depth = ctx.createGain();
-      lfo.frequency.value = 0.17;
-      depth.gain.value = 0.09;
-      lfo.connect(depth);
-      depth.connect(murmur.gain);
-      lfo.start(0);
-      addNoise(ctx, seconds, 'brown', 0.1, { type: 'lowpass', freq: 260 });
-    } else if (id === 'brown') {
-      addNoise(ctx, seconds, 'brown', 0.5, { type: 'lowpass', freq: 1600 });
-    }
-  }
-
-  const midiToHz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
-  const PROGRESSION = [
-    [57, 60, 64, 67],
-    [53, 57, 60, 64],
-    [48, 52, 55, 59],
-    [55, 59, 62, 65],
-  ];
-
-  function padNote(ctx, at, duration, midi, level, type) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    osc.type = type;
-    osc.frequency.value = midiToHz(midi);
-    filter.type = 'lowpass';
-    filter.frequency.value = 1500;
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.linearRampToValueAtTime(level, at + Math.min(1.4, duration * 0.35));
-    gain.gain.setValueAtTime(level, at + duration * 0.62);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(at);
-    osc.stop(at + duration + 0.05);
-  }
-
-  function buildMusic(ctx, id, seconds) {
-    const chordDur = seconds / PROGRESSION.length;
-    const isPiano = id === 'piano';
-    const isAmbient = id === 'ambient';
-
-    PROGRESSION.forEach((chord, index) => {
-      const at = index * chordDur;
-      chord.forEach((midi, noteIndex) => {
-        padNote(
-          ctx,
-          at,
-          chordDur * (isAmbient ? 1.05 : 0.95),
-          midi,
-          isAmbient ? 0.055 : 0.04,
-          isPiano ? 'triangle' : 'sine',
-        );
-        if (!isAmbient) {
-          padNote(ctx, at + 0.04, chordDur * 0.9, midi + 12, 0.012, 'sine');
-        }
-        if (isPiano && noteIndex === 0) {
-          for (let step = 1; step <= 4; step += 1) {
-            blip(ctx, at + step * (chordDur / 5), midiToHz(chord[step % 4] + 24), 0.7, 0.016, 'triangle');
-          }
-        }
-      });
+  // Boost lancé depuis Orbit (assistant, palette) : pas encore compté dans
+  // les statistiques. On le réclame ; Orbit ne dit oui qu'à une seule page.
+  const claimed = new Set();
+  function claimBoost(host) {
+    const startedAt = Number(host.startedAt) || 0;
+    if (!startedAt || claimed.has(startedAt)) return;
+    claimed.add(startedAt);
+    bridge.seq += 1;
+    const id = `${OWNER}:claim:${bridge.seq}`;
+    const timer = setTimeout(() => bridge.waiters.delete(id), 5000);
+    bridge.waiters.set(id, (ok) => {
+      clearTimeout(timer);
+      if (!ok) return;
+      LIB.recordBoost(stats, dayKey());
+      saveStats();
+      if (state.panelOpen && state.view === 'stats') renderView();
     });
+    bridgeSend('claim', { id, startedAt });
+  }
 
-    if (!isAmbient) {
-      const scale = [60, 62, 64, 67, 69, 72, 74];
-      for (let i = 0; i < seconds * 0.7; i += 1) {
-        blip(ctx, RND(0, seconds), midiToHz(scale[Math.floor(RND(0, scale.length))] + 12), 1.1, RND(0.006, 0.014), 'sine');
-      }
-      // Craquement de vinyle : la signature lo-fi, très discrète.
-      addNoise(ctx, seconds, 'white', 0.012, { type: 'highpass', freq: 2400 });
-      for (let t = 0.1; t < seconds; t += RND(0.08, 0.5)) crackle(ctx, t, RND(0.004, 0.015));
+  function cleanMusicInfo(raw) {
+    const names = Array.isArray(raw?.names) ? raw.names.slice(0, 50).map((n) => String(n).slice(0, 120)) : [];
+    return { count: Math.max(0, Math.min(50, Number(raw?.count) || 0)), names };
+  }
+
+  // État de la lecture d'Orbit : une page (re)chargée pendant un Boost le
+  // retrouve, et un Boost lancé ou arrêté ailleurs (autre app, assistant,
+  // touches média, fin du minuteur) se reflète ici.
+  function applyHostState(host) {
+    bridge.host = host && typeof host === 'object' ? host : null;
+    if (!bridge.host) return;
+    if (host.playing && host.counted === false) claimBoost(host);
+    if (state.audioLoading) return;
+    if (host.playing) {
+      if (playback.playing && audio.mode === 'local') audio.release(0.3);
+      const boost = LIB.boostById(host.boostId);
+      playback.playing = true;
+      playback.owner = 'orbit';
+      playback.boostId = boost.id;
+      playback.endAt = Number(host.endAt) || 0;
+      playback.startedAt = Number(host.startedAt) || playback.startedAt;
+      if (Number(host.hz)) playback.hz = Number(host.hz);
+      audio.mode = 'orbit';
+    } else if (playback.playing && audio.mode === 'orbit') {
+      playback.playing = false;
+      playback.endAt = 0;
+      audio.mode = null;
     } else {
-      addNoise(ctx, seconds, 'brown', 0.015, { type: 'lowpass', freq: 600 });
+      return;
     }
+    if (state.panelOpen && !state.session) renderView();
+    else renderChrome();
+    updateMini();
   }
 
-  // Raccorde la fin du buffer à son début par un fondu croisé : sans cela, le
-  // saut d'un échantillon à chaque tour produisait un « clac » toutes les 8 s.
-  function seamlessLoop(buffer, fadeSeconds) {
-    if (typeof AudioBuffer === 'undefined') return buffer;
-    const sr = buffer.sampleRate;
-    const total = buffer.length;
-    const fade = Math.min(Math.floor(fadeSeconds * sr), Math.floor(total * 0.2));
-    if (fade < 64) return buffer;
-    const length = total - fade;
-    let out;
+  document.documentElement.addEventListener('orbit:airfocus-in', (event) => {
+    let msg = null;
     try {
-      out = new AudioBuffer({ length, numberOfChannels: buffer.numberOfChannels, sampleRate: sr });
+      msg = JSON.parse(event.detail);
     } catch {
-      return buffer;
+      return;
     }
-    for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
-      const src = buffer.getChannelData(ch);
-      const dst = out.getChannelData(ch);
-      dst.set(src.subarray(0, length));
-      for (let i = 0; i < fade; i += 1) {
-        const t = i / fade;
-        dst[i] = src[i] * t + src[length + i] * (1 - t);
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'ready') {
+      bridge.ready = true;
+      bridge.music = cleanMusicInfo(msg.music);
+      if (msg.state) applyHostState(msg.state);
+      if (state.panelOpen && state.view === 'settings') renderView();
+    } else if (msg.type === 'ack') {
+      const waiter = bridge.waiters.get(msg.id);
+      if (waiter) {
+        bridge.waiters.delete(msg.id);
+        waiter(msg.ok === true);
       }
+    } else if (msg.type === 'state') {
+      applyHostState(msg.state);
+    } else if (msg.type === 'music') {
+      bridge.music = cleanMusicInfo(msg.music);
+      if (cfg.lastMusic === 'own' && !bridge.music.count) cfg.lastMusic = DEFAULTS.lastMusic;
+      if (state.panelOpen && !state.session) renderView();
     }
-    return out;
-  }
-
-  // Les ambiances n'avaient pas du tout le même volume (l'océan 10 dB au-dessus
-  // de la forêt) : on ramène chaque boucle à une même sonie perçue, en gardant
-  // une marge sous 1 pour que l'addition des couches ne sature pas.
-  function normalizeLoop(buffer, targetRms, peakCeiling) {
-    let sum = 0;
-    let peak = 0;
-    let count = 0;
-    const channels = [];
-    for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
-      const data = buffer.getChannelData(ch);
-      channels.push(data);
-      for (let i = 0; i < data.length; i += 1) {
-        const abs = Math.abs(data[i]);
-        if (abs > peak) peak = abs;
-        sum += data[i] * data[i];
-      }
-      count += data.length;
-    }
-    const rms = count ? Math.sqrt(sum / count) : 0;
-    if (!rms || !peak) return buffer;
-    let gain = targetRms / rms;
-    if (peak * gain > peakCeiling) gain = peakCeiling / peak;
-    if (!Number.isFinite(gain) || Math.abs(gain - 1) < 0.03) return buffer;
-    for (const data of channels) {
-      for (let i = 0; i < data.length; i += 1) data[i] *= gain;
-    }
-    return buffer;
-  }
-
-  function getLoop(kind, id, seconds, sampleRate) {
-    const key = `${kind}:${id}:${seconds}`;
-    if (audio.buffers.has(key)) return audio.buffers.get(key);
-    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    if (!Offline) return Promise.resolve(null);
-    let promise;
-    try {
-      const ctx = new Offline(2, Math.floor(sampleRate * seconds), sampleRate);
-      if (kind === 'ambient') buildAmbience(ctx, id, seconds);
-      else buildMusic(ctx, id, seconds);
-      promise = ctx
-        .startRendering()
-        .then((buffer) => {
-          const looped = seamlessLoop(buffer, kind === 'ambient' ? 0.5 : 0.7);
-          return kind === 'ambient'
-            ? normalizeLoop(looped, 0.055, 0.42)
-            : normalizeLoop(looped, 0.05, 0.42);
-        })
-        .catch(() => null);
-    } catch (err) {
-      promise = Promise.reject(err);
-    }
-    audio.buffers.set(key, promise);
-    return promise;
-  }
+  });
 
   // ── Interface : styles ────────────────────────────────────────────────────
   const CSS = `
@@ -1025,10 +752,6 @@
   }
 
   // ── Vue Boosts ────────────────────────────────────────────────────────────
-  function bandsForFilter() {
-    return state.filter === 'all' ? LIB.CATEGORY_ORDER : [state.filter];
-  }
-
   function renderBoosts() {
     const boost = currentBoost();
     const hz = customHz();
@@ -1100,7 +823,10 @@
     const ambienceOptions = LIB.AMBIENCES.map(
       (item) => `<option value="${item.id}" ${ambience === item.id ? 'selected' : ''}>${esc(item.icon)} ${esc(item.label)}</option>`,
     ).join('');
-    const musicOptions = LIB.MUSIC_TRACKS.map(
+    const musicTracks = bridge.ready && bridge.music.count
+      ? [...LIB.MUSIC_TRACKS.slice(0, -1), LIB.OWN_MUSIC, LIB.MUSIC_TRACKS[LIB.MUSIC_TRACKS.length - 1]]
+      : LIB.MUSIC_TRACKS;
+    const musicOptions = musicTracks.map(
       (item) => `<option value="${item.id}" ${music === item.id ? 'selected' : ''}>${esc(item.icon)} ${esc(item.label)}</option>`,
     ).join('');
 
@@ -1209,6 +935,7 @@
         if (playback.playing) {
           playback.endAt = playback.timerMin ? Date.now() + playback.timerMin * 60000 : 0;
           savePlayback();
+          audio.timer(playback.endAt);
         }
         renderView();
       });
@@ -1339,7 +1066,7 @@
     const max = Math.max(1, ...summary.last7.map((day) => day.seconds));
     const labels = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
     const bars = summary.last7
-      .map((day, index) => {
+      .map((day) => {
         const date = new Date(`${day.key}T12:00:00`);
         const label = labels[date.getDay()] || '';
         const height = Math.max(2, Math.round((day.seconds / max) * 52));
@@ -1370,6 +1097,41 @@
   }
 
   // ── Vue Réglages ──────────────────────────────────────────────────────────
+  // Réglages propres à Orbit : n'apparaissent que si le pont répond.
+  function renderOrbitSettings() {
+    if (!bridge.ready) return '';
+    const toggle = (id, on, name, hint) => `
+          <div class="setting">
+            <div class="setting-text">
+              <div class="setting-name">${name}</div>
+              <div class="setting-hint">${hint}</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>
+          </div>`;
+    const count = bridge.music.count;
+    const names = bridge.music.names.slice(0, 3).map(esc).join(', ') + (count > 3 ? '…' : '');
+    return `
+      <div class="section">
+        <div class="section-head"><h3>Orbit</h3></div>
+        <div class="card">
+          ${toggle('af-orbit-play', cfg.playInOrbit, 'Lecture par Orbit', 'Le son continue même si cette app est mise en veille ou rechargée.')}
+          ${toggle('af-orbit-dnd', cfg.orbitDnd, 'Ne pas déranger pendant un Boost', 'Coupe les notifications des apps, puis les rétablit à la fin.')}
+          ${toggle('af-orbit-dim', cfg.orbitDim, 'Mode concentration', 'Estompe les autres apps de la barre latérale pendant un Boost.')}
+          <div class="setting">
+            <div class="setting-text">
+              <div class="setting-name">Ma musique</div>
+              <div class="setting-hint">${count ? `${count} fichier${count > 1 ? 's' : ''} : ${names}` : 'Vos propres fichiers audio, à la place de la musique générée.'}</div>
+            </div>
+            <div class="chips" style="margin:0;justify-content:flex-end">
+              <button class="chip" id="af-music-pick">${count ? 'Changer' : 'Choisir…'}</button>
+              ${count ? '<button class="chip" id="af-music-clear">Retirer</button>' : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+`;
+  }
+
   function renderSettings() {
     const reminderOptions = LIB.REMINDER_CHOICES.map(
       (minutes) =>
@@ -1412,9 +1174,19 @@
             <input type="range" min="0" max="1" step="0.01" value="${cfg.masterVolume}" data-cfg-volume>
             <output>${Math.round(cfg.masterVolume * 100)} %</output>
           </div>
+          <div class="setting">
+            <div class="setting-text">
+              <div class="setting-name">Battements</div>
+              <div class="setting-hint">Le binaural demande un casque ; sur enceintes, une pulsation douce le remplace.</div>
+            </div>
+            <div class="chips" style="margin:0;justify-content:flex-end">${LIB.BEAT_MODES.map(
+              (mode) => `<button class="chip ${cfg.beatMode === mode.id ? 'on' : ''}" data-beat-mode="${mode.id}">${esc(mode.label)}</button>`,
+            ).join('')}</div>
+          </div>
         </div>
       </div>
 
+${renderOrbitSettings()}
       <div class="section">
         <div class="section-head"><h3>Interface</h3></div>
         <div class="card">
@@ -1487,6 +1259,28 @@
       cfg.reduceMotion = event.target.checked;
       saveConfig();
     });
+    [
+      ['#af-orbit-play', 'playInOrbit'],
+      ['#af-orbit-dnd', 'orbitDnd'],
+      ['#af-orbit-dim', 'orbitDim'],
+    ].forEach(([selector, key]) => {
+      ui.view.querySelector(selector)?.addEventListener('change', (event) => {
+        cfg[key] = event.target.checked;
+        saveConfig();
+        if (key !== 'playInOrbit') audio.setLevels(); // pousse la config à Orbit
+        else if (playback.playing && playback.owner === OWNER) startPlayback();
+      });
+    });
+    ui.view.querySelector('#af-music-pick')?.addEventListener('click', () => bridgeSend('pickMusic'));
+    ui.view.querySelector('#af-music-clear')?.addEventListener('click', () => bridgeSend('clearMusic'));
+    ui.view.querySelectorAll('[data-beat-mode]').forEach((button) => {
+      button.addEventListener('click', () => {
+        cfg.beatMode = button.dataset.beatMode === 'speakers' ? 'speakers' : 'binaural';
+        saveConfig();
+        if (playback.playing && playback.owner === OWNER) audio.startBinaural(playback.hz);
+        renderView();
+      });
+    });
     ui.view.querySelector('[data-cfg-volume]')?.addEventListener('input', (event) => {
       cfg.masterVolume = LIB.clamp(event.target.value, 0, 1);
       event.target.parentElement.querySelector('output').textContent = `${Math.round(cfg.masterVolume * 100)} %`;
@@ -1555,7 +1349,7 @@
     playback.ambient = cfg.lastAmbient;
     playback.music = cfg.lastMusic;
     savePlayback();
-    const ok = await audio.start({ hz: playback.hz, ambient: playback.ambient, music: playback.music });
+    const ok = await audio.start({ hz: playback.hz, ambient: playback.ambient, music: playback.music, band: currentBoost().band });
     if (request !== playRequest) return; // arrêté ou relancé entre-temps
     state.audioLoading = false;
     if (!ok) {
@@ -2075,7 +1869,9 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      audio.suspend();
+      // Un Boost continue quand on passe à une autre app d'Orbit : c'est tout
+      // son intérêt. Seul un contexte audio inutilisé est mis en sommeil.
+      if (!(playback.playing && playback.owner === OWNER)) audio.suspend();
       stopVoice();
     } else {
       lastInteraction = Date.now();
@@ -2091,7 +1887,11 @@
       chrome?.storage?.onChanged?.addListener((changes, area) => {
         if (area !== 'local') return;
         if (changes[KEYS.config] && !state.writingConfig) {
+          const previousMode = cfg.beatMode;
           Object.assign(cfg, LIB.normalizeConfig(changes[KEYS.config].newValue));
+          if (cfg.beatMode !== previousMode && playback.playing && playback.owner === OWNER) {
+            audio.startBinaural(playback.hz);
+          }
           audio.setLevels();
           if (state.panelOpen) renderView();
           else renderChrome();
@@ -2105,13 +1905,13 @@
           if (next.owner !== OWNER) {
             if (next.playing === false && playback.playing) {
               playback.playing = false;
-              audio.stopNodes(0.4);
+              audio.release(0.4);
               updateMini();
               if (state.panelOpen) renderView();
             } else if (next.playing && playback.owner === OWNER) {
               // Une autre app a pris la main : on se met en retrait.
               playback.playing = false;
-              audio.stopNodes(0.4);
+              audio.release(0.4);
               updateMini();
               if (state.panelOpen) renderView();
             }
@@ -2195,6 +1995,8 @@
     renderChrome();
     updateMini();
     bindMediaSession();
+    // Orbit joue-t-il déjà un Boost (page rechargée, autre app) ?
+    bridgeSend('hello');
     beginUsageClock();
     setInterval(updateClocks, 1000);
     console.log('[air-focus] Air Focus actif (Alt+A, ou clic sur l’extension)');

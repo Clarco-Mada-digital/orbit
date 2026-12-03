@@ -62,6 +62,20 @@ export const defaultSettings = {
   assistantChatShortcutKey: 'a',
   assistantAgentId: 'writer',
   assistantAgentFavorites: [],
+  // L'assistant peut appeler les outils d'Orbit (ouvrir, ranger, lire la page…)
+  // quand le fournisseur le permet. Toute action qui change quelque chose est
+  // proposée en carte et n'est faite qu'après un clic.
+  assistantToolsEnabled: true,
+  // Actions « navigation » (ouvrir, mettre côte à côte, mettre en veille)
+  // faites sans demander. Désactivé par défaut.
+  assistantToolsAutoNavigate: false,
+  // Conseils d'utilisation (raccourcis, veille des apps oubliées…) : calculés
+  // localement, sans IA, au plus un toutes les 20 minutes.
+  usageTipsEnabled: true,
+  usageTipsDismissed: [],
+  // Historique du presse-papiers (palette Alt+K, préfixe « cb ») — en mémoire
+  // uniquement, jamais écrit sur le disque. Désactivé par défaut.
+  clipboardHistoryEnabled: false,
   proofreaderEngine: 'local',
   // Apparence sur DEUX AXES (voir src/lib/themes.js) :
   //   themeSkin → l'identité visuelle : orbit | tech | paper | amber
@@ -398,6 +412,10 @@ export const useStore = create(
       // entre machines : elles contiennent des textes personnels et grossissent
       // vite, contrairement aux réglages.
       assistantSessions: [],
+
+      // « Lire plus tard » : [{ id, url, title, addedAt, read }] — le plus récent
+      // d'abord, plafonné à 300 entrées.
+      readLater: [],
 
       // Settings
       settings: { ...defaultSettings },
@@ -1156,6 +1174,32 @@ export const useStore = create(
           assistantSessions: removeAssistantSession(state.assistantSessions, id),
         })),
       clearAssistantSessions: () => set({ assistantSessions: [] }),
+
+      // --- Lire plus tard ---------------------------------------------------
+      // Renvoie false si l'adresse y est déjà (elle remonte alors en tête).
+      addReadLater: ({ url, title } = {}) => {
+        const href = String(url || '').trim();
+        if (!/^https?:\/\//i.test(href)) return false;
+        const list = get().readLater || [];
+        const existing = list.find((item) => item.url === href);
+        const entry = existing
+          ? { ...existing, read: false, addedAt: Date.now() }
+          : {
+              id: `rl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              url: href,
+              title: String(title || '').trim().slice(0, 200) || href,
+              addedAt: Date.now(),
+              read: false,
+            };
+        set({ readLater: [entry, ...list.filter((item) => item.url !== href)].slice(0, 300) });
+        return !existing;
+      },
+      markReadLater: (id, read = true) =>
+        set((state) => ({
+          readLater: (state.readLater || []).map((item) => (item.id === id ? { ...item, read } : item)),
+        })),
+      removeReadLater: (id) =>
+        set((state) => ({ readLater: (state.readLater || []).filter((item) => item.id !== id) })),
 
       // Helpers
       getProfileApps: (profileId) => {

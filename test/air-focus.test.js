@@ -217,3 +217,45 @@ test('formatage lisible', () => {
   assert.equal(LIB.formatMinutes(3600), '1 h');
   assert.equal(LIB.formatMinutes(5400), '1 h 30');
 });
+
+test('battements : mode casque par défaut, enceintes accepté, le reste ignoré', () => {
+  assert.equal(LIB.normalizeConfig(null).beatMode, 'binaural');
+  assert.equal(LIB.normalizeConfig({ beatMode: 'speakers' }).beatMode, 'speakers');
+  assert.equal(LIB.normalizeConfig({ beatMode: 'laser' }).beatMode, 'binaural');
+  // Porteuse accordée sur la tonique, octave 3 : La → 220 Hz, Do → ~130,8 Hz.
+  assert.equal(Math.round(LIB.carrierHz(9)), 220);
+  assert.equal(Math.round(LIB.carrierHz(0)), 131);
+});
+
+test('composition : segments reproductibles, différents, dans la tonalité', () => {
+  for (const track of ['lofi', 'piano', 'ambient']) {
+    const a = LIB.composeSegment(track, { key: 2, energy: 2, rng: LIB.makeRng(7) });
+    const b = LIB.composeSegment(track, { key: 2, energy: 2, rng: LIB.makeRng(7) });
+    const c = LIB.composeSegment(track, { key: 2, energy: 2, rng: LIB.makeRng(8) });
+    assert.deepEqual(a, b, `${track} : même graine, même segment`);
+    assert.notDeepEqual(a.events, c.events, `${track} : autre graine, autre segment`);
+    assert.ok(a.seconds > 15 && a.seconds < 45, `${track} : ${a.seconds} s`);
+    for (const ev of a.events) {
+      assert.ok(ev.at >= 0 && ev.at < a.seconds && ev.dur > 0, `${track} : ${JSON.stringify(ev)}`);
+      assert.ok(ev.vel > 0 && ev.vel <= 1);
+      if (ev.midi !== undefined) assert.ok(ev.midi >= 24 && ev.midi <= 96, `${track} : midi ${ev.midi}`);
+    }
+  }
+});
+
+test('composition : pas de batterie en thêta, batterie en bêta', () => {
+  const drums = (energy) => LIB.composeSegment('lofi', { key: 0, energy, rng: LIB.makeRng(3) })
+    .events.filter((ev) => ['kick', 'snare', 'hat'].includes(ev.inst)).length;
+  assert.equal(LIB.bandEnergy('theta'), 0);
+  assert.equal(drums(0), 0);
+  assert.ok(drums(LIB.bandEnergy('beta')) > 0);
+});
+
+test('accords : conduite des voix sans seconde mineure', () => {
+  const v = LIB.voiceChord(2, 'm9', 55, 77, null);
+  assert.equal(v.length, 5);
+  for (let i = 1; i < v.length; i++) assert.notEqual(v[i] - v[i - 1], 1);
+  const next = LIB.voiceChord(7, 'dom9', 55, 77, v);
+  const center = (arr) => arr.reduce((s, n) => s + n, 0) / arr.length;
+  assert.ok(Math.abs(center(next) - center(v)) <= 4, 'les voix restent proches');
+});

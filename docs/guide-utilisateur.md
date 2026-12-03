@@ -700,6 +700,22 @@ version plus récente est livrée avec une mise à jour d’Orbit, le bouton
   tranquille (il défile déjà en continu) et les applications qui pilotent la
   molette elles-mêmes — cartes, Figma, éditeurs de code — ne sont jamais
   touchées. Une règle par site permet de couper le lissage là où il gêne.
+- **Air Focus** : concentration et pauses dans l’esprit d’Opera Air, ouvert
+  depuis le menu des extensions ou `Alt+A`. Les **Boosts** (21 préréglages,
+  ondes thêta, alpha, bêta, gamma) mêlent battements (binaural au casque,
+  pulsation douce sur enceintes), une ambiance (pluie, forêt, océan, feu,
+  nuit, café, bruit brun) et une musique composée en direct (lo-fi, piano,
+  ambient) qui ne se répète jamais. Le son est joué par Orbit lui-même : il
+  continue quand on change d’app, quand elle est mise en veille ou
+  rechargée. Pendant un Boost, Orbit peut activer « Ne pas déranger » et
+  estomper les autres apps de la barre (mode concentration) ; vos propres
+  fichiers audio peuvent remplacer la musique (« Ma musique »). On lance ou
+  arrête un Boost aussi depuis la palette (`Alt+K`, « Air Focus ») ou en le
+  demandant à l’assistant, et après 1 h 30 de travail sans pause, Orbit
+  propose une minute de respiration.
+  La partie **Pause** propose respiration guidée, étirements et méditations,
+  avec une jauge d’énergie et des statistiques locales. Tout est synthétisé
+  sur l’appareil : aucun fichier audio, aucune requête réseau.
 - **Color Picker** : pipette de couleur intégrée, bouton flottant 🎨 ou `Alt+C`.
 - **QR Code Generator** : QR code de la page ou d’un texte, `Alt+Q`. Entièrement
   local, aucune requête réseau.

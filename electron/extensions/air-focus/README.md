@@ -6,7 +6,7 @@ clic sur l'icône de l'extension dans la barre d'Orbit, par **Alt + A**, ou par
 le menu contextuel (« Air Focus — respirer 1 min »).
 
 Aucune requête réseau, aucun fichier audio, aucune donnée envoyée : les sons
-sont **synthétisés en direct** avec la Web Audio API, les réglages et les
+sont **synthétisés et composés sur l'appareil** avec la Web Audio API, les réglages et les
 statistiques restent dans `chrome.storage.local`.
 
 ## Ce que fait l'extension
@@ -25,17 +25,34 @@ variantes pour couvrir les quatre familles d'ondes :
 
 Chaque Boost combine trois couches réglables indépendamment :
 
-- **battements binauraux** — deux sinusoïdes légèrement différentes, une par
-  oreille (casque recommandé) ; la fréquence perçue va de 4 à 40 Hz ;
+- **battements** — au casque, deux sons légèrement différents, un par oreille
+  (binaural) ; sur enceintes, une pulsation douce du même son (isochrone), à
+  choisir dans les réglages. La porteuse est **accordée sur la tonalité de la
+  musique** (130–220 Hz) et enrichie d'une harmonique : elle se fond dans
+  l'harmonie au lieu de bourdonner à côté ;
 - **ambiance** — pluie, forêt (oiseaux), océan, feu de camp, nuit d'été, café,
   bruit brun, ou aucune ;
 - **musique** — lo-fi feutré, piano nocturne, nappes ambiantes, ou aucune.
 
-Chaque boucle est rendue hors ligne, raccordée à son début par un fondu croisé
-(pas de « clac » toutes les 8 s) et **normalisée à une même sonie** : l'océan ne
-domine plus la forêt. Un limiteur en sortie évite la saturation, même avec les
-trois curseurs à 100 %. Le bourdon binaural reste volontairement discret : sur
-des enceintes, un sinus à 200 Hz domine vite tout le reste.
+**Rien ne tourne en boucle.** Ambiance et musique sont des flux de segments
+calculés hors ligne pendant que le précédent joue :
+
+- les ambiances sont faites de sons physiquement plausibles — gouttes (bruit
+  résonant et petites bulles), vagues qui montent, se brisent et traversent
+  l'espace stéréo, vent qui erre, oiseaux en modulation de fréquence, grillons,
+  crépitements en grappes, brouhaha de café sur formants — chaque segment est
+  tiré au hasard et fondu dans le suivant (≈ 24 s, fondu de 4 s) ;
+- la musique est **composée à la volée** (`composeSegment` dans `lib.js`) :
+  une tonalité par séance, des grilles d'accords par style avec conduite des
+  voix, un piano additif à cordes inharmoniques, un piano électrique FM, des
+  nappes de scies désaccordées, une basse, des cloches, une batterie lo-fi
+  feutrée avec swing (plus ou moins présente selon l'onde : aucune en thêta) ;
+- chaque segment passe par une réverbération générée (pièce, forêt, café…),
+  est mesuré puis ramené à une même sonie (±2 dB d'un segment à l'autre), et
+  un limiteur en sortie évite toute saturation.
+
+Le segment suivant est programmé par l'horloge audio, pas par un minuteur :
+le son ne s'interrompt pas quand on passe à une autre app d'Orbit.
 
 Minuteur 15 / 30 / 45 / 60 / 90 min ou illimité, avec fondu de sortie. La
 lecture continue quand le panneau est réduit (mini-lecteur) et reste
@@ -51,6 +68,38 @@ conservées dans le stockage et synchronisées entre les sessions d'Orbit.
 donc les boutons lecture/pause d'un casque ou du clavier multimédia pilotent
 Air Focus. Les touches précédent/suivant parcourent les favoris (ou tout le
 catalogue s'il est vide).
+
+### Joué par Orbit
+
+Dans Orbit, le son n'est pas joué par la page mais par **Orbit lui-même**,
+avec le même moteur (`engine.js`). Le Boost survit donc à la mise en veille
+de l'app, à son rechargement, à sa fermeture ; une page rouverte retrouve le
+Boost en cours (mini-lecteur, minuteur, bouton d'arrêt). Section **Orbit** des
+réglages du panneau :
+
+- **Lecture par Orbit** (activée) — sinon la page joue elle-même, comme hors
+  d'Orbit ;
+- **Ne pas déranger pendant un Boost** (activé) — les notifications des apps
+  se taisent, puis « Ne pas déranger » est rétabli à la fin (et au lancement
+  suivant si Orbit a été fermé en plein Boost) ;
+- **Mode concentration** — les autres apps de la barre latérale s'estompent
+  (le survol les rend lisibles) ;
+- **Ma musique** — des fichiers audio de l'ordinateur (MP3, OGG, Opus, WAV,
+  FLAC, M4A…, 50 au plus) à la place de la musique générée : ils s'enchaînent
+  en fondu, dans un ordre différent à chaque Boost, au niveau du curseur
+  Musique. Les fichiers restent où ils sont ; Orbit ne garde que leur chemin.
+
+On peut aussi lancer ou arrêter un Boost depuis la **palette** (`Alt+K`,
+« Air Focus ») et en le demandant à l'**assistant** (« mets-moi un Boost
+travail profond pour 45 minutes »). Les touches média du système pilotent la
+lecture d'Orbit. Et après 1 h 30 de travail sans vraie pause, le coach d'Orbit
+propose une minute de respiration guidée. Un Boost lancé ainsi depuis Orbit
+compte dans les statistiques dès qu'une page avec Air Focus est ouverte.
+
+Le pont page ↔ Orbit (`electron/air-focus-bridge-preload.cjs`) ne fonctionne
+que si l'extension est active ; lancer un Boost ou choisir des fichiers exige
+un geste de l'utilisateur dans la page. Hors d'Orbit, ou si le pont ne répond
+pas en 2,5 s, la page joue elle-même.
 
 ### Pause — Take a Break
 
@@ -84,8 +133,9 @@ les pauses terminées, avec un graphique sur 7 jours.
 | Fichier | Rôle |
 | :--- | :--- |
 | `manifest.json` | Manifeste MV3, `orbit.launcher: "airFocus"`. |
-| `lib.js` | Logique pure : presets, phases de respiration, jauge, statistiques. Testée par `test/air-focus.test.js`. |
-| `content.js` | Panneau Shadow DOM, moteur audio, pauses guidées, sync entre sessions. |
+| `lib.js` | Logique pure : presets, composition musicale, phases de respiration, jauge, statistiques. Testée par `test/air-focus.test.js`. |
+| `engine.js` | Moteur audio (ambiances, musique générative, battements), partagé avec Orbit (`src/lib/airFocusHost.js`). |
+| `content.js` | Panneau Shadow DOM, pont vers Orbit, pauses guidées, sync entre sessions. |
 | `options.html` / `options.js` | Réglages, statistiques, export et remise à zéro. |
 | `icons/` | Icônes 16 / 32 / 48 / 128. |
 

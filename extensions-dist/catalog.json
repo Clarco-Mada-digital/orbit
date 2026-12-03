@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-29T19:41:58Z",
+  "generatedAt": "2026-12-03T13:55:50.496Z",
   "extensions": [
     {
       "file": "air-focus.zip",
       "name": "Air Focus",
-      "version": "1.1.0",
+      "version": "1.3.0",
       "description": "Boosts binauraux, ambiances et musiques locales, respiration, méditations, étirements, jauge d'énergie et statistiques locales.",
       "nativeApp": null,
       "minOrbitVersion": "1.21.5",
-      "size": 53755,
-      "sha256": "6989ecd5c02c2e788fc39a5411d6ebcf0dc0f63cf9b60c6feb76e0324f79ba66"
+      "size": 70514,
+      "sha256": "1e3c0ea989443ea52336e768de755614001d03f9eca660b56b374f17c2e82971"
     },
     {
       "file": "color-picker.zip",

@@ -149,6 +149,7 @@
       "src/lib/videoEdit.js",
       "src/lib/sensitive.js",
       "src/lib/aiProviders.js",
+      "src/lib/orbitTools.js",
       "src/lib/loadFailure.js",
       "src/lib/backupCategories.js",
       "src/lib/privateNetwork.js",

@@ -82,6 +82,10 @@ import { useT } from './lib/i18n';
 import { attachTtsPlayer, setVolume as setTtsVolume } from './lib/ttsPlayer';
 import { useDownloadsStore } from './lib/downloadsStore';
 import { restoreNetwork as restoreOrbitVpnNetwork } from './lib/orbitVpn';
+import OrbitToolBridge from './components/OrbitToolBridge';
+import AirFocusHost from './components/AirFocusHost';
+import UsageCoach from './components/UsageCoach';
+import { noteShortcut } from './lib/usageTracker';
 
 function AssistantHost() {
   const [Assistant, setAssistant] = useState(null);
@@ -116,11 +120,15 @@ function AssistantHost() {
       loadAssistant('orbit:assistant-selection', payload, true);
     const openConversation = (event) =>
       loadAssistant('orbit:assistant-load-conversation', event.detail, true);
+    const askAboutPage = (event) =>
+      loadAssistant('orbit:assistant-ask', event.detail, true);
     const offSelection = window.electronAPI?.assistant?.onSelection?.(openSelection);
     window.addEventListener('orbit:assistant-open', openAssistant);
     window.addEventListener('orbit:assistant-chat-open', openChatAssistant);
     window.addEventListener('orbit:assistant-conversation-open', openConversation);
+    window.addEventListener('orbit:assistant-ask-request', askAboutPage);
     return () => {
+      window.removeEventListener('orbit:assistant-ask-request', askAboutPage);
       if (typeof offSelection === 'function') offSelection();
       window.removeEventListener('orbit:assistant-open', openAssistant);
       window.removeEventListener('orbit:assistant-chat-open', openChatAssistant);
@@ -1134,6 +1142,12 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
     st.setActiveApp(result.activeApp);
   }, []);
 
+  // Historique du presse-papiers : la lecture périodique ne tourne côté
+  // principal que si l'utilisateur l'a activé.
+  useEffect(() => {
+    window.electronAPI?.clipboardHistory?.setEnabled?.(settings.clipboardHistoryEnabled === true);
+  }, [settings.clipboardHistoryEnabled]);
+
   // Synchroniser le bloqueur de pub natif avec le réglage (activé par défaut)
   useEffect(() => {
     window.electronAPI?.adblock?.setEnabled?.(settings.adblock !== false);
@@ -1417,6 +1431,7 @@ const openEditUrl = useCallback((id) => {
 
   // Exécute une action de raccourci (nom centralisé dans lib/shortcuts.js)
   const runShortcut = useCallback((action, payload) => {
+    noteShortcut(action);
     if (action === 'screenshot') {
       window.dispatchEvent(new CustomEvent('orbit:screenshot-open', {
         detail: payload?.wcId ? payload : { ...payload, source: 'orbit' },
@@ -2211,6 +2226,11 @@ const openEditUrl = useCallback((id) => {
         <OfflineProofreader />
       </Suspense>
       <AssistantHost />
+      {/* Outils d'Orbit pour l'assistant et les agents MCP (confirmations). */}
+      <OrbitToolBridge />
+      <AirFocusHost />
+      {/* Conseils d'utilisation, calculés localement. */}
+      <UsageCoach onOpenHelp={() => runShortcut('help')} onOpenPalette={() => runShortcut('search')} />
 
       {/* Questions posées par les apps : alert/confirm/prompt et demandes
           d'autorisation (caméra, micro, position…) */}

@@ -497,6 +497,7 @@ export default function Sidebar({
     <button
       key={app.id}
       data-app-id={app.id}
+      data-active={app.id === activeApp ? 'true' : undefined}
       onClick={(e) => handleAppClick(app, e)}
       onContextMenu={(e) => openContextMenu(e, app)}
       draggable

@@ -73,6 +73,10 @@
     { id: 'none', label: 'Aucune', icon: '∅' },
   ];
 
+  // « Ma musique » : des fichiers audio choisis par l'utilisateur, joués par
+  // Orbit (pas par la page). N'apparaît que quand Orbit joue le son.
+  var OWN_MUSIC = { id: 'own', label: 'Ma musique', icon: '📁' };
+
   // ── Les Boosts ────────────────────────────────────────────────────────────
   // 21 presets : les neuf connus d'Opera Air (noms et fréquences d'origine),
   // puis des variantes dans chaque bande pour couvrir toutes les humeurs.
@@ -282,6 +286,228 @@
     return program.steps.reduce(function (sum, step) { return sum + (Number(step.seconds) || 0); }, 0);
   }
 
+
+  // ── Composition générative ────────────────────────────────────────────────
+  // La musique n'est plus une boucle de 16 s : chaque « segment » (8 mesures)
+  // est composé à la volée, sur une grille d'accords choisie pour le style, avec
+  // des variations aléatoires (rythme, mélodie, renversements). Ce module ne
+  // fait que décrire les notes ; content.js les joue avec ses instruments.
+  //
+  // Événement : { inst, at (s), dur (s), midi?, vel (0–1), pan (-1…1) }
+  // inst : piano | epiano | pad | bass | bell | kick | snare | hat
+
+  // Générateur pseudo-aléatoire reproductible (mulberry32) : utile aux tests,
+  // et pour qu'une même graine redonne exactement le même segment.
+  function makeRng(seed) {
+    var a = (Number(seed) >>> 0) || 1;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  var CHORDS = {
+    maj7: [0, 4, 7, 11],
+    maj9: [0, 4, 7, 11, 14],
+    add9: [0, 4, 7, 14],
+    m7: [0, 3, 7, 10],
+    m9: [0, 3, 7, 10, 14],
+    madd9: [0, 3, 7, 14],
+    dom9: [0, 4, 7, 10, 14],
+    sus: [0, 5, 7, 10, 14],
+  };
+
+  // Grilles par style : [degré (demi-tons depuis la tonique), type d'accord].
+  var PROGRESSIONS = {
+    lofi: [
+      [[2, 'm9'], [7, 'dom9'], [0, 'maj9'], [9, 'm9']],
+      [[0, 'maj9'], [9, 'm9'], [5, 'maj9'], [7, 'sus']],
+      [[5, 'maj9'], [4, 'm7'], [2, 'm9'], [0, 'maj9']],
+      [[9, 'm9'], [5, 'maj9'], [0, 'maj9'], [7, 'sus']],
+    ],
+    piano: [
+      [[0, 'madd9'], [8, 'maj7'], [3, 'maj7'], [10, 'add9']],
+      [[0, 'm9'], [5, 'm7'], [8, 'maj9'], [7, 'sus']],
+      [[0, 'madd9'], [10, 'add9'], [8, 'maj7'], [7, 'sus']],
+      [[8, 'maj9'], [10, 'add9'], [0, 'madd9'], [0, 'madd9']],
+    ],
+    ambient: [
+      [[0, 'add9'], [2, 'add9'], [0, 'maj9'], [2, 'add9']],
+      [[0, 'maj9'], [5, 'add9'], [9, 'm9'], [5, 'maj9']],
+      [[0, 'add9'], [7, 'sus'], [5, 'add9'], [0, 'maj9']],
+    ],
+  };
+
+  // Tonalités possibles (classe de hauteur de la tonique) : C, D, F, G, A.
+  var MUSIC_KEYS = [0, 2, 5, 7, 9];
+
+  // Énergie d'un Boost : 0 (thêta, sans batterie) → 2 (bêta/gamma).
+  function bandEnergy(bandId) {
+    if (bandId === 'theta') return 0;
+    if (bandId === 'alpha') return 1;
+    return 2;
+  }
+
+  // Fréquence porteuse des battements, accordée sur la tonique de la musique
+  // (octave 3, 130–220 Hz) : le battement se fond dans l'harmonie au lieu de
+  // bourdonner à côté.
+  function carrierHz(key) {
+    var midi = 48 + ((Number(key) % 12) + 12) % 12;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  // Place les notes d'un accord dans une tessiture, au plus près de l'accord
+  // précédent (conduite des voix : rien ne saute d'une octave sans raison).
+  function voiceChord(rootPc, type, low, high, previous) {
+    var intervals = CHORDS[type] || CHORDS.maj7;
+    var center = previous && previous.length
+      ? previous.reduce(function (sum, n) { return sum + n; }, 0) / previous.length
+      : (low + high) / 2;
+    var notes = [];
+    for (var i = 0; i < intervals.length; i += 1) {
+      var pc = (rootPc + intervals[i]) % 12;
+      var candidates = [];
+      for (var midi = low; midi <= high; midi += 1) {
+        if (((midi % 12) + 12) % 12 === pc && notes.indexOf(midi) === -1) candidates.push(midi);
+      }
+      candidates.sort(function (x, y) { return Math.abs(x - center) - Math.abs(y - center); });
+      // Pas de seconde mineure entre deux voix : elle sonne « fausse » dans un
+      // accord tenu. On prend l'octave suivante quand c'est possible.
+      var clean = candidates.filter(function (m) {
+        return notes.every(function (n) { return Math.abs(m - n) !== 1; });
+      });
+      var best = clean.length ? clean[0] : candidates[0];
+      if (best !== undefined) notes.push(best);
+    }
+    return notes.sort(function (a, b) { return a - b; });
+  }
+
+  function composeSegment(trackId, options) {
+    var opts = options || {};
+    var rng = opts.rng || Math.random;
+    var key = ((Number(opts.key) || 0) % 12 + 12) % 12;
+    var energy = Math.max(0, Math.min(2, Number(opts.energy) || 0));
+    var list = PROGRESSIONS[trackId] || PROGRESSIONS.lofi;
+    var progression = list[(Number(opts.progression) || 0) % list.length];
+    var events = [];
+    var pick = function (arr) { return arr[Math.floor(rng() * arr.length)]; };
+    var jitter = function (amount) { return (rng() * 2 - 1) * amount; };
+    var push = function (ev) {
+      if (ev.at < 0) ev.at = 0;
+      events.push(ev);
+    };
+
+    var tempo;
+    var barsPerChord;
+    if (trackId === 'piano') {
+      tempo = 60 + Math.floor(rng() * 6);
+      barsPerChord = 1;
+    } else if (trackId === 'ambient') {
+      tempo = 60;
+      barsPerChord = 2;
+    } else {
+      tempo = 70 + energy * 4 + Math.floor(rng() * 4);
+      barsPerChord = 1;
+    }
+    var beat = 60 / tempo;
+    var bar = beat * 4;
+    var repeats = trackId === 'ambient' ? 1 : Math.max(1, Math.min(2, Number(opts.repeats) || 2));
+    var chordBars = [];
+    for (var r = 0; r < repeats; r += 1) {
+      for (var c = 0; c < progression.length; c += 1) chordBars.push(progression[c]);
+    }
+    var previous = null;
+
+    chordBars.forEach(function (chord, index) {
+      var at = index * barsPerChord * bar;
+      var length = barsPerChord * bar;
+      var rootPc = (key + chord[0]) % 12;
+      var voicing = voiceChord(rootPc, chord[1], 55, 77, previous);
+      previous = voicing;
+      var bassMidi = 36 + ((rootPc - 36 % 12) + 12) % 12;
+      var tones = (CHORDS[chord[1]] || CHORDS.maj7).map(function (i) { return (rootPc + i) % 12; });
+
+      if (trackId === 'lofi') {
+        voicing.forEach(function (midi) {
+          push({ inst: 'epiano', at: at + jitter(0.012), dur: beat * 1.8, midi: midi, vel: 0.42 + rng() * 0.1, pan: (midi - 64) / 40 });
+          if (rng() < 0.55) {
+            push({ inst: 'epiano', at: at + beat * 2.5 + jitter(0.012), dur: beat * 1.2, midi: midi, vel: 0.28 + rng() * 0.08, pan: (midi - 64) / 40 });
+          }
+        });
+        push({ inst: 'bass', at: at, dur: beat * 1.6, midi: bassMidi, vel: 0.7, pan: 0 });
+        if (rng() < 0.6) push({ inst: 'bass', at: at + beat * 2.5, dur: beat * 1.2, midi: bassMidi + pick([7, 12, 0]), vel: 0.55, pan: 0 });
+        // Mélodie discrète : une ou deux notes d'accord, une octave au-dessus.
+        var melodyNotes = Math.floor(rng() * 3);
+        for (var m = 0; m < melodyNotes; m += 1) {
+          var pc = pick(tones);
+          var midi = 72 + ((pc - 72 % 12) + 12) % 12;
+          push({ inst: rng() < 0.3 ? 'bell' : 'epiano', at: at + beat * pick([1, 1.5, 3, 3.5]) + jitter(0.02), dur: beat * 1.5, midi: midi, vel: 0.3 + rng() * 0.1, pan: 0.25 });
+        }
+        if (energy > 0) {
+          var swing = beat * 0.16;
+          push({ inst: 'kick', at: at, dur: 0.4, vel: 0.85, pan: 0 });
+          push({ inst: 'kick', at: at + beat * 2.5, dur: 0.4, vel: 0.65, pan: 0 });
+          if (rng() < 0.35) push({ inst: 'kick', at: at + beat * 1.75, dur: 0.4, vel: 0.45, pan: 0 });
+          push({ inst: 'snare', at: at + beat + jitter(0.008), dur: 0.3, vel: 0.55, pan: 0.05 });
+          push({ inst: 'snare', at: at + beat * 3 + jitter(0.008), dur: 0.3, vel: 0.6, pan: 0.05 });
+          for (var h = 0; h < 8; h += 1) {
+            if (energy < 2 && h % 2 === 0 && rng() < 0.5) continue;
+            push({ inst: 'hat', at: at + h * beat / 2 + (h % 2 ? swing : 0), dur: 0.08, vel: (h % 2 ? 0.32 : 0.45) * (0.7 + rng() * 0.3), pan: -0.25 });
+          }
+        }
+      } else if (trackId === 'piano') {
+        push({ inst: 'piano', at: at, dur: bar * 0.95, midi: bassMidi + 12, vel: 0.5, pan: -0.3 });
+        if (rng() < 0.5) push({ inst: 'piano', at: at + beat * 2, dur: beat * 1.9, midi: bassMidi + 19, vel: 0.35, pan: -0.25 });
+        // Arpège brisé à la main droite, montant puis descendant, avec un
+        // léger rubato : un pianiste ne joue jamais pile sur la grille.
+        var arp = voicing.concat([voicing[0] + 12]);
+        var order = rng() < 0.5 ? arp : arp.concat(arp.slice(1, -1).reverse());
+        for (var a = 0; a < 8; a += 1) {
+          if (rng() < 0.12) continue;
+          var note = order[a % order.length];
+          push({ inst: 'piano', at: at + a * beat / 2 + jitter(0.018), dur: beat * 1.6, midi: note, vel: 0.26 + rng() * 0.12, pan: (note - 60) / 36 });
+        }
+        if (rng() < 0.6) {
+          var top = voicing[voicing.length - 1] + pick([0, 2, 3]);
+          push({ inst: 'piano', at: at + beat * pick([0, 2]) + jitter(0.02), dur: beat * 2, midi: top + 12, vel: 0.42, pan: 0.35 });
+        }
+        push({ inst: 'pad', at: at, dur: length + beat, midi: voicing[0], vel: 0.12, pan: 0 });
+      } else {
+        // Ambient : nappes longues qui se chevauchent, basse ronde, cloches.
+        voicing.forEach(function (midi, i) {
+          push({ inst: 'pad', at: at + i * 0.08, dur: length + beat * 1.5, midi: midi, vel: 0.32, pan: (i % 2 ? 0.4 : -0.4) });
+        });
+        push({ inst: 'bass', at: at, dur: length, midi: bassMidi, vel: 0.35, pan: 0 });
+        var bells = 1 + Math.floor(rng() * 3);
+        for (var b = 0; b < bells; b += 1) {
+          var bellPc = pick(tones);
+          push({ inst: 'bell', at: at + rng() * (length - beat), dur: beat * 3, midi: 79 + ((bellPc - 79 % 12) + 12) % 12, vel: 0.18 + rng() * 0.1, pan: jitter(0.7) });
+        }
+      }
+    });
+
+    events.sort(function (x, y) { return x.at - y.at; });
+    var seconds = chordBars.length * barsPerChord * bar;
+    return {
+      track: trackId,
+      tempo: tempo,
+      seconds: seconds,
+      tail: trackId === 'ambient' ? 6 : 4,
+      events: events.filter(function (ev) { return ev.at < seconds; }),
+    };
+  }
+
+  // Modes des battements : au casque (binaural, une fréquence par oreille) ou
+  // sur enceintes (isochrone : la même onde, pulsée doucement — le binaural ne
+  // fonctionne pas sans casque, les deux oreilles entendant les deux sons).
+  var BEAT_MODES = [
+    { id: 'binaural', label: 'Casque (binaural)' },
+    { id: 'speakers', label: 'Enceintes (pulsé)' },
+  ];
+
   // ── Réglages ──────────────────────────────────────────────────────────────
   var REMINDER_CHOICES = [45, 60, 90, 120, 180];
 
@@ -297,6 +523,10 @@
     lastAmbient: 'rain',
     lastMusic: 'lofi',
     customHz: 8,
+    beatMode: 'binaural',
+    playInOrbit: true,
+    orbitDnd: true,
+    orbitDim: false,
     favorites: [],
     recent: [],
   };
@@ -374,10 +604,14 @@
       lastAmbient: AMBIENCES.some(function (item) { return item.id === source.lastAmbient; })
         ? source.lastAmbient
         : DEFAULTS.lastAmbient,
-      lastMusic: MUSIC_TRACKS.some(function (item) { return item.id === source.lastMusic; })
+      lastMusic: source.lastMusic === OWN_MUSIC.id || MUSIC_TRACKS.some(function (item) { return item.id === source.lastMusic; })
         ? source.lastMusic
         : DEFAULTS.lastMusic,
       customHz: clamp(source.customHz ?? DEFAULTS.customHz, 4, 40),
+      beatMode: source.beatMode === 'speakers' ? 'speakers' : 'binaural',
+      playInOrbit: source.playInOrbit !== false,
+      orbitDnd: source.orbitDnd !== false,
+      orbitDim: source.orbitDim === true,
       favorites: normalizeFavorites(source.favorites),
       recent: normalizeIdList(source.recent, MAX_RECENT),
     };
@@ -537,6 +771,7 @@
     BOOSTS: BOOSTS,
     AMBIENCES: AMBIENCES,
     MUSIC_TRACKS: MUSIC_TRACKS,
+    OWN_MUSIC: OWN_MUSIC,
     TIMERS: TIMERS,
     BREATH_PATTERNS: BREATH_PATTERNS,
     BREATH_DURATIONS: BREATH_DURATIONS,
@@ -567,5 +802,14 @@
     statsSummary: statsSummary,
     formatClock: formatClock,
     formatMinutes: formatMinutes,
+    makeRng: makeRng,
+    CHORDS: CHORDS,
+    PROGRESSIONS: PROGRESSIONS,
+    MUSIC_KEYS: MUSIC_KEYS,
+    BEAT_MODES: BEAT_MODES,
+    bandEnergy: bandEnergy,
+    carrierHz: carrierHz,
+    voiceChord: voiceChord,
+    composeSegment: composeSegment,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

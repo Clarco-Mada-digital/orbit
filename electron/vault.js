@@ -28,7 +28,7 @@
 // ---------------------------------------------------------------------------
 import { dialog } from 'electron';
 import * as secureStore from './secure-store.js';
-import { copyText, readText, clear as clearClipboard } from './clipboard-compat.js';
+import { copyText, readText, clear as clearClipboard, markSecret } from './clipboard-compat.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -526,6 +526,7 @@ export function copySecret(id, entryId, field = 'password') {
   if (!res.success) return res;
   const value = field === 'totp' ? totpCode(res.value).code : res.value;
   if (!value) return { success: false, error: 'empty' };
+  markSecret(value);
   copyText(value);
   const timer = setTimeout(async () => {
     // Électron 44+ : lecture ASYNCHRONE — sans `await`, la comparaison

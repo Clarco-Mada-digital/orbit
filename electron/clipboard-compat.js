@@ -23,6 +23,35 @@ export async function copyText(text) {
   }
 }
 
+// Empreintes des secrets copiés par le coffre (mot de passe, TOTP…) : l'historique
+// du presse-papiers les reconnaît et ne les garde JAMAIS. Seule l'empreinte est
+// conservée, quelques minutes.
+const secretMarks = new Map(); // empreinte → horodatage
+const SECRET_MEMORY_MS = 10 * 60 * 1000;
+
+function fingerprint(text) {
+  // FNV-1a 32 bits : suffisant pour reconnaître une valeur, inutilisable
+  // pour la retrouver.
+  let h = 0x811c9dc5;
+  const s = String(text ?? '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${s.length}:${h}`;
+}
+
+export function markSecret(text) {
+  const now = Date.now();
+  for (const [key, at] of secretMarks) if (now - at > SECRET_MEMORY_MS) secretMarks.delete(key);
+  secretMarks.set(fingerprint(text), now);
+}
+
+export function isMarkedSecret(text) {
+  const at = secretMarks.get(fingerprint(text));
+  return at != null && Date.now() - at <= SECRET_MEMORY_MS;
+}
+
 export async function readText() {
   try {
     return String((await clipboard.readText()) ?? '');

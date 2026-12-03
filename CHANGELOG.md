@@ -8,6 +8,61 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.22.3] — 2026-12-03
+
+### Ajouté
+- **L'assistant agit dans Orbit** : avec un fournisseur qui gère les outils
+  (OpenAI, Anthropic, Groq, OpenRouter, Mistral, Ollama…), il peut lire la
+  page affichée, ouvrir une app, ouvrir une adresse **à côté**, mettre des
+  apps côte à côte ou en veille, créer une app, une note, une automatisation,
+  garder une page pour plus tard, et même cliquer ou remplir un champ dans une
+  page. Chaque action qui change quelque chose s'affiche en carte
+  **Faire / Annuler** ; agir dans une page est toujours confirmé, les mots de
+  passe ne sont jamais remplis.
+- **Joindre la page** à une question, en un clic dans la discussion. Les pages
+  privées et celles qui passent par Tor ne sont jamais lues.
+- **« ? question » dans Alt+K** : pose une question sur la page affichée sans
+  ouvrir la discussion d'abord.
+- **Serveur MCP local** (Réglages → Assistant IA) : Claude Desktop, Claude
+  Code, Cursor… pilotent Orbit avec les mêmes outils. Désactivé par défaut,
+  n'écoute que sur 127.0.0.1, un **jeton révocable par client** avec ses
+  niveaux d'accès, confirmation dans Orbit avant chaque action, journal
+  d'activité. Coffre, bases de données et téléphone restent hors de portée.
+- **Conseils d'utilisation**, calculés localement et sans IA : raccourci
+  quand on change d'app à la souris, écran partagé quand on fait l'aller-retour
+  entre deux apps, veille d'une app oubliée, site visité souvent à transformer
+  en app, app ouverte chaque jour à la même heure à automatiser. Un conseil au
+  plus toutes les 20 minutes, chacun désactivable.
+- **Lire plus tard** : Alt+K → « Lire plus tard » garde la page affichée ;
+  `rl` dans la palette liste les pages à lire.
+- **Historique du presse-papiers** (facultatif) : `cb` dans la palette. En
+  mémoire seulement, jamais les secrets du coffre ni ce qui ressemble à un mot
+  de passe ou à une clé d'API.
+
+### Amélioré
+- **Air Focus 1.2.0 — un son enfin à la hauteur** : plus aucune boucle de
+  8 ou 16 s. Ambiances et musique sont des flux de segments toujours
+  différents, fondus l'un dans l'autre. Les ambiances sont refaites
+  (vraies gouttes, vagues qui se brisent, oiseaux, grillons, crépitements,
+  brouhaha de café, avec stéréo et réverbération). La musique est composée en
+  direct : piano, piano électrique, nappes, basse, cloches, batterie lo-fi
+  feutrée selon l'onde. Les battements sont accordés sur la musique, et un
+  mode **Enceintes** (pulsation douce) remplace le binaural sans casque.
+- **Air Focus 1.3.0 — joué par Orbit, comme dans Opera Air** : le son n'est
+  plus lié à la page. Le Boost survit à la veille, au rechargement ou à la
+  fermeture de l'app, et une page rouverte le retrouve.
+  - **Ne pas déranger** automatique pendant un Boost, rétabli à la fin ;
+  - **Mode concentration** : les autres apps de la barre s'estompent ;
+  - **Ma musique** : vos fichiers audio à la place de la musique générée ;
+  - Boost lancé ou arrêté depuis la **palette** ou par l'**assistant**
+    (nouvel outil `focus_boost`), touches média du système ;
+  - le **coach** propose une minute de respiration après 1 h 30 sans pause.
+  - un Boost lancé depuis l'assistant ou la palette compte aussi dans les
+    statistiques d'Air Focus.
+
+### Corrigé
+- Air Focus manquait au guide utilisateur ; le lint repasse sous son seuil.
+
 ## [1.22.2] — 2026-11-29
 
 ### Ajouté

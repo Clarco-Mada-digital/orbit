@@ -70,6 +70,33 @@ export function validateAiMessages(messages) {
   return totalLength <= 100_000;
 }
 
+// Tours d'outils déjà joués (voir completeWithTools) : bornés pour qu'un
+// modèle qui boucle ne fasse pas grossir la requête sans fin.
+export const MAX_TOOL_TURNS = 8;
+
+export function validateToolTurns(turns) {
+  if (!Array.isArray(turns) || turns.length > MAX_TOOL_TURNS) return false;
+  let total = 0;
+  const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
+  for (const turn of turns) {
+    if (!turn || typeof turn !== 'object') return false;
+    if (turn.text != null && (typeof turn.text !== 'string' || turn.text.length > 30_000)) return false;
+    if (!Array.isArray(turn.calls) || !turn.calls.length || turn.calls.length > 8) return false;
+    if (!Array.isArray(turn.results) || turn.results.length !== turn.calls.length) return false;
+    for (const call of turn.calls) {
+      if (!call || !isId(call.id) || typeof call.name !== 'string' || call.name.length > 64) return false;
+      const args = JSON.stringify(call.arguments ?? {});
+      if (args.length > 60_000) return false;
+      total += args.length;
+    }
+    for (const result of turn.results) {
+      if (!result || !isId(result.id) || typeof result.content !== 'string' || result.content.length > 30_000) return false;
+      total += result.content.length;
+    }
+  }
+  return total <= 200_000;
+}
+
 export function normalizeAiProviderText(data, kind) {
   const content = kind === 'anthropic'
     ? data?.content?.filter((part) => part?.type === 'text').map((part) => part.text).join('')

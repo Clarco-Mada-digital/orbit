@@ -1,7 +1,9 @@
 import {
   normalizeAiProviderText,
   validateAiMessages,
+  validateToolTurns,
 } from '../src/lib/aiProviders.js';
+import { getOrbitTool, toOpenAiTools, toAnthropicTools } from '../src/lib/orbitTools.js';
 
 const MAX_RESPONSE_BYTES = 8_000_000;
 const REQUEST_TIMEOUT_MS = 300_000;
@@ -140,5 +142,131 @@ export function createAiProviderClient(fetch) {
     return text;
   }
 
-  return { listModels, complete };
+  // Génération avec outils. `toolNames` : noms pris dans le catalogue d'Orbit
+  // (les schémas viennent du catalogue, jamais du renderer). `turns` : tours
+  // déjà joués, au format neutre { text, calls: [{ id, name, arguments }],
+  // results: [{ id, content, isError }] }.
+  // Renvoie { text, calls } — `calls` vide quand le modèle a fini.
+  async function completeWithTools(provider, baseUrl, apiKey, {
+    model,
+    messages,
+    toolNames = [],
+    turns = [],
+    maxTokens = 1024,
+  } = {}) {
+    const tools = (Array.isArray(toolNames) ? toolNames : []).map(getOrbitTool).filter(Boolean);
+    if (
+      typeof model !== 'string' ||
+      !model.trim() ||
+      model.length > 200 ||
+      !validateAiMessages(messages) ||
+      !validateToolTurns(turns) ||
+      !tools.length ||
+      !Number.isInteger(maxTokens) ||
+      maxTokens < 16 ||
+      maxTokens > MAX_OUTPUT_TOKENS
+    ) {
+      throw new Error('invalid-request');
+    }
+    const root = baseUrl.replace(/\/+$/, '');
+    let body;
+    let endpoint;
+    if (provider.kind === 'anthropic') {
+      endpoint = `${root}/messages`;
+      const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+      const history = messages
+        .filter((m) => m.role !== 'system')
+        .map(({ role, content }) => ({ role, content }));
+      for (const turn of turns) {
+        history.push({
+          role: 'assistant',
+          content: [
+            ...(turn.text ? [{ type: 'text', text: turn.text }] : []),
+            ...turn.calls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.arguments || {} })),
+          ],
+        });
+        history.push({
+          role: 'user',
+          content: turn.results.map((r) => ({
+            type: 'tool_result',
+            tool_use_id: r.id,
+            content: r.content,
+            ...(r.isError ? { is_error: true } : {}),
+          })),
+        });
+      }
+      body = {
+        model: model.trim(),
+        max_tokens: maxTokens,
+        ...(system ? { system } : {}),
+        messages: history,
+        tools: toAnthropicTools(tools),
+      };
+    } else {
+      endpoint = `${root}/chat/completions`;
+      const history = [...messages];
+      for (const turn of turns) {
+        history.push({
+          role: 'assistant',
+          content: turn.text || null,
+          tool_calls: turn.calls.map((c) => ({
+            id: c.id,
+            type: 'function',
+            function: { name: c.name, arguments: JSON.stringify(c.arguments || {}) },
+          })),
+        });
+        for (const r of turn.results) {
+          history.push({ role: 'tool', tool_call_id: r.id, content: r.content });
+        }
+      }
+      body = {
+        model: model.trim(),
+        messages: history,
+        tools: toOpenAiTools(tools),
+        tool_choice: 'auto',
+        max_tokens: maxTokens,
+        temperature: 0.2,
+        stream: false,
+      };
+    }
+    const data = await requestJson(endpoint, {
+      method: 'POST',
+      headers: requestHeaders(provider, apiKey),
+      body: JSON.stringify(body),
+    });
+    return parseToolResponse(data, provider.kind);
+  }
+
+  return { listModels, complete, completeWithTools };
+}
+
+// Réponse du fournisseur → { text, calls }. Les arguments mal formés restent
+// en chaîne : le validateur d'outils renverra une erreur lisible au modèle.
+export function parseToolResponse(data, kind) {
+  const calls = [];
+  if (kind === 'anthropic') {
+    for (const part of Array.isArray(data?.content) ? data.content : []) {
+      if (part?.type === 'tool_use' && typeof part.name === 'string') {
+        calls.push({ id: String(part.id || `call-${calls.length}`), name: part.name, arguments: part.input ?? {} });
+      }
+    }
+  } else {
+    const toolCalls = data?.choices?.[0]?.message?.tool_calls;
+    for (const call of Array.isArray(toolCalls) ? toolCalls : []) {
+      const fn = call?.function;
+      if (!fn || typeof fn.name !== 'string') continue;
+      let args = fn.arguments;
+      if (typeof args === 'string') {
+        try {
+          args = args.trim() ? JSON.parse(args) : {};
+        } catch {
+          /* gardé tel quel */
+        }
+      }
+      calls.push({ id: String(call.id || `call-${calls.length}`), name: fn.name, arguments: args ?? {} });
+    }
+  }
+  const text = normalizeAiProviderText(data, kind);
+  if (!text && !calls.length) throw new Error('provider-empty-response');
+  return { text, calls: calls.slice(0, 8) };
 }

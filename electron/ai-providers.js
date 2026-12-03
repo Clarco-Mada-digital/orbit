@@ -232,3 +232,38 @@ export async function completeWithAiProvider({
       : String(error.message || 'provider-unreachable') };
   }
 }
+
+// Génération avec les outils d'Orbit (voir completeWithTools). Même forme de
+// réponse que completeWithAiProvider, avec `calls` en plus.
+export async function completeWithAiProviderTools({
+  providerId,
+  model,
+  messages,
+  toolNames,
+  turns,
+  maxTokens = 1024,
+} = {}) {
+  let configured;
+  try {
+    configured = await providerSettings(providerId);
+  } catch (error) {
+    console.error('[orbit] configuration de fournisseur IA invalide:', error);
+    return { success: false, error: 'invalid-provider-config' };
+  }
+  if (!configured) return { success: false, error: 'unknown-provider' };
+  const { provider, baseUrl, apiKey } = configured;
+  if (provider.keyRequired && !apiKey) return { success: false, error: 'api-key-required' };
+  try {
+    const { text, calls } = await providerClient.completeWithTools(provider, baseUrl, apiKey, {
+      model,
+      messages,
+      toolNames,
+      turns,
+      maxTokens,
+    });
+    return { success: true, text, calls };
+  } catch (error) {
+    console.error(`[orbit] génération avec outils via ${providerId} échouée:`, error.message || error);
+    return { success: false, error: String(error.message || 'provider-unreachable') };
+  }
+}

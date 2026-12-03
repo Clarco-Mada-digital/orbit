@@ -85,7 +85,22 @@
     });
   }
 
+  function renderBeatModes() {
+    $('beatModes').innerHTML = LIB.BEAT_MODES.map(
+      (mode) =>
+        `<button type="button" class="chip ${cfg.beatMode === mode.id ? 'on' : ''}" data-mode="${mode.id}">${mode.label}</button>`,
+    ).join('');
+    $('beatModes').querySelectorAll('[data-mode]').forEach((button) => {
+      button.addEventListener('click', () => {
+        cfg.beatMode = button.dataset.mode === 'speakers' ? 'speakers' : 'binaural';
+        renderBeatModes();
+        save();
+      });
+    });
+  }
+
   function renderForm() {
+    renderBeatModes();
     $('reminderEnabled').checked = cfg.reminderEnabled;
     $('voice').checked = cfg.voice;
     $('miniPlayer').checked = cfg.miniPlayer;

@@ -6,6 +6,7 @@ import { resolveLang, translate, useT } from '../lib/i18n';
 import { assessAssistantModel, getBestAssistantModel } from '../lib/assistantRecommendations';
 import { AI_PROVIDERS, getAiProvider } from '../lib/aiProviders';
 import { normalizeAssistantChatShortcutKey } from '../lib/shortcuts';
+import AssistantToolsSettings from './AssistantToolsSettings';
 
 // Du plus léger au plus capable ; éditeurs non chinois d'abord à taille égale.
 const MODEL_ORDER = ['smollm2-135m', 'gemma3-270m', 'smollm2-360m', 'qwen2.5-0.5b', 'lfm2-700m', 'qwen3-0.6b', 'gemma3-1b'];
@@ -888,6 +889,8 @@ export default function AssistantSettings() {
           <p className="text-xs text-text-muted">{t('assistant.dictionary.empty')}</p>
         )}
       </div>
+
+      <AssistantToolsSettings />
     </div>
   );
 }

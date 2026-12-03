@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Bot, Check, Compass, Copy, Download, FileText, History, Languages, Lightbulb, ListChecks, LoaderCircle, Mail, MessageCircle, Reply, Send, ShieldCheck, Sparkles, SpellCheck, Trash2, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, Bot, Check, Compass, Copy, Download, FileText, Globe, History, Languages, Lightbulb, ListChecks, LoaderCircle, Mail, MessageCircle, Reply, Send, ShieldCheck, Sparkles, SpellCheck, Trash2, WandSparkles, Wrench, X } from 'lucide-react';
 import { useT, resolveLang, translate } from '../lib/i18n';
 import { useStore } from '../stores/useStore';
 import { proposeOrbitAction } from '../lib/assistantActions';
@@ -18,11 +18,16 @@ import { getAssistantAgent } from '../lib/assistantAgents';
 import { appendSessionMessages, createAssistantSession } from '../lib/assistantSessions';
 import { downloadAssistantMarkdown } from '../lib/assistantExport';
 import { detectTextLanguage } from '../lib/detectTextLanguage';
+import { ORBIT_TOOLS, SILENT_SCOPES, describeToolCall, toolScope } from '../lib/orbitTools';
+import { toolResultText } from '../lib/orbitToolExecutor';
+import { callOrbitTool } from '../lib/orbitToolHost';
+import { TOOLS_INSTRUCTION, MAX_LOCAL_PAGE_CONTEXT } from '../lib/assistantPrompts';
 import AssistantWorkspaceSidebar from './AssistantWorkspaceSidebar';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import wasmFactoryUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
+const EMPTY_CARDS = [];
 
 const MODE_KEYS = ['chat', 'correct', 'rewrite', 'summarize'];
 const MODEL_LABEL_KEYS = {
@@ -92,6 +97,9 @@ export default function OrbitAssistant({ onReady }) {
   const updateSettings = useStore((state) => state.updateSettings);
   const dictionary = useStore((state) => state.settings?.assistantDictionary || EMPTY_DICTIONARY);
   const apps = useStore((state) => state.apps);
+  const flyPages = useStore((state) => state.flyPages);
+  const toolsEnabled = useStore((state) => state.settings?.assistantToolsEnabled !== false);
+  const toolsAutoNavigate = useStore((state) => state.settings?.assistantToolsAutoNavigate === true);
   const assistantSessions = useStore((state) => state.assistantSessions) ?? EMPTY_SESSIONS;
   const saveAssistantSession = useStore((state) => state.saveAssistantSession);
   const renameAssistantSession = useStore((state) => state.renameAssistantSession);
@@ -118,6 +126,17 @@ export default function OrbitAssistant({ onReady }) {
   const lastChatViewRef = useRef({ isOpen: false, chatOnly: false, sessionId: '' });
   const [chatIsAtBottom, setChatIsAtBottom] = useState(true);
   const [pendingAction, setPendingAction] = useState(null);
+  // Appels d'outils du tour en cours : [{ key, name, args, status, result }].
+  // status : waiting (attend un clic) | running | done | error | declined.
+  // Rattachées à la demande ouverte : une nouvelle ouverture repart de zéro.
+  const [toolState, setToolState] = useState({ request: null, cards: [] });
+  const toolCards = toolState.request === request ? toolState.cards : EMPTY_CARDS;
+  const setToolCards = (update) =>
+    setToolState((current) => {
+      const cards = current.request === request ? current.cards : EMPTY_CARDS;
+      return { request, cards: typeof update === 'function' ? update(cards) : update };
+    });
+  const toolDecisionsRef = useRef(new Map()); // key → resolve(bool)
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [modelState, setModelState] = useState(null);
@@ -318,6 +337,17 @@ export default function OrbitAssistant({ onReady }) {
     if (isOpen && chatOnly) questionInputRef.current?.focus();
   }, [chatOnly, isOpen]);
 
+  // Nouvelle ouverture : les cartes d'outils d'avant n'ont plus de sens, et
+  // une décision en attente vaut refus.
+  useEffect(() => {
+    const decisions = toolDecisionsRef.current;
+    return () => {
+      for (const resolve of decisions.values()) resolve(false);
+      decisions.clear();
+    };
+  }, [request]);
+
+
   useEffect(() => {
     const previous = lastChatViewRef.current;
     const conversationChanged =
@@ -390,6 +420,11 @@ export default function OrbitAssistant({ onReady }) {
     modelKey === 'qwen3-1.7b' &&
     /bad_alloc|ERROR_CODE:\s*6|WebGPU|GPU adapter/i.test(error);
   const busy = working || Boolean(modelState?.downloading);
+  const activeAppId = useStore((state) => state.activeApp);
+  const appNames = useMemo(() => {
+    const map = Object.fromEntries([...(apps || []), ...(flyPages || [])].map((app) => [app.id, app.name]));
+    return { ...map, __active: map[activeAppId] || '' };
+  }, [apps, flyPages, activeAppId]);
   const chatHistory = useMemo(
     () => messages.slice(-12).map(({ role, content }) => ({ role, content })),
     [messages]
@@ -640,6 +675,119 @@ export default function OrbitAssistant({ onReady }) {
     }
   };
 
+  // Joint le texte de la page affichée à la discussion (outil read_page).
+  const attachPage = async () => {
+    setError('');
+    const outcome = await callOrbitTool('read_page', {});
+    if (!outcome?.ok) {
+      setError(t('assistant.page.failed', { reason: outcome?.error || '' }));
+      return false;
+    }
+    const page = outcome.result || {};
+    const limit = usesOrbitModel ? MAX_LOCAL_PAGE_CONTEXT : 20_000;
+    const body = `${page.title || ''}\n${page.url || ''}\n\n${page.selection ? `[Selection]\n${page.selection}\n\n` : ''}${page.text || ''}`;
+    setContextText(body.slice(0, limit));
+    setContextKind('page');
+    return true;
+  };
+
+  // « Demander à la page » (palette Alt+K, « ? question ») : la discussion
+  // s'ouvre avec la page jointe et la question envoyée.
+  useEffect(() => {
+    const ask = (event) => {
+      const asked = String(event.detail?.question || '').trim();
+      window.dispatchEvent(new Event('orbit:assistant-chat-open'));
+      // Deux temps : laisser la fenêtre s'ouvrir (nouvelle discussion), puis
+      // joindre la page et envoyer une fois la question affichée.
+      setTimeout(async () => {
+        setActiveSessionId('');
+        setMessages([]);
+        await attachPage();
+        if (!asked) return;
+        setQuestion(asked);
+        setTimeout(() => questionInputRef.current?.form?.requestSubmit(), 80);
+      }, 60);
+    };
+    window.addEventListener('orbit:assistant-ask', ask);
+    return () => window.removeEventListener('orbit:assistant-ask', ask);
+  });
+
+  // Décision de l'utilisateur sur une carte d'outil.
+  const decideTool = (key, allowed) => {
+    const resolve = toolDecisionsRef.current.get(key);
+    if (!resolve) return;
+    toolDecisionsRef.current.delete(key);
+    resolve(allowed);
+  };
+
+  const updateCard = (key, patch) =>
+    setToolCards((cards) => cards.map((card) => (card.key === key ? { ...card, ...patch } : card)));
+
+  // Un appel d'outil demandé par le modèle : lecture → tout de suite ;
+  // navigation → selon le réglage ; le reste → carte « Faire / Annuler ».
+  const runToolCall = async (call) => {
+    const key = `${call.id}-${Math.random().toString(36).slice(2, 7)}`;
+    const scope = toolScope(call.name);
+    const card = { key, name: call.name, args: call.arguments, status: 'running', result: '' };
+    if (!scope) return { ok: false, error: `unknown tool ${call.name}` };
+    const silent = SILENT_SCOPES.has(scope) || (scope === 'navigate' && toolsAutoNavigate);
+    if (!silent) {
+      card.status = 'waiting';
+      setToolCards((cards) => [...cards, card]);
+      const allowed = await new Promise((resolve) => toolDecisionsRef.current.set(key, resolve));
+      if (!allowed) {
+        updateCard(key, { status: 'declined' });
+        return { ok: false, error: 'the user declined this action' };
+      }
+      updateCard(key, { status: 'running' });
+    } else {
+      setToolCards((cards) => [...cards, card]);
+    }
+    const outcome = await callOrbitTool(call.name, call.arguments);
+    updateCard(key, {
+      status: outcome?.ok ? 'done' : 'error',
+      result: outcome?.ok ? '' : String(outcome?.error || ''),
+    });
+    return outcome;
+  };
+
+  // Boucle « le modèle demande un outil → Orbit l'exécute → le modèle lit le
+  // résultat », jusqu'à une réponse finale. null = le fournisseur ne gère pas
+  // les outils (l'appelant repasse en génération simple).
+  const runWithTools = async (messagesForRequest, maxTokens) => {
+    const turns = [];
+    const toolNames = ORBIT_TOOLS.map((tool) => tool.name);
+    const withTools = [
+      { ...messagesForRequest[0], content: `${messagesForRequest[0].content}\n\n${TOOLS_INSTRUCTION}` },
+      ...messagesForRequest.slice(1),
+    ];
+    let lastText = '';
+    for (let step = 0; step < 6; step++) {
+      const response = await providerApi()?.completeWithTools?.({
+        providerId,
+        model: providerModelId,
+        messages: withTools,
+        toolNames,
+        turns,
+        maxTokens: Math.max(1024, maxTokens),
+      });
+      if (!response?.success) {
+        // 400/404/422 au premier tour : modèle ou serveur sans appel d'outils.
+        if (step === 0 && /^provider-http-(400|404|422)$/u.test(response?.error || '')) return null;
+        return response || { success: false, error: 'provider-unreachable' };
+      }
+      lastText = response.text || '';
+      if (!response.calls?.length) return { success: true, text: lastText };
+      const results = [];
+      for (const call of response.calls) {
+        const outcome = await runToolCall(call);
+        results.push({ id: call.id, content: toolResultText(outcome), isError: !outcome?.ok });
+      }
+      turns.push({ text: lastText, calls: response.calls, results });
+    }
+    return { success: true, text: lastText || t('assistant.tools.limit') };
+  };
+
   const requestAssistant = async (submittedText, submittedMode, actionProposal = null, chatCommandId = '') => {
     if (usesOrbitModel && modelFit === 'unsupported') {
       setError(translate(language, 'assistant.error.modelNotSuitable'));
@@ -684,12 +832,20 @@ export default function OrbitAssistant({ onReady }) {
         failureStage = 'provider-unreachable';
         setGenerationStage('generating');
         setGenerationStartedAt(Date.now());
-        const response = await providerApi()?.complete({
-          providerId,
-          model: providerModelId,
-          messages: messagesForRequest,
-          maxTokens: getRemoteAssistantOutputTokenLimit(submittedMode, submittedText),
-        });
+        const maxTokens = getRemoteAssistantOutputTokenLimit(submittedMode, submittedText);
+        const toolMode = submittedMode === 'chat' && toolsEnabled;
+        let response = toolMode ? await runWithTools(messagesForRequest, maxTokens) : null;
+        if (response === null) {
+          response = await providerApi()?.complete({
+            providerId,
+            model: providerModelId,
+            messages: messagesForRequest,
+            maxTokens,
+          });
+        } else if (toolMode) {
+          // Les outils ont pris le relais : pas de proposition « par phrase ».
+          actionProposal = null;
+        }
         if (!response?.success) {
           const code = response?.error || 'provider-unreachable';
           const status = /^provider-http-(\d{3})$/u.exec(code)?.[1];
@@ -848,6 +1004,7 @@ export default function OrbitAssistant({ onReady }) {
     setQuestion('');
     setCommandsDismissed(false);
     setCommandIndex(0);
+    setToolCards([]);
     await requestAssistant(
       submitted,
       'chat',
@@ -855,6 +1012,7 @@ export default function OrbitAssistant({ onReady }) {
       command?.id || ''
     );
   };
+
 
   const generateText = async () => {
     const submitted = text.trim();
@@ -1307,7 +1465,7 @@ export default function OrbitAssistant({ onReady }) {
                 <div className="rounded-xl border border-border bg-bg-primary/50 p-3">
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs text-text-muted">
                     <span>
-                      {t(contextKind === 'document' ? 'assistant.textContext.document' : 'assistant.textContext.selection')}
+                      {t(contextKind === 'document' ? 'assistant.textContext.document' : contextKind === 'page' ? 'assistant.page.attached' : 'assistant.textContext.selection')}
                       {' · '}{contextText.length.toLocaleString(language)}
                     </span>
                     <button type="button" onClick={() => { setContextText(''); setContextKind('selection'); }}>
@@ -1409,6 +1567,48 @@ export default function OrbitAssistant({ onReady }) {
                   </article>
                 ))}
               </div>
+              {toolCards.length > 0 && (
+                <div className={`space-y-2 ${chatOnly ? 'mx-auto w-full max-w-5xl' : ''}`} aria-live="polite">
+                  {toolCards.map((card) => {
+                    const { key, vars } = describeToolCall(card.name, card.args || {}, appNames);
+                    return (
+                      <div
+                        key={card.key}
+                        className={`rounded-xl border p-3 text-sm ${
+                          card.status === 'waiting'
+                            ? 'border-accent-primary/40 bg-accent-primary/5'
+                            : 'border-border bg-bg-primary/40'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <Wrench size={14} className="mt-0.5 shrink-0 text-accent-primary" />
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words text-text-primary">{t(key, vars)}</p>
+                            {card.name === 'page_fill' && typeof card.args?.value === 'string' && (
+                              <p className="mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap rounded bg-bg-secondary px-2 py-1 text-xs text-text-secondary">{card.args.value}</p>
+                            )}
+                            {card.status !== 'waiting' && (
+                              <p className={`mt-1 text-xs ${card.status === 'error' ? 'text-red-400' : 'text-text-muted'}`}>
+                                {t(`assistant.tools.status.${card.status}`)}{card.result ? ` — ${card.result}` : ''}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {card.status === 'waiting' && (
+                          <div className="mt-2 flex gap-2">
+                            <button type="button" onClick={() => decideTool(card.key, true)} className="btn btn-primary btn-sm">
+                              <Check size={14} /> {t('assistant.action.confirm')}
+                            </button>
+                            <button type="button" onClick={() => decideTool(card.key, false)} className="btn btn-ghost btn-sm">
+                              {t('assistant.action.cancel')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {pendingAction && (
                 <div className="rounded-xl border border-accent-primary/30 bg-accent-primary/5 p-3">
                   <p className="mb-2 text-sm text-text-primary">
@@ -1684,6 +1884,22 @@ export default function OrbitAssistant({ onReady }) {
                   <p className="px-3 pb-1 pt-2 text-[10px] text-text-muted">
                     {t('assistant.commands.keyboardHint')}
                   </p>
+                </div>
+              )}
+              {!contextText && (
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={attachPage}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                    title={t('assistant.page.attachHint')}
+                  >
+                    <Globe size={13} /> {t('assistant.page.attach')}
+                  </button>
+                  {!usesOrbitModel && toolsEnabled && (
+                    <span className="text-[11px] text-text-muted">{t('assistant.tools.hint')}</span>
+                  )}
                 </div>
               )}
               <form onSubmit={sendChatMessage} className={`flex w-full items-end gap-2 ${

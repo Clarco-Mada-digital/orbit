@@ -440,6 +440,49 @@ contextBridge.exposeInMainWorld('electronAPI', {
     testKey: (providerId, config) => ipcRenderer.invoke('ai-provider:test-key', { providerId, config }),
     testModel: (providerId, model, config) => ipcRenderer.invoke('ai-provider:test-model', { providerId, model, config }),
     complete: (request) => ipcRenderer.invoke('ai-provider:complete', request),
+    completeWithTools: (request) => ipcRenderer.invoke('ai-provider:complete-tools', request),
+  },
+  // Outils d'Orbit pilotés par une IA : relais vers l'interface principale
+  // (fenêtres-panneaux, serveur MCP) et réponses de celle-ci.
+  // Air Focus joué par Orbit (src/lib/airFocusHost.js).
+  airFocus: {
+    onCommand: (callback) => {
+      const listener = (_event, cmd) => callback(cmd);
+      ipcRenderer.on('air-focus:command', listener);
+      return () => ipcRenderer.removeListener('air-focus:command', listener);
+    },
+    ack: (payload) => ipcRenderer.invoke('air-focus:ack', payload),
+    publish: (state) => ipcRenderer.invoke('air-focus:state', state),
+    info: () => ipcRenderer.invoke('air-focus:info'),
+    readTrack: (index) => ipcRenderer.invoke('air-focus:readTrack', index),
+  },
+  orbitTools: {
+    call: (name, args) => ipcRenderer.invoke('tools:call', { name, args }),
+    reply: (requestId, outcome) => ipcRenderer.invoke('tools:reply', { requestId, outcome }),
+    onCall: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('orbit:tools:call', listener);
+      return () => ipcRenderer.removeListener('orbit:tools:call', listener);
+    },
+  },
+  mcp: {
+    state: () => ipcRenderer.invoke('mcp:state'),
+    configure: (config) => ipcRenderer.invoke('mcp:configure', config),
+    createToken: (payload) => ipcRenderer.invoke('mcp:create-token', payload),
+    revokeToken: (id) => ipcRenderer.invoke('mcp:revoke-token', { id }),
+    clearLog: () => ipcRenderer.invoke('mcp:clear-log'),
+    onActivity: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('orbit:mcp:activity', listener);
+      return () => ipcRenderer.removeListener('orbit:mcp:activity', listener);
+    },
+  },
+  clipboardHistory: {
+    setEnabled: (on) => ipcRenderer.invoke('clipboard-history:set-enabled', on),
+    list: () => ipcRenderer.invoke('clipboard-history:list'),
+    copy: (id) => ipcRenderer.invoke('clipboard-history:copy', { id }),
+    remove: (id) => ipcRenderer.invoke('clipboard-history:remove', { id }),
+    clear: () => ipcRenderer.invoke('clipboard-history:clear'),
   },
   // Questions posées par le contenu des apps : dialogues JS
   // (alert/confirm/prompt) et demandes d'autorisation (caméra, micro…)
