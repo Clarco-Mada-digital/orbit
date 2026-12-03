@@ -8,6 +8,43 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.23.0] — 2026-12-03
+
+### Ajouté
+- **Agent « Général » dans l'assistant** : une discussion libre, sans domaine
+  ni personnage — le bon choix pour une question ordinaire, la page jointe ou
+  les actions dans Orbit. Il est en tête de liste (onglet Agents) et c'est
+  le choix par défaut d'une nouvelle installation ; les agents spécialisés
+  (Rédacteur, Développeur, Traducteur…) restent là pour profiter de leur
+  compétence.
+- **Copier les réponses de la fenêtre de correction** (`Alt+Maj+I`, onglet
+  Discuter) : chaque réponse a désormais « Copier » et, quand la fenêtre a été
+  ouverte depuis un champ, « Insérer dans le champ ».
+- **Clic droit dans l'interface d'Orbit** : Copier, Couper, Coller et Tout
+  sélectionner sur un texte sélectionné ou dans un champ (assistant, fenêtres
+  de relecture…). Auparavant, le clic droit n'y faisait rien.
+
+### Modifié
+- **Sélecteur d'apps et de profils (`Alt+Page↓/↑`, avec ⇧ pour les
+  profils)** : plus de délai. Tant qu'Alt est tenu, la pastille reste ouverte
+  et on choisit tranquillement ; l'app ou le profil s'ouvre au relâchement
+  d'Alt (ou sur Entrée), comme Alt+Tab. Cela marche aussi quand le focus est
+  dans une page, où le relâchement d'Alt n'était jusqu'ici jamais vu — seul
+  le minuteur validait. Échap annule et rend le focus à la page.
+- **Air Focus devient un panneau d'Orbit, le même partout** : il s'ouvre sur
+  l'accueil, dans les apps natives et sur n'importe quelle page, par l'icône
+  de l'extension, `Alt+A` (même quand le focus est dans une app) ou la palette
+  (« Air Focus : ouvrir le panneau », « respirer 1 min »). Avant, chaque page
+  avait son propre panneau et rien ne s'ouvrait hors d'une page. Une seule
+  jauge d'énergie, qui suit l'activité réelle de l'ordinateur — y compris le
+  travail fait dans les apps. Les réglages et statistiques de l'ancienne
+  version sont repris au premier lancement. Extension Air Focus 2.0.0
+  (nécessite cette version d'Orbit) : elle n'injecte plus rien dans les pages.
+
+### Maintenance
+- Code mort retiré (dix fonctions exportées jamais appelées) ; dépendances de
+  production sans vulnérabilité connue (`npm audit`).
+
 ## [1.22.3] — 2026-12-03
 
 ### Ajouté

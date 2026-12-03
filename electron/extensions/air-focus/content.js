@@ -21,6 +21,13 @@
   }
   if (document.getElementById('airfocus-host')) return;
 
+  // Dans Orbit, ce fichier ne tourne plus dans les pages : Orbit le charge
+  // UNE fois, dans sa propre fenêtre (src/lib/airFocusPanel.js), et fournit
+  // cet objet. Un seul panneau pour toutes les apps, accueil compris, et c'est
+  // Orbit qui joue le son, garde les réglages et mesure l'activité.
+  // Sans lui (navigateur ordinaire), le fichier se comporte comme avant.
+  const ORBIT = globalThis.AirFocusOrbit || null;
+
   const OWNER = `af-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const KEYS = {
     config: 'airFocus.config',
@@ -62,6 +69,7 @@
 
   // ── Stockage ──────────────────────────────────────────────────────────────
   function storageGet(keys, done) {
+    if (ORBIT) return done(ORBIT.storage.get(keys));
     try {
       if (!chrome?.storage?.local) return done({});
       chrome.storage.local.get(keys, (res) => {
@@ -74,6 +82,7 @@
   }
 
   function storageSet(key, value) {
+    if (ORBIT) return ORBIT.storage.set(key, value);
     try {
       chrome?.storage?.local?.set({ [key]: value });
     } catch {
@@ -264,7 +273,7 @@
       localAudio.stopNodes(fade);
     },
     async start(conf) {
-      if (bridge.ready && cfg.playInOrbit && (await remoteStart(conf))) {
+      if (bridge.ready && (ORBIT || cfg.playInOrbit) && (await remoteStart(conf))) {
         localAudio.stopNodes(0.2);
         this.mode = 'orbit';
         return true;
@@ -378,6 +387,8 @@
     *, *::before, *::after { box-sizing: border-box; }
     .wrap {
       position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;
+      /* Dans Orbit : sous la barre du haut, au-dessus de celle du bas. */
+      top: var(--af-top, 0px); bottom: var(--af-bottom, 0px);
       font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       font-size: 13px; color: #e8eefc; line-height: 1.4;
       -webkit-font-smoothing: antialiased;
@@ -386,7 +397,7 @@
     svg { width: 18px; height: 18px; display: block; }
     .panel {
       position: absolute; top: 14px; right: 14px; width: 436px;
-      max-width: calc(100vw - 28px); max-height: calc(100vh - 28px);
+      max-width: calc(100vw - 28px); max-height: calc(100vh - 28px - var(--af-top, 0px) - var(--af-bottom, 0px));
       display: flex; flex-direction: column; pointer-events: auto;
       background: linear-gradient(158deg, #111a2c 0%, #0a0f1a 60%, #0d1522 100%);
       border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 22px;
@@ -708,6 +719,9 @@
 
   function speak(text) {
     if (!cfg.voice || !text) return;
+    // Dans Orbit : sa propre lecture vocale (la voix choisie dans Réglages →
+    // Lecture vocale) — speechSynthesis reste muet sous Linux.
+    if (ORBIT) return ORBIT.speak(text);
     try {
       if (!window.speechSynthesis) return;
       window.speechSynthesis.cancel();
@@ -723,6 +737,7 @@
   }
 
   function stopVoice() {
+    if (ORBIT) return ORBIT.stopVoice();
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -1118,7 +1133,7 @@
       <div class="section">
         <div class="section-head"><h3>Orbit</h3></div>
         <div class="card">
-          ${toggle('af-orbit-play', cfg.playInOrbit, 'Lecture par Orbit', 'Le son continue même si cette app est mise en veille ou rechargée.')}
+          ${ORBIT ? '' : toggle('af-orbit-play', cfg.playInOrbit, 'Lecture par Orbit', 'Le son continue même si cette app est mise en veille ou rechargée.')}
           ${toggle('af-orbit-dnd', cfg.orbitDnd, 'Ne pas déranger pendant un Boost', 'Coupe les notifications des apps, puis les rétablit à la fin.')}
           ${toggle('af-orbit-dim', cfg.orbitDim, 'Mode concentration', 'Estompe les autres apps de la barre latérale pendant un Boost.')}
           <div class="setting">
@@ -1401,6 +1416,9 @@ ${renderOrbitSettings()}
   }
 
   function updateMediaSession() {
+    // Dans Orbit, les touches média sont déjà tenues par le lecteur d'Orbit
+    // (src/lib/airFocusHost.js) : les reprendre ici les lui volerait.
+    if (ORBIT) return;
     const media = navigator.mediaSession;
     if (!media) return;
     try {
@@ -1450,7 +1468,11 @@ ${renderOrbitSettings()}
       nexttrack: () => stepBoost(1),
       previoustrack: () => stepBoost(-1),
     };
-    Object.keys(handlers).forEach((name) => {
+    // Dans Orbit, lecture / pause / arrêt appartiennent au lecteur d'Orbit
+    // (src/lib/airFocusHost.js) ; précédent / suivant restent au panneau, qui
+    // seul connaît les favoris.
+    const names = ORBIT ? ['nexttrack', 'previoustrack'] : Object.keys(handlers);
+    names.forEach((name) => {
       try {
         media.setActionHandler(name, handlers[name]);
       } catch {
@@ -1756,6 +1778,12 @@ ${renderOrbitSettings()}
     clearInterval(usageTimer);
     usageTimer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
+      // Dans Orbit, le clavier et la souris servent surtout DANS les apps,
+      // que la fenêtre d'Orbit ne voit pas : l'activité est celle du système.
+      if (ORBIT) {
+        const idle = ORBIT.idleSeconds();
+        if (Number.isFinite(idle)) lastInteraction = Math.max(lastInteraction, Date.now() - idle * 1000);
+      }
       if (Date.now() - lastInteraction > 180000) return; // inactif : on ne compte pas
       if (usage.day !== dayKey()) {
         usage.day = dayKey();
@@ -1931,49 +1959,88 @@ ${renderOrbitSettings()}
     }
   }
 
-  // ── Menu contextuel d'Orbit et raccourci ──────────────────────────────────
-  const root = document.documentElement;
-  root.addEventListener('orbit:ctx-refresh', () => {
-    let items = [];
-    try {
-      items = JSON.parse(root.getAttribute('data-orbit-ctx') || '[]');
-    } catch {
-      items = [];
-    }
-    items.push({ id: 'airFocusOpen', label: 'Air Focus — ouvrir' });
-    items.push({ id: 'airFocusBreathe', label: 'Air Focus — respirer 1 min' });
-    root.setAttribute('data-orbit-ctx', JSON.stringify(items));
-  });
-  root.addEventListener('orbit:ctx-action', (event) => {
-    // `airFocus` est l'identifiant déclaré dans `orbit.launcher` : c'est ce
-    // qu'Orbit envoie quand on clique sur l'icône de l'extension.
-    if (event.detail?.id === 'airFocus') {
-      if (state.panelOpen) closePanel();
-      else openPanel();
-    } else if (event.detail?.id === 'airFocusOpen') openPanel();
-    else if (event.detail?.id === 'airFocusBreathe') {
-      openPanel('pause');
-      startBreathing('coherence', 1);
-    }
-  });
+  // ── Commandes venues d'Orbit ──────────────────────────────────────────────
+  // Dans Orbit, le panneau est commun à toute l'application : icône de la
+  // barre, Alt+A (intercepté par Orbit, même quand le focus est dans une app)
+  // et palette passent par cette petite interface.
+  function togglePanel() {
+    if (state.panelOpen) closePanel();
+    else openPanel();
+  }
+  function breatheNow() {
+    openPanel('pause');
+    startBreathing('coherence', 1);
+  }
 
-  document.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'a' || event.key === 'A')) {
-        const target = event.target;
-        const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-        if (typing) return;
-        event.preventDefault();
-        event.stopPropagation();
+  if (ORBIT) {
+    ORBIT.attach({
+      toggle: togglePanel,
+      open: (view) => openPanel(['boosts', 'pause', 'stats', 'settings'].includes(view) ? view : undefined),
+      close: () => {
         if (state.panelOpen) closePanel();
-        else openPanel();
-      } else if (event.key === 'Escape' && state.panelOpen) {
-        closePanel();
+      },
+      breathe: breatheNow,
+      isOpen: () => state.panelOpen,
+      // Extension désactivée : plus rien d'affiché ni de compté, jusqu'à ce
+      // qu'elle soit réactivée.
+      setEnabled(on) {
+        if (on) {
+          host.style.display = '';
+          beginUsageClock();
+        } else {
+          closePanel();
+          hideReminder();
+          clearInterval(usageTimer);
+          usageTimer = null;
+          host.style.display = 'none';
+        }
+      },
+    });
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape' && state.panelOpen) closePanel();
+      },
+      true,
+    );
+  } else {
+    // ── Menu contextuel d'Orbit (ancienne version) et raccourci ────────────
+    const root = document.documentElement;
+    root.addEventListener('orbit:ctx-refresh', () => {
+      let items = [];
+      try {
+        items = JSON.parse(root.getAttribute('data-orbit-ctx') || '[]');
+      } catch {
+        items = [];
       }
-    },
-    true,
-  );
+      items.push({ id: 'airFocusOpen', label: 'Air Focus — ouvrir' });
+      items.push({ id: 'airFocusBreathe', label: 'Air Focus — respirer 1 min' });
+      root.setAttribute('data-orbit-ctx', JSON.stringify(items));
+    });
+    root.addEventListener('orbit:ctx-action', (event) => {
+      // `airFocus` est l'identifiant déclaré dans `orbit.launcher`.
+      if (event.detail?.id === 'airFocus') togglePanel();
+      else if (event.detail?.id === 'airFocusOpen') openPanel();
+      else if (event.detail?.id === 'airFocusBreathe') breatheNow();
+    });
+
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'a' || event.key === 'A')) {
+          const target = event.target;
+          const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+          if (typing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          togglePanel();
+        } else if (event.key === 'Escape' && state.panelOpen) {
+          closePanel();
+        }
+      },
+      true,
+    );
+  }
 
   // ── Démarrage ─────────────────────────────────────────────────────────────
   storageGet([KEYS.config, KEYS.stats, KEYS.usage, KEYS.play], (res) => {
@@ -2010,5 +2077,6 @@ ${renderOrbitSettings()}
     console.log('[air-focus] Air Focus actif (Alt+A, ou clic sur l’extension)');
   });
 
-  listenStorage();
+  // Une seule instance dans Orbit : personne d'autre n'écrit ces réglages.
+  if (!ORBIT) listenStorage();
 })();

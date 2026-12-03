@@ -26,17 +26,6 @@ export const ROUTINE_DAYS = 3;
 export const LONG_SESSION_MS = 90 * 60 * 1000; // travail sans vraie pause
 export const BREAK_MS = 5 * 60 * 1000; // une absence plus longue = une pause
 
-export const TIP_TYPES = [
-  'split-pair',
-  'idle-app',
-  'many-awake',
-  'shortcut-switch',
-  'palette',
-  'frequent-site',
-  'routine',
-  'long-session',
-];
-
 // --- Temps de travail continu ------------------------------------------------
 // Orbit « au premier plan » compte comme travail ; une absence de plus de
 // BREAK_MS (fenêtre cachée ou sans focus) remet le compteur à zéro.

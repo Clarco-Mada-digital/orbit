@@ -59,6 +59,7 @@ import ProfileWidget from './ProfileWidget';
 import ShieldsPanel from './ShieldsPanel';
 import PermissionsButton from './PermissionsButton';
 import MediaDownloadButton, { topbarEnabled } from './MediaDownloadButton';
+import { toggleAirFocusPanel } from '../../lib/airFocusPanel';
 
 // Bouton « Traduire la page » : allumé tant que la page affichée est traduite.
 function TranslateButton({ disabled, activeApp, t }) {
@@ -537,6 +538,13 @@ const app = apps.find((a) => a.id === activeApp)
     const activeTabTitle = app?.title || app?.name || '';
 
     const lancer = (resolu) => {
+      // Air Focus (version 2) : un panneau d'Orbit, le même sur toutes les
+      // pages — accueil et apps natives comprises.
+      if (resolu?.launcher === 'airFocus' && toggleAirFocusPanel()) {
+        setShowExtsPopover(false);
+        setExtMenu(null);
+        return;
+      }
       // Une page est-elle affichée ? Une extension qui a À LA FOIS une action
       // dans la page et une app native (Notes : note du site + bibliothèque)
       // agit sur la page quand il y en a une, et ouvre son app sinon.

@@ -31,3 +31,15 @@ test('openSwitcher / moveSwitcher : le premier appui désigne le suivant, sans a
   assert.equal(st2.steps, 3);
   assert.equal(openSwitcher('app', [{ id: 'a' }], 'a', 1), null, 'une seule app : rien à choisir');
 });
+
+test('aucune validation au bout d’un délai : seulement au relâchement d’Alt ou sur Entrée', async () => {
+  const fs = await import('node:fs');
+  const lib = await import('../src/lib/keyboardSwitcher.js');
+  assert.equal(lib.COMMIT_DELAY_MS, undefined);
+  const ui = fs.readFileSync(new URL('../src/components/KeyboardSwitcher.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(ui, /setTimeout\(commit/);
+  // Focus dans une page : la pastille prend le focus pour recevoir le
+  // relâchement d'Alt, que la page ne transmet pas.
+  assert.match(ui, /rootRef\.current\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(ui, /tabIndex=\{-1\}/);
+});

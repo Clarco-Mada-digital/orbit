@@ -90,7 +90,7 @@ export default function OrbitAssistant({ onReady }) {
   const providerModelId = typeof configuredProviderModel === 'string' ? configuredProviderModel : '';
   const cloudConsent = useStore((state) => state.settings?.assistantCloudConsent?.[providerId] === true);
   const assistantChatEnabled = useStore((state) => state.settings?.assistantChatEnabled !== false);
-  const agentId = useStore((state) => state.settings?.assistantAgentId || 'writer');
+  const agentId = useStore((state) => state.settings?.assistantAgentId || 'general');
   const activeAgent = getAssistantAgent(agentId);
   const savedAgentFavorites = useStore((state) => state.settings?.assistantAgentFavorites);
   const agentFavorites = Array.isArray(savedAgentFavorites) ? savedAgentFavorites : [];
@@ -1033,15 +1033,17 @@ export default function OrbitAssistant({ onReady }) {
     }
   };
 
-  const applyResult = async () => {
-    if (!canReplaceSelection || !resultText) return;
+  // `replacement` : un message de la discussion (onglet Discuter de la
+  // fenêtre de correction) ; sinon le champ Résultat.
+  const applyResult = async (replacement = resultText) => {
+    if (!canReplaceSelection || typeof replacement !== 'string' || !replacement) return;
     setWorking(true);
     setError('');
     try {
       const applied = await window.electronAPI?.contextMenu?.run?.(
         request.wcId,
         'proofread:replace',
-        { expected: request.text, replacement: resultText }
+        { expected: request.text, replacement }
       );
       if (!applied?.success) {
         issueError(applied?.error);
@@ -1521,6 +1523,21 @@ export default function OrbitAssistant({ onReady }) {
                         <AssistantMarkdown content={message.content} />
                       </Suspense>
                     </div>
+                    {/* Fenêtre de correction (Alt+Maj+I), onglet Discuter : la
+                        réponse se copie, ou remplace le texte sélectionné dans
+                        la page — sans quoi elle ne servait à rien. */}
+                    {!chatOnly && message.role === 'assistant' && (
+                      <div className="mr-8 mt-1 flex flex-wrap items-center gap-2">
+                        {canReplaceSelection && (
+                          <button type="button" onClick={() => applyResult(message.content)} disabled={busy} className="btn btn-primary btn-sm">
+                            <Check size={14} /> {t('assistant.apply')}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => copyChatMessage(message.content)} className="btn btn-ghost btn-sm">
+                          <Copy size={14} /> {t('assistant.copy')}
+                        </button>
+                      </div>
+                    )}
                     {chatOnly && message.role === 'assistant' && (
                       <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
                         <button
@@ -1713,7 +1730,7 @@ export default function OrbitAssistant({ onReady }) {
               />
               <div className="mt-3 flex flex-wrap gap-2">
                 {canReplaceSelection && (
-                  <button type="button" onClick={applyResult} disabled={busy || !resultText.trim()} className="btn btn-primary btn-sm">
+                  <button type="button" onClick={() => applyResult()} disabled={busy || !resultText.trim()} className="btn btn-primary btn-sm">
                     <Check size={14} /> {t('assistant.apply')}
                   </button>
                 )}

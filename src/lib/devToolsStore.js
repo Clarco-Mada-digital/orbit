@@ -157,10 +157,6 @@ export const useApiStore = create(
   )
 );
 
-export function newScratchRequest() {
-  return emptyRequest({ name: 'Nouvelle requête' });
-}
-
 export const useDbUiStore = create(
   persist(
     (set) => ({

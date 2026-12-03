@@ -102,6 +102,8 @@ export function matchCombo({ key, code, ctrl, alt, meta, shift }, mac, assistant
     case 't': return 'new-page';
     case 'w': return 'close-page';
     case 's': return shift ? null : 'toggle-sleep';
+    // Air Focus (si l'extension est installée — sinon la page garde Alt+A).
+    case 'a': return shift ? null : 'air-focus';
     case 'b': return 'toggle-sidebar';
     case 'pagedown': return 'next-app';
     case 'pageup': return 'prev-app';
@@ -196,6 +198,7 @@ export function shortcutKeys(t, assistantOptions = {}) {
     g('tools', [M, '⇧', 'I'], d('sc.assistantEditor', 'Relire le texte du champ actif avec l’IA')),
     g('tools', [M, '⇧', 'T'], d('sc.downloads', 'Téléchargements')),
     g('tools', [M, '⇧', 'V'], d('sc.vault', 'Coffre-fort de mots de passe')),
+    g('tools', [M, 'A'], d('sc.airFocus', 'Air Focus : Boosts, pauses et jauge d’énergie (extension)')),
   ];
   if (assistantOptions.assistantChatEnabled !== false && assistantOptions.assistantChatShortcutEnabled !== false) {
     const key = (normalizeAssistantChatShortcutKey(assistantOptions.assistantChatShortcutKey) || 'a').toUpperCase();

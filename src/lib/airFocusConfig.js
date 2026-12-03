@@ -31,3 +31,23 @@ export function sanitizeHostConfig(raw, base = DEFAULT_CFG) {
     lastBoost: typeof src.lastBoost === 'string' && /^[a-z0-9-]{1,40}$/.test(src.lastBoost) ? src.lastBoost : base.lastBoost,
   };
 }
+
+// Total d'une copie de statistiques : sert à choisir la plus fournie.
+function statsWeight(stats) {
+  if (!stats || typeof stats !== 'object') return 0;
+  return (Number(stats.focusSeconds) || 0) + (Number(stats.boosts) || 0) * 60 + (Number(stats.breaks) || 0) * 60;
+}
+
+// Air Focus v1 laissait une copie de ses données dans chaque app (un
+// chrome.storage par partition). Le panneau d'Orbit (airFocusPanel.js) en
+// reprend UNE : celle qui a le plus servi. Les réglages étaient recopiés d'une
+// app à l'autre (`sharedSettings`), les statistiques souvent aussi :
+// additionner compterait deux fois les mêmes minutes.
+export function pickLegacyCopy(copies) {
+  let best = null;
+  for (const copy of Array.isArray(copies) ? copies : []) {
+    if (!copy || typeof copy !== 'object') continue;
+    if (!best || statsWeight(copy['airFocus.stats']) > statsWeight(best['airFocus.stats'])) best = copy;
+  }
+  return best;
+}

@@ -455,6 +455,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     publish: (state) => ipcRenderer.invoke('air-focus:state', state),
     info: () => ipcRenderer.invoke('air-focus:info'),
     readTrack: (index) => ipcRenderer.invoke('air-focus:readTrack', index),
+    // Panneau d'Orbit (src/lib/airFocusPanel.js).
+    pickMusic: () => ipcRenderer.invoke('air-focus:pickMusic'),
+    clearMusic: () => ipcRenderer.invoke('air-focus:clearMusic'),
+    idleSeconds: () => ipcRenderer.invoke('air-focus:idle'),
+    legacyData: () => ipcRenderer.invoke('air-focus:legacyData'),
   },
   orbitTools: {
     call: (name, args) => ipcRenderer.invoke('tools:call', { name, args }),

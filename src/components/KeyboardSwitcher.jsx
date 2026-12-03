@@ -4,7 +4,6 @@ import { useStore } from '../stores/useStore';
 import { useSecurityStore } from '../lib/securityStore';
 import AppIcon from './AppIcon';
 import {
-  COMMIT_DELAY_MS,
   appCycleList,
   moveSwitcher,
   openSwitcher,
@@ -15,9 +14,16 @@ import {
 // Sélecteur au clavier : Alt+Page↓ / Alt+Page↑ (apps), avec ⇧ (profils).
 //
 // Une petite pastille apparaît en haut ; chaque appui avance la sélection SANS rien
-// ouvrir. On valide en relâchant Alt (comme Alt+Tab), avec Entrée, ou en
-// s'arrêtant un peu plus d'une seconde (un trait fin montre le temps
-// restant). Échap annule. Flèches et Tab déplacent aussi.
+// ouvrir. Tant qu'Alt est tenu, elle reste ouverte — aucun minuteur : on
+// prend le temps de choisir. On valide en relâchant Alt (comme Alt+Tab) ou
+// avec Entrée. Échap annule. Flèches et Tab déplacent aussi.
+//
+// Le relâchement d'Alt doit donc TOUJOURS nous parvenir. Or, focus dans une
+// page, Electron ne transmet pas au processus principal les touches
+// RELÂCHÉES de la page (vérifié sous Linux) : seul l'ancien minuteur validait
+// alors. À l'ouverture, la pastille prend donc le focus clavier — le
+// relâchement arrive ici — et le rend à la page si l'on annule. Filet ultime,
+// sans minuteur : une touche pressée alors qu'Alt n'est plus tenu valide.
 //
 // Au clic, rien ne change : on voit déjà tout, on va directement à la cible.
 //
@@ -35,7 +41,6 @@ export default function KeyboardSwitcher() {
   const [leaving, setLeaving] = useState(false);
   const stateRef = useRef(null);
   const rootRef = useRef(null);
-  const timer = useRef(null);
 
   const apps = useStore((s) => s.apps);
   const profiles = useStore((s) => s.profiles);
@@ -47,9 +52,18 @@ export default function KeyboardSwitcher() {
 
   const setOpenInMain = (open) => window.electronAPI?.switcher?.setOpen?.(open);
 
+  // Élément qui avait le focus avant l'ouverture (souvent le <webview> de
+  // l'app) : on le lui rend si rien ne change.
+  const focusBefore = useRef(null);
+  const restoreFocus = () => {
+    const el = focusBefore.current;
+    focusBefore.current = null;
+    if (el && el.isConnected && rootRef.current?.contains(document.activeElement)) el.focus?.({ preventScroll: true });
+  };
+
   const close = useCallback((animate = true) => {
-    clearTimeout(timer.current);
     setOpenInMain(false);
+    restoreFocus();
     if (!animate) {
       setState(null);
       return;
@@ -67,16 +81,13 @@ export default function KeyboardSwitcher() {
     const id = st.ids[st.index];
     const store = useStore.getState();
     if (id && id !== st.currentId) {
+      // L'app ouverte prend le focus elle-même : l'ancien n'a plus lieu d'être.
+      focusBefore.current = null;
       if (st.kind === 'profile') store.setActiveProfile(id);
       else store.setActiveApp(id);
     }
     close();
   }, [close]);
-
-  const armTimer = useCallback(() => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(commit, COMMIT_DELAY_MS);
-  }, [commit]);
 
   // Raccourci pressé (relayé par App) : ouvrir, ou avancer.
   useEffect(() => {
@@ -95,7 +106,6 @@ export default function KeyboardSwitcher() {
         setState(next);
         setOpenInMain(true);
       }
-      armTimer();
     };
     const onKey = (e) => {
       if (!stateRef.current) return;
@@ -104,7 +114,6 @@ export default function KeyboardSwitcher() {
       else if (op === 'cancel') close();
       else if (op === 'next' || op === 'prev') {
         setState((st) => moveSwitcher(st, op === 'next' ? 1 : -1));
-        armTimer();
       }
     };
     window.addEventListener('orbit:switcher', onStep);
@@ -113,16 +122,19 @@ export default function KeyboardSwitcher() {
       window.removeEventListener('orbit:switcher', onStep);
       window.removeEventListener('orbit:switcher-key', onKey);
     };
-  }, [armTimer, commit, close, leaving]);
+  }, [commit, close, leaving]);
 
   // Focus dans l'interface d'Orbit : on écoute le clavier directement.
   useEffect(() => {
     if (!state) return undefined;
     const modifier = mac() ? 'Meta' : 'Alt';
+    const held = (e) => (mac() ? e.metaKey : e.altKey);
     const down = (e) => {
       const ops = { Enter: 'commit', Escape: 'cancel', ArrowRight: 'next', ArrowDown: 'next', ArrowLeft: 'prev', ArrowUp: 'prev' };
       let op = ops[e.key];
       if (e.key === 'Tab') op = e.shiftKey ? 'prev' : 'next';
+      // Alt déjà relâché sans qu'on l'ait vu : la touche suivante valide.
+      if (!op && e.key !== modifier && !held(e)) op = 'commit';
       if (!op) return;
       e.preventDefault();
       e.stopPropagation();
@@ -150,10 +162,16 @@ export default function KeyboardSwitcher() {
     };
   }, [state, commit, close]);
 
-  useEffect(() => () => {
-    clearTimeout(timer.current);
-    setOpenInMain(false);
-  }, []);
+  // À l'ouverture : le focus clavier vient sur la pastille (voir plus haut).
+  const opened = Boolean(state);
+  useEffect(() => {
+    if (!opened || !rootRef.current) return;
+    const active = document.activeElement;
+    if (!rootRef.current.contains(active)) focusBefore.current = active;
+    rootRef.current.focus({ preventScroll: true });
+  }, [opened]);
+
+  useEffect(() => () => setOpenInMain(false), []);
 
   if (!state) return null;
 
@@ -181,9 +199,11 @@ export default function KeyboardSwitcher() {
   return (
     <div
       ref={rootRef}
+      tabIndex={-1}
+      data-orbit-switcher={state.kind}
       role="dialog"
       aria-label={isProfile ? 'Changer de profil' : 'Changer d’application'}
-      className={`fixed left-1/2 top-14 z-[10002] -translate-x-1/2 transition-all duration-150 ${
+      className={`fixed left-1/2 top-14 z-[10002] -translate-x-1/2 outline-none transition-all duration-150 ${
         leaving ? '-translate-y-1 opacity-0' : 'animate-scale-in opacity-100'
       }`}
     >
@@ -243,15 +263,7 @@ export default function KeyboardSwitcher() {
           <span className="truncate font-medium text-text-primary">{selected?.name}</span>
           {detail ? <span className="truncate text-text-muted">· {detail}</span> : null}
         </div>
-
-        {/* Temps restant avant ouverture : un trait fin au bas de la pastille. */}
-        <div
-          key={state.steps}
-          className="absolute bottom-0 left-0 h-0.5 bg-accent-primary/70"
-          style={{ animation: `orbit-switcher-countdown ${COMMIT_DELAY_MS}ms linear forwards` }}
-        />
       </div>
-      <style>{'@keyframes orbit-switcher-countdown { from { width: 100%; } to { width: 0%; } }'}</style>
     </div>
   );
 }

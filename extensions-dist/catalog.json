@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-03T14:05:05.982Z",
+  "generatedAt": "2026-12-03T16:34:33.276Z",
   "extensions": [
     {
       "file": "air-focus.zip",
       "name": "Air Focus",
-      "version": "1.3.0",
-      "description": "Boosts binauraux, ambiances et musiques locales, respiration, méditations, étirements, jauge d'énergie et statistiques locales.",
+      "version": "2.0.0",
+      "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musiques locales, respiration, méditations, étirements, jauge d'énergie et statistiques locales.",
       "nativeApp": null,
-      "minOrbitVersion": "1.21.5",
-      "size": 70684,
-      "sha256": "8a4168ac2212012eda7993652fb74035c8063fe1a30f9b186480f83f5dd177c9"
+      "minOrbitVersion": "1.23.0",
+      "size": 66208,
+      "sha256": "f7391b88bf1c4abbc46ff937f4d8b56bb6ae4726029817b3df373f6a185a1e3d"
     },
     {
       "file": "color-picker.zip",

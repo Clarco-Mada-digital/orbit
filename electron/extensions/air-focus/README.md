@@ -1,9 +1,17 @@
 # Air Focus (extension Orbit)
 
 Concentration et pauses inspirées d'**Opera Air**, sans le Pomodoro (Orbit en a
-déjà un). Tout se passe dans un panneau posé sur la page affichée, ouvert par un
-clic sur l'icône de l'extension dans la barre d'Orbit, par **Alt + A**, ou par
-le menu contextuel (« Air Focus — respirer 1 min »).
+déjà un).
+
+**Depuis la version 2.0.0, c'est un panneau d'Orbit, le même partout** :
+accueil, apps natives, n'importe quelle page. Il s'ouvre par un clic sur
+l'icône de l'extension, par **Alt + A** (même quand le focus est dans une app)
+ou par la palette (« Air Focus : ouvrir le panneau », « respirer 1 min »).
+L'extension n'injecte plus rien dans les pages : elle déclare
+`orbit.panel: "orbit"` et Orbit charge `lib.js`, `engine.js` et `content.js`
+**une seule fois**, dans sa propre fenêtre (`src/lib/airFocusPanel.js`). En
+version 1, chaque page avait son panneau, sa jauge, et rien ne s'ouvrait hors
+d'une page.
 
 Aucune requête réseau, aucun fichier audio, aucune donnée envoyée : les sons
 sont **synthétisés et composés sur l'appareil** avec la Web Audio API, les réglages et les
@@ -55,9 +63,8 @@ Le segment suivant est programmé par l'horloge audio, pas par un minuteur :
 le son ne s'interrompt pas quand on passe à une autre app d'Orbit.
 
 Minuteur 15 / 30 / 45 / 60 / 90 min ou illimité, avec fondu de sortie. La
-lecture continue quand le panneau est réduit (mini-lecteur) et reste
-sélectionnée après un changement de page ; elle ne redémarre pas toute seule,
-car le navigateur exige un geste de l'utilisateur.
+lecture continue quand le panneau est réduit (mini-lecteur), d'une app à
+l'autre.
 
 **Favoris et récents** : l'étoile d'une carte ajoute le Boost à une liste
 « ★ Favoris » filtrée, remontée en tête de la vue « Tous » ; les six derniers
@@ -71,14 +78,10 @@ catalogue s'il est vide).
 
 ### Joué par Orbit
 
-Dans Orbit, le son n'est pas joué par la page mais par **Orbit lui-même**,
-avec le même moteur (`engine.js`). Le Boost survit donc à la mise en veille
-de l'app, à son rechargement, à sa fermeture ; une page rouverte retrouve le
-Boost en cours (mini-lecteur, minuteur, bouton d'arrêt). Section **Orbit** des
-réglages du panneau :
+Dans Orbit, le son est joué par **Orbit lui-même**, avec le même moteur
+(`engine.js`) : il continue d'une app à l'autre, quand une app est mise en
+veille ou rechargée. Section **Orbit** des réglages du panneau :
 
-- **Lecture par Orbit** (activée) — sinon la page joue elle-même, comme hors
-  d'Orbit ;
 - **Ne pas déranger pendant un Boost** (activé) — les notifications des apps
   se taisent, puis « Ne pas déranger » est rétabli à la fin (et au lancement
   suivant si Orbit a été fermé en plein Boost) ;
@@ -93,13 +96,18 @@ On peut aussi lancer ou arrêter un Boost depuis la **palette** (`Alt+K`,
 « Air Focus ») et en le demandant à l'**assistant** (« mets-moi un Boost
 travail profond pour 45 minutes »). Les touches média du système pilotent la
 lecture d'Orbit. Et après 1 h 30 de travail sans vraie pause, le coach d'Orbit
-propose une minute de respiration guidée. Un Boost lancé ainsi depuis Orbit
-compte dans les statistiques dès qu'une page avec Air Focus est ouverte.
+propose une minute de respiration guidée. Un Boost lancé ainsi compte dans
+les statistiques du panneau.
 
-Le pont page ↔ Orbit (`electron/air-focus-bridge-preload.cjs`) ne fonctionne
-que si l'extension est active ; lancer un Boost ou choisir des fichiers exige
-un geste de l'utilisateur dans la page. Hors d'Orbit, ou si le pont ne répond
-pas en 2,5 s, la page joue elle-même.
+Dans Orbit, `content.js` reçoit `globalThis.AirFocusOrbit` : stockage
+(localStorage d'Orbit, une seule copie), activité du système (la jauge
+compte aussi le travail fait dans les apps), voix d'Orbit pour les consignes.
+Au premier lancement, les réglages et statistiques laissés par la version 1
+dans chaque app (un `chrome.storage` par partition) sont repris : la copie qui
+a le plus servi (`legacy.html`, page vide, sert à les relire).
+
+Hors d'Orbit (navigateur ordinaire, ou anciennes versions d'Orbit via
+`air-focus-bridge-preload.cjs`), `content.js` garde son comportement de page.
 
 ### Pause — Take a Break
 
@@ -121,29 +129,26 @@ les pauses terminées, avec un graphique sur 7 jours.
 
 ## Vie privée et permissions
 
-- `storage` uniquement, `host_permissions: []`.
-- Aucun service worker, `chrome.tabs`, `declarativeNetRequest` ni
-  `nativeMessaging` : la logique vit dans le script de contenu, conformément
-  aux recommandations Orbit.
-- La page d'options n'est qu'une autre vue des mêmes réglages.
-- `orbit.sharedSettings` recopie les réglages dans toutes les sessions d'Orbit.
+- `storage` (lecture des données de la version 1), `host_permissions: []`.
+- Aucun content script, aucun service worker, ni `chrome.tabs`,
+  `declarativeNetRequest` ou `nativeMessaging`.
 
 ## Fichiers
 
 | Fichier | Rôle |
 | :--- | :--- |
-| `manifest.json` | Manifeste MV3, `orbit.launcher: "airFocus"`. |
+| `manifest.json` | Manifeste MV3, `orbit.launcher: "airFocus"`, `orbit.panel: "orbit"`. |
 | `lib.js` | Logique pure : presets, composition musicale, phases de respiration, jauge, statistiques. Testée par `test/air-focus.test.js`. |
 | `engine.js` | Moteur audio (ambiances, musique générative, battements), partagé avec Orbit (`src/lib/airFocusHost.js`). |
-| `content.js` | Panneau Shadow DOM, pont vers Orbit, pauses guidées, sync entre sessions. |
-| `options.html` / `options.js` | Réglages, statistiques, export et remise à zéro. |
+| `content.js` | Panneau Shadow DOM, chargé par Orbit (`src/lib/airFocusPanel.js`). |
+| `legacy.html` | Page vide : relecture des données de la version 1. |
 | `icons/` | Icônes 16 / 32 / 48 / 128. |
 
 ## Développement
 
 ```bash
 # Tests de la logique (sans node_modules)
-node --test test/air-focus.test.js
+node --test test/air-focus.test.js test/airFocusHost.test.js
 
 # Itérer sans repackager : Réglages → Extensions → « Depuis un dossier… »
 # en pointant sur electron/extensions/air-focus

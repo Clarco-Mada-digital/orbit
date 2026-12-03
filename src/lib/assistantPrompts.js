@@ -125,7 +125,7 @@ export function createAssistantMessages({
     {
       role: 'system',
       content: `${promptFor(mode, language, dictionary, context, rewriteStyle, text)}${
-        agent ? `\n\n${agent.instruction}` : ''
+        agent?.instruction ? `\n\n${agent.instruction}` : ''
       }${
         mode === 'chat' ? commandInstruction(chatCommandId, agentId) : ''
       }`,

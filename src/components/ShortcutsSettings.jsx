@@ -88,7 +88,7 @@ export default function ShortcutsSettings() {
           <span className="block text-sm font-medium">Choisir avant d’ouvrir (apps et profils)</span>
           <span className="block text-xs text-text-muted">
             Avec Alt+Page↓ / Alt+Page↑ (⇧ pour les profils), une petite barre montre où vous allez ; seule la cible s’ouvre, en
-            relâchant Alt, avec Entrée ou après une courte pause. Décoché : chaque appui ouvre directement l’élément suivant.
+            relâchant Alt (tant qu’il est tenu, rien ne s’ouvre) ou avec Entrée. Décoché : chaque appui ouvre directement l’élément suivant.
           </span>
         </span>
       </label>

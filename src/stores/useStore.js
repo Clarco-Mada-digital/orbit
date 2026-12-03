@@ -60,7 +60,9 @@ export const defaultSettings = {
   assistantChatSidebarEnabled: true,
   assistantChatShortcutEnabled: true,
   assistantChatShortcutKey: 'a',
-  assistantAgentId: 'writer',
+  // Agent « Général » : sans domaine. Les agents spécialisés se choisissent
+  // dans la barre latérale de l'assistant.
+  assistantAgentId: 'general',
   assistantAgentFavorites: [],
   // L'assistant peut appeler les outils d'Orbit (ouvrir, ranger, lire la page…)
   // quand le fournisseur le permet. Toute action qui change quelque chose est

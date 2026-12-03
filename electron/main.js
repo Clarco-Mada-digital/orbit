@@ -2541,6 +2541,10 @@ function attachAirFocusBridge(ses) {
 // pas active.
 // ---------------------------------------------------------------------------
 let airFocusEnabled = false;
+// Version 2 de l'extension (`orbit.panel: "orbit"`) : le panneau est dessiné
+// par Orbit, une seule fois pour toute l'application (src/lib/airFocusPanel.js)
+// — plus rien n'est injecté dans les pages.
+let airFocusPanel = false;
 let airFocusState = { playing: false };
 const AIR_FOCUS_AUDIO = ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac', 'webm'];
 const AIR_FOCUS_MAX_TRACKS = 50;
@@ -2580,6 +2584,14 @@ function broadcastAirFocus(msg) {
     } catch {
       /* fenêtre en cours de fermeture */
     }
+  }
+}
+
+function readOrbitPanel(extPath) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(extPath, 'manifest.json'), 'utf8')).orbit?.panel || null;
+  } catch {
+    return null;
   }
 }
 
@@ -2644,7 +2656,84 @@ handleFromUi('air-focus:state', (_e, state = {}) => {
   return { success: true };
 });
 
-handleFromUi('air-focus:info', () => ({ enabled: airFocusEnabled, music: airFocusMusicInfo() }));
+handleFromUi('air-focus:info', () => ({ enabled: airFocusEnabled, panel: airFocusPanel, music: airFocusMusicInfo() }));
+
+// « Ma musique », choisie depuis le panneau d'Orbit.
+handleFromUi('air-focus:pickMusic', async () => {
+  if (!airFocusEnabled) return airFocusMusicInfo();
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Air Focus — ma musique',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Audio', extensions: AIR_FOCUS_AUDIO }],
+  });
+  if (!res.canceled && res.filePaths.length) saveAirFocusTracks(res.filePaths);
+  return airFocusMusicInfo();
+});
+
+handleFromUi('air-focus:clearMusic', () => {
+  saveAirFocusTracks([]);
+  return airFocusMusicInfo();
+});
+
+// Secondes sans clavier ni souris, sur tout le système : la jauge d'énergie
+// compte le travail fait DANS les apps, que l'interface d'Orbit ne voit pas.
+handleFromUi('air-focus:idle', () => {
+  try {
+    return powerMonitor.getSystemIdleTime();
+  } catch {
+    return 0;
+  }
+});
+
+// Réglages et statistiques laissés par l'ancienne version, qui vivait dans
+// les pages : un chrome.storage par partition d'app. Lus une fois, au premier
+// lancement du panneau d'Orbit, pour que rien ne soit perdu.
+handleFromUi('air-focus:legacyData', async () => {
+  const ext = enabledExtensions.find((e) => e?.path && readOrbitLauncher(e.path) === 'airFocus');
+  if (!ext) return [];
+  const sessionsExtensions = (ses) =>
+    typeof ses.extensions?.getAllExtensions === 'function' ? ses.extensions.getAllExtensions() : ses.getAllExtensions();
+  const samePath = (e) => e?.path && path.resolve(e.path) === path.resolve(ext.path);
+  // L'identifiant Chrome de l'extension : c'est lui qui nomme son stockage.
+  let id = sessionsExtensions(session.defaultSession).find(samePath)?.id;
+  if (!id) id = (await sesExtensions(session.defaultSession).loadExtension(ext.path)).id;
+
+  // Seules les sessions où l'extension a vraiment écrit quelque chose : la
+  // vérification se fait sur le disque, sans rien ouvrir.
+  const userData = app.getPath('userData');
+  const targets = [];
+  if (fs.existsSync(path.join(userData, 'Local Extension Settings', id))) targets.push('default');
+  try {
+    for (const dir of fs.readdirSync(path.join(userData, 'Partitions'))) {
+      if (!fs.existsSync(path.join(userData, 'Partitions', dir, 'Local Extension Settings', id))) continue;
+      try {
+        targets.push(`persist:${decodeURIComponent(dir)}`);
+      } catch {
+        /* nom illisible */
+      }
+    }
+  } catch {
+    /* aucune partition */
+  }
+
+  const found = [];
+  for (const partition of targets.slice(0, 60)) {
+    try {
+      const ses = getSessionForPartition(partition);
+      if (!sessionsExtensions(ses).some((e) => e.id === id)) await sesExtensions(ses).loadExtension(ext.path);
+      const data = await readExtensionStorage(ses, id, 'legacy.html', [
+        'airFocus.config',
+        'airFocus.stats',
+        'airFocus.usage',
+        'airFocus.play',
+      ]);
+      if (data && Object.keys(data).length) found.push(data);
+    } catch (err) {
+      console.warn('[orbit] Air Focus : données de', partition, 'illisibles :', err.message);
+    }
+  }
+  return found;
+});
 
 // Un morceau de « Ma musique », lu pour le moteur de l'interface.
 handleFromUi('air-focus:readTrack', async (_e, index) => {
@@ -4581,6 +4670,32 @@ function writeExtensionStorage(ses, id, page, data) {
   return job;
 }
 
+function readExtensionStorage(ses, id, page, keys) {
+  const job = sharedWriteChain.then(async () => {
+    const win = new BrowserWindow({
+      show: false,
+      width: 320,
+      height: 240,
+      webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    try {
+      await win.loadURL(`chrome-extension://${id}/${page}`);
+      return await win.webContents.executeJavaScript(
+        `new Promise((resolve) => chrome.storage.local.get(${JSON.stringify(keys)}, (res) => resolve(res || {})))`
+      );
+    } finally {
+      if (!win.isDestroyed()) {
+        await new Promise((resolve) => {
+          win.once('closed', resolve);
+          win.close();
+        });
+      }
+    }
+  });
+  sharedWriteChain = job.catch(() => {});
+  return job;
+}
+
 async function syncSharedSettings(partition, ext) {
   try {
     const flags = readOrbitManifestFlags(ext.path);
@@ -4728,7 +4843,9 @@ async function syncExtensions(list) {
   }
   const previous = nativeAppKinds;
   nativeAppKinds = await computeNativeAppKinds(enabledExtensions);
-  airFocusEnabled = enabledExtensions.some((ext) => ext?.path && readOrbitLauncher(ext.path) === 'airFocus');
+  const airFocusExt = enabledExtensions.find((ext) => ext?.path && readOrbitLauncher(ext.path) === 'airFocus');
+  airFocusEnabled = Boolean(airFocusExt);
+  airFocusPanel = Boolean(airFocusExt && readOrbitPanel(airFocusExt.path) === 'orbit');
   if (!airFocusEnabled && airFocusState.playing) sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade: 0.5 });
   nativeAppsKnown = true;
   // Extension retirée ou désactivée pendant qu'un miroir tournait : on ferme
@@ -4743,6 +4860,7 @@ async function syncExtensions(list) {
   return {
     success: true,
     nativeApps: [...nativeAppKinds],
+    airFocus: { enabled: airFocusEnabled, panel: airFocusPanel },
     missing: missing.map((e) => ({ id: e.id, name: e.name, path: e.path })),
   };
 }
@@ -5442,6 +5560,8 @@ function createWindow() {
   // Interface d'Orbit : boutons latéraux de la souris et défilement
   // automatique au clic molette, comme dans les pages.
   mouseGestures.attach(mainWindow.webContents, 'ui');
+  // Clic droit dans l'interface : copier / coller (voir attachUiEditMenu).
+  attachUiEditMenu(mainWindow.webContents);
 
 
   // Raccourcis GLOBAUX : interceptés AVANT que les apps embarquées ne les
@@ -5982,6 +6102,31 @@ function applyWindowZoom(contents, factor) {
   });
 }
 
+// Clic droit dans l'interface d'Orbit (fenêtre principale, fenêtres-panneaux).
+// Sans gestionnaire, Electron n'affiche RIEN : une réponse de l'assistant, un
+// message ou un champ ne se copiaient qu'en connaissant Ctrl+C. On propose les
+// gestes d'édition — et seulement eux, seulement quand ils servent (texte
+// sélectionné, ou champ de saisie). Les menus propres à l'interface (apps,
+// pages volantes…) appellent preventDefault : ils ne passent pas par ici.
+const uiEditMenuAttached = new WeakSet();
+function attachUiEditMenu(contents) {
+  if (!contents || uiEditMenuAttached.has(contents)) return;
+  uiEditMenuAttached.add(contents);
+  contents.on('context-menu', (_event, params) => {
+    const hasSelection = Boolean(params.selectionText && params.selectionText.trim());
+    const editable = Boolean(params.isEditable);
+    if (!hasSelection && !editable) return;
+    const flags = params.editFlags || {};
+    const template = [];
+    if (editable) template.push({ label: 'Couper', role: 'cut', enabled: flags.canCut !== false && hasSelection });
+    template.push({ label: 'Copier', role: 'copy', enabled: hasSelection });
+    if (editable) template.push({ label: 'Coller', role: 'paste', enabled: flags.canPaste !== false });
+    template.push({ type: 'separator' }, { label: 'Tout sélectionner', role: 'selectAll' });
+    const win = BrowserWindow.fromWebContents(contents);
+    Menu.buildFromTemplate(template).popup(win ? { window: win } : undefined);
+  });
+}
+
 // Raccourcis d'une fenêtre SANS habitacle Orbit (fenêtre détachée, pop-up).
 // Ces fenêtres n'ont ni barre d'outils ni menu d'application : sans ça, une
 // page au zoom illisible ou une page bloquée n'offre aucune issue. On
@@ -6097,6 +6242,9 @@ function attachPageShortcuts(contents) {
     if (switcherInput(event, input)) return;
     const action = matchShortcutInput(input, assistantChatShortcutKey);
     if (!action) return;
+    // Alt+A n'appartient à Orbit que si Air Focus (v2) est installé : sinon
+    // la page garde sa touche.
+    if (action === 'air-focus' && !airFocusPanel) return;
 
     event.preventDefault();
     if (action === 'proofread-editor' || action === 'assistant-editor') {
@@ -8749,6 +8897,7 @@ function panelWindowFor(ownerContents, kind) {
   // Aucun <webview> ici : un lien qu'une réponse de l'assistant demanderait
   // d'ouvrir part vers le navigateur système, comme depuis l'interface.
   win.webContents.setWindowOpenHandler(openExternalHandler);
+  attachUiEditMenu(win.webContents);
   win.once('ready-to-show', () => win.show());
   const load = isDev
     ? win.loadURL(`${VITE_DEV_SERVER_URL}/panel.html?panel=${kind}`)

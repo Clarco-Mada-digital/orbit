@@ -1,3 +1,5 @@
+import { ASSISTANT_COMMANDS } from './assistantCommands.js';
+
 const command = (id, labelKey, descriptionKey, instruction, keywords = []) => ({
   id,
   labelKey: `assistant.agentCommand.${labelKey}.label`,
@@ -7,6 +9,26 @@ const command = (id, labelKey, descriptionKey, instruction, keywords = []) => ({
 });
 
 export const ASSISTANT_AGENTS = [
+  // Sans domaine : l'assistant tel quel, sans personnage ajouté au prompt.
+  // C'est le bon choix pour les questions sur la page affichée, les actions
+  // dans Orbit ou une question ordinaire ; les agents ci-dessous servent
+  // quand on veut profiter d'une spécialité. Ses commandes « / » sont les
+  // commandes générales (corriger, résumer, traduire…).
+  {
+    id: 'general',
+    nameKey: 'assistant.agent.general.name',
+    descriptionKey: 'assistant.agent.general.description',
+    categoryKey: 'assistant.agentCategory.general',
+    icon: '✨',
+    instruction: '',
+    commands: ASSISTANT_COMMANDS.map(({ id, labelKey, descriptionKey, instruction, keywords }) => ({
+      id,
+      labelKey,
+      descriptionKey,
+      instruction,
+      keywords: [id, ...(keywords || [])],
+    })),
+  },
   {
     id: 'writer',
     nameKey: 'assistant.agent.writer.name',

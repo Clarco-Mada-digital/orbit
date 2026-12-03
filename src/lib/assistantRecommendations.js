@@ -116,19 +116,6 @@ export function getModelLabel(modelKey) {
   return MODEL_LABELS[modelKey] || modelKey;
 }
 
-export function getModelInfo(modelKey) {
-  const spec = getModelSpec(modelKey);
-  if (!spec) return null;
-  return {
-    key: modelKey,
-    label: getModelLabel(modelKey),
-    quality: spec?.quality,
-    minRamGb: spec?.minRamGb,
-    recommendedRamGb: spec?.recommendedRamGb,
-    requiresWebGPU: spec?.requiresWebGPU,
-  };
-}
-
 // Évalue un modèle selon ses spécifications matérielles.
 // Accepte deux formats de modèle :
 // 1. Objet avec propriété .key ou .id ou .modelKey correspondant à une clé MODEL_SPECS
@@ -182,14 +169,3 @@ export function getBestAssistantModel(models, hardware, webGPUAvailable) {
   })[0] || null;
 }
 
-// Nouveau : trouve un modèle compatible avec les contraintes actuelles
-export function getCompatibleAssistantModel(models, hardware, webGPUAvailable) {
-  if (!models) return null;
-  return QUALITY_ORDER.find((key) => {
-    const model = models[key];
-    return (
-      model &&
-      assessAssistantModel(model, hardware, webGPUAvailable) !== 'unsupported'
-    );
-  }) || null;
-}

@@ -16,7 +16,7 @@ export default function Bottombar({ onOpenQuickSwitcher, onOpenVault }) {
   );
 
   return (
-    <div className="h-10 bg-bg-secondary border-t border-border flex items-center gap-2 px-3 select-none flex-shrink-0 app-no-drag">
+    <div data-orbit-bar="bottom" className="h-10 bg-bg-secondary border-t border-border flex items-center gap-2 px-3 select-none flex-shrink-0 app-no-drag">
       {renderZone('left', 'flex items-center gap-2 min-w-0 flex-shrink-0')}
 
       {/* Zone centrale : absorbe l'espace libre */}

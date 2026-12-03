@@ -147,10 +147,6 @@ export function setEnabled(enabled) {
   state.enabled = !!enabled;
 }
 
-export function isEnabled() {
-  return state.enabled;
-}
-
 // ---------------------------------------------------------------------------
 // Transport : JSON brut sur le socket local
 // ---------------------------------------------------------------------------
@@ -366,21 +362,6 @@ export async function associate() {
 
   state.sessionValidated = true;
   return { success: true, id: data.id, hash: data.hash, version: data.version };
-}
-
-// Vérifie que l'association est toujours valide (test-associate)
-export async function testAssociate() {
-  const assocs = state.config.associations || [];
-  if (assocs.length === 0) return { success: false, error: 'not-associated' };
-  if (!state.hostPublicKey) await changePublicKeys();
-
-  try {
-    const data = await testAssociateCore(assocs[0]);
-    state.sessionValidated = true;
-    return { success: true, id: data.id };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
 }
 
 // Récupère les identifiants pour une URL (appelé par le preload des webviews)

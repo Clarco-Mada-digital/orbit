@@ -145,16 +145,3 @@ export function copyExtensionStorage({ storagePaths = [], fromId, toId } = {}) {
   return copied;
 }
 
-// Profils (partitions) où l'extension tourne : `Local Extension Settings` y est
-// rangé sous un dossier par profil, d'où la liste de chemins.
-export function sessionStoragePaths(sessions) {
-  const paths = [];
-  for (const ses of sessions || []) {
-    try {
-      if (ses?.storagePath) paths.push(ses.storagePath);
-    } catch {
-      /* session indisponible */
-    }
-  }
-  return paths;
-}

@@ -92,3 +92,16 @@ test('agent prompt uses the chosen persona and its own slash-command instruction
   assert.match(messages[0].content, /user selected the \/refactor command/);
   assert.doesNotMatch(messages[0].content, /email/);
 });
+
+test('agent « Général » : sans domaine, proposé en premier, commandes générales', () => {
+  assert.equal(ASSISTANT_AGENTS[0].id, 'general');
+  assert.equal(getAssistantAgent('').id, 'general');
+  assert.equal(getAssistantAgent('inconnu').id, 'general');
+  const general = getAssistantAgent('general');
+  assert.ok(parseAssistantCommand('/summarize texte', general.commands).command);
+  const messages = createAssistantMessages({ mode: 'chat', text: 'Bonjour', agentId: 'general', chatCommandId: 'summarize' });
+  // Aucun personnage ajouté, mais la commande choisie est bien transmise.
+  assert.doesNotMatch(messages[0].content, /Act as/);
+  assert.match(messages[0].content, /user selected the \/summarize command/);
+  assert.equal(groupAssistantAgents()[0].agents[0].id, 'general');
+});

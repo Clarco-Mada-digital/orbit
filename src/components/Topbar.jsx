@@ -27,7 +27,7 @@ export default function Topbar({
   );
 
   return (
-    <div className="h-12 bg-bg-secondary border-b border-border flex items-center gap-2 px-3 select-none flex-shrink-0 app-drag">
+    <div data-orbit-bar="top" className="h-12 bg-bg-secondary border-b border-border flex items-center gap-2 px-3 select-none flex-shrink-0 app-drag">
       {renderZone('left', 'flex items-center gap-2 min-w-0 flex-shrink-0 app-no-drag')}
 
       {/* Zone centrale : elle absorbe l'espace libre — vide, elle sert de

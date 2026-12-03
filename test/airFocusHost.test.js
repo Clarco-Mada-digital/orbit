@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sanitizeHostConfig } from '../src/lib/airFocusConfig.js';
+import { sanitizeHostConfig, pickLegacyCopy } from '../src/lib/airFocusConfig.js';
 import { ORBIT_TOOLS, validateToolCall, describeToolCall } from '../src/lib/orbitTools.js';
 import { createOrbitToolExecutor } from '../src/lib/orbitToolExecutor.js';
 import { fr, en } from '../src/lib/i18n.dict.js';
@@ -68,7 +68,28 @@ test('pont : seules les opérations connues passent, lancer exige un geste', () 
   assert.match(main, /if \(fromOrbitUi\(event\) \|\| !airFocusEnabled \|\| panicActive\) return;/);
 });
 
-test('extension : le moteur est chargé avant content.js', () => {
+test('extension v2 : rien dans les pages, un seul panneau dessiné par Orbit', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../electron/extensions/air-focus/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(manifest.content_scripts[0].js, ['lib.js', 'engine.js', 'content.js']);
+  assert.equal(manifest.content_scripts, undefined);
+  assert.equal(manifest.orbit.launcher, 'airFocus');
+  assert.equal(manifest.orbit.panel, 'orbit');
+  // La page qui sert à relire les données de la v1 doit exister.
+  assert.ok(fs.existsSync(new URL('../electron/extensions/air-focus/legacy.html', import.meta.url)));
+  // Orbit charge le moteur AVANT l'interface (content.js lit leurs globales).
+  const panel = fs.readFileSync(new URL('../src/lib/airFocusPanel.js', import.meta.url), 'utf8');
+  const order = ['lib.js', 'engine.js', 'content.js'].map((f) => panel.indexOf(`import('../../electron/extensions/air-focus/${f}')`));
+  assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2]);
+  // Alt+A n'est pris aux pages que si ce panneau existe.
+  const main = fs.readFileSync(new URL('../electron/main.js', import.meta.url), 'utf8');
+  assert.match(main, /if \(action === 'air-focus' && !airFocusPanel\) return;/);
+});
+
+test('reprise des données v1 : la copie la plus fournie, jamais une somme', () => {
+  assert.equal(pickLegacyCopy([]), null);
+  assert.equal(pickLegacyCopy(null), null);
+  const a = { 'airFocus.stats': { focusSeconds: 600, boosts: 1, breaks: 0 }, 'airFocus.config': { a: 1 } };
+  const b = { 'airFocus.stats': { focusSeconds: 7200, boosts: 4, breaks: 2 }, 'airFocus.config': { b: 1 } };
+  const c = { 'airFocus.config': { c: 1 } };
+  assert.equal(pickLegacyCopy([a, c, b, null, 'x']), b);
+  assert.equal(pickLegacyCopy([c]), c);
 });

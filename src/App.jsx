@@ -84,6 +84,7 @@ import { useDownloadsStore } from './lib/downloadsStore';
 import { restoreNetwork as restoreOrbitVpnNetwork } from './lib/orbitVpn';
 import OrbitToolBridge from './components/OrbitToolBridge';
 import AirFocusHost from './components/AirFocusHost';
+import { setAirFocusPanel, toggleAirFocusPanel } from './lib/airFocusPanel';
 import UsageCoach from './components/UsageCoach';
 import { noteShortcut } from './lib/usageTracker';
 
@@ -1007,6 +1008,8 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
         // Les apps natives (`orbit.nativeApp`) suivent l'état RÉEL des
         // extensions : installées → l'app apparaît, sinon elle disparaît.
         if (res?.nativeApps) useStore.getState().syncNativeApps(res.nativeApps);
+        // Air Focus v2 : le panneau d'Orbit apparaît ou disparaît avec l'extension.
+        if (res?.airFocus) setAirFocusPanel(res.airFocus).catch(() => {});
         // Dossier disparu (nettoyage d'un ancien dossier temporaire,
         // suppression à la main…) : la ligne « installée » serait un mensonge,
         // et son bouton d'installation resterait désactivé pour toujours. On
@@ -1432,6 +1435,11 @@ const openEditUrl = useCallback((id) => {
   // Exécute une action de raccourci (nom centralisé dans lib/shortcuts.js)
   const runShortcut = useCallback((action, payload) => {
     noteShortcut(action);
+    // Air Focus : un seul panneau pour tout Orbit, quelle que soit la page.
+    if (action === 'air-focus') {
+      toggleAirFocusPanel();
+      return;
+    }
     if (action === 'screenshot') {
       window.dispatchEvent(new CustomEvent('orbit:screenshot-open', {
         detail: payload?.wcId ? payload : { ...payload, source: 'orbit' },
@@ -1568,7 +1576,7 @@ const openEditUrl = useCallback((id) => {
     // atteignable : on y arrive sur son écran de déverrouillage, exactement
     // comme en cliquant dessus dans la barre latérale.
     // Sélecteur au clavier (cartes) : désigne sans ouvrir, valide au
-    // relâchement d'Alt, sur Entrée ou après une courte pause.
+    // relâchement d'Alt ou sur Entrée (jamais au bout d'un délai).
     if (/^switcher-/.test(action)) {
       window.dispatchEvent(new CustomEvent('orbit:switcher-key', { detail: action.slice('switcher-'.length) }));
       return;

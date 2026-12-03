@@ -1,4 +1,5 @@
 import { airFocusState, subscribeAirFocus, startFocusBoost, stopFocusBoost } from '../lib/airFocusHost';
+import { airFocusPanelActive, breatheWithAirFocus, toggleAirFocusPanel } from '../lib/airFocusPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callOrbitTool } from '../lib/orbitToolHost';
 import { BookOpen,
@@ -379,6 +380,24 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         color: '#14b8a6',
         keywords: ['air focus', 'boost', 'lancer', 'son', 'musique', 'concentration', 'focus', 'binaural'],
         run: () => startFocusBoost({}),
+      }] : []),
+      // Panneau Air Focus (version 2 : un seul, dessiné par Orbit).
+      ...(airFocusPanelActive() ? [{
+        id: 'air-focus-panel',
+        name: t('qs.airFocus.panel'),
+        subtitle: t('qs.airFocus.panelSub'),
+        icon: <Headphones size={22} />,
+        color: '#14b8a6',
+        keywords: ['air focus', 'boost', 'pause', 'énergie', 'statistiques', 'concentration', 'focus'],
+        run: () => toggleAirFocusPanel(),
+      }, {
+        id: 'air-focus-breathe',
+        name: t('qs.airFocus.breathe'),
+        subtitle: t('qs.airFocus.breatheSub'),
+        icon: <Headphones size={22} />,
+        color: '#14b8a6',
+        keywords: ['air focus', 'respirer', 'respiration', 'pause', 'breathe', 'calme'],
+        run: () => breatheWithAirFocus(),
       }] : []),
       ...(clipboardHistoryOn ? [{
         id: 'clipboard-history',

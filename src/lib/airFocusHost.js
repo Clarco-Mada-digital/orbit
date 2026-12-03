@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // Air Focus joué par Orbit.
 //
-// L'extension Air Focus (electron/extensions/air-focus) vit dans les pages ;
-// quand elle tourne dans Orbit, elle confie le SON à ce module, via le pont
-// electron/air-focus-bridge-preload.cjs → main.js → ici. Même moteur
+// Le panneau d'Air Focus est dessiné par Orbit (src/lib/airFocusPanel.js) et
+// lui confie le SON. Les anciennes versions de l'extension, qui vivaient dans
+// les pages, passent par le pont electron/air-focus-bridge-preload.cjs →
+// main.js → ici. Même moteur
 // (engine.js), mais dans la fenêtre d'Orbit, qui ne dort jamais : le Boost
 // survit à la mise en veille d'une app, à son rechargement, à sa fermeture.
 //
@@ -98,6 +99,19 @@ async function ownMusic(index, ctx) {
   }
 }
 
+// Ce que voit le panneau d'Air Focus (et les pages, ancienne version).
+export function publicAirFocusState() {
+  return {
+    playing: state.playing,
+    boostId: state.boostId,
+    name: state.name,
+    hz: state.hz,
+    startedAt: state.startedAt,
+    endAt: state.endAt,
+    counted: state.counted !== false,
+  };
+}
+
 function emit() {
   const snapshot = { ...state };
   for (const fn of listeners) {
@@ -107,15 +121,7 @@ function emit() {
       /* un abonné cassé n'arrête pas les autres */
     }
   }
-  window.electronAPI?.airFocus?.publish?.({
-    playing: state.playing,
-    boostId: state.boostId,
-    name: state.name,
-    hz: state.hz,
-    startedAt: state.startedAt,
-    endAt: state.endAt,
-    counted: state.counted !== false,
-  });
+  window.electronAPI?.airFocus?.publish?.(publicAirFocusState());
 }
 
 export function subscribeAirFocus(fn) {
@@ -260,9 +266,12 @@ export async function listFocusBoosts() {
   return LIB.BOOSTS.map((b) => ({ id: b.id, name: b.name, band: b.band, hz: b.hz }));
 }
 
-// Commandes venues des pages (voir main.js, 'air-focus:command').
-export async function handleAirFocusCommand(cmd = {}) {
+// Commandes venues du panneau d'Air Focus. `reply(ok)` répond à 'start' et
+// 'claim' : par défaut à la page émettrice (ancienne version de l'extension,
+// via main.js, 'air-focus:command') ; le panneau d'Orbit fournit le sien.
+export async function handleAirFocusCommand(cmd = {}, reply = null) {
   const api = window.electronAPI?.airFocus;
+  const ack = reply || ((ok) => api?.ack?.({ to: cmd.from, id: cmd.id, ok }));
   switch (cmd.op) {
     case 'start': {
       let ok = false;
@@ -280,7 +289,7 @@ export async function handleAirFocusCommand(cmd = {}) {
       } catch (err) {
         console.warn('[air-focus] lecture par Orbit impossible', err);
       }
-      api?.ack?.({ to: cmd.from, id: cmd.id, ok });
+      ack(ok);
       break;
     }
     case 'stop':
@@ -308,7 +317,7 @@ export async function handleAirFocusCommand(cmd = {}) {
         state = { ...state, counted: true };
         emit();
       }
-      api?.ack?.({ to: cmd.from, id: cmd.id, ok });
+      ack(ok);
       break;
     }
     case 'timer':

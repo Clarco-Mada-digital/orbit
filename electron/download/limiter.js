@@ -125,4 +125,3 @@ export class Limiter {
   }
 }
 
-export const unlimited = () => new Limiter(0);

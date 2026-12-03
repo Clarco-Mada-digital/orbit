@@ -359,11 +359,6 @@ function customById(customThemes) {
   return map;
 }
 
-// La liste complète des identifiants disponibles, thèmes importés compris.
-export function availableSkins(customThemes) {
-  return [...SKINS, ...customById(customThemes).keys()];
-}
-
 export function normalizeSkin(skin, customThemes) {
   if (SKINS.includes(skin)) return skin;
   if (customById(customThemes).has(skin)) return skin;

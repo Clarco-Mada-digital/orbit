@@ -4,8 +4,8 @@
 // Avant : chaque appui ACTIVAIT l'app suivante. Pour aller trois apps plus
 // loin, on en ouvrait deux pour rien — chacune montée, chargée, peinte. Le
 // sélecteur, lui, ne fait que DÉSIGNER : une carte avance à chaque appui, et
-// seule la cible est activée, quand on relâche Alt, qu'on tape Entrée ou
-// qu'on s'arrête un instant.
+// seule la cible est activée, quand on relâche Alt ou qu'on tape Entrée —
+// jamais au bout d'un délai : tant qu'Alt est tenu, on choisit.
 //
 // Ce module ne connaît ni React ni le DOM : la liste et le pas sont testés à
 // part (test/keyboardSwitcher.test.js).
@@ -13,9 +13,6 @@
 // Même règle que `appVisibleIn` du magasin, recopiée pour garder ce module
 // testable sans charger zustand.
 const visibleIn = (app, profileId) => app.profileId === profileId || app.scope === 'all';
-
-// Délai d'inactivité avant de valider la carte désignée.
-export const COMMIT_DELAY_MS = 1200;
 
 // Pas circulaire : `step` peut être négatif.
 export function stepIndex(length, index, step) {

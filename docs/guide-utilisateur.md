@@ -700,8 +700,10 @@ version plus récente est livrée avec une mise à jour d’Orbit, le bouton
   tranquille (il défile déjà en continu) et les applications qui pilotent la
   molette elles-mêmes — cartes, Figma, éditeurs de code — ne sont jamais
   touchées. Une règle par site permet de couper le lissage là où il gêne.
-- **Air Focus** : concentration et pauses dans l’esprit d’Opera Air, ouvert
-  depuis le menu des extensions ou `Alt+A`. Les **Boosts** (21 préréglages,
+- **Air Focus** : concentration et pauses dans l’esprit d’Opera Air. C’est un
+  panneau d’Orbit, **le même partout** — accueil, apps natives ou n’importe
+  quelle page — ouvert depuis le menu des extensions, `Alt+A` (même quand on
+  écrit dans une app) ou la palette. Les **Boosts** (21 préréglages,
   ondes thêta, alpha, bêta, gamma) mêlent battements (binaural au casque,
   pulsation douce sur enceintes), une ambiance (pluie, forêt, océan, feu,
   nuit, café, bruit brun) et une musique composée en direct (lo-fi, piano,
