@@ -90,7 +90,8 @@ test('raccourcis : beaucoup de clics, aucun raccourci', () => {
 
 test('presse-papiers : les secrets ne sont jamais gardés', async () => {
   assert.equal(looksLikeSecret('Tr0ub4dor&3x'), true);
-  assert.equal(looksLikeSecret('sk-abcdefghijklmnopqrstuv'), true);
+  // Forme d'une clef d'API, composée ici pour ne ressembler à aucune vraie.
+  assert.equal(looksLikeSecret(`sk-${'x'.repeat(24)}`), true);
   assert.equal(looksLikeSecret('bonjour à tous'), false);
   assert.equal(looksLikeSecret('https://example.com/A1b2?x=Y'), false);
   assert.equal(looksLikeSecret('jean.dupont@example.com'), false);

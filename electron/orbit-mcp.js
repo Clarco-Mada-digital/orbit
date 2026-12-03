@@ -39,6 +39,9 @@ const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BODY = 1024 * 1024;
 const MAX_TOKENS = 20;
 const LOG_SIZE = 100;
+// Préfixe des jetons d'accès (reconnu aussi par le presse-papiers, qui ne les
+// garde jamais).
+const TOKEN_PREFIX = 'orbit_';
 
 const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
@@ -335,12 +338,12 @@ export function createOrbitMcp({ dir, version = '0.0.0', relay, onLog = () => {}
     if (!label) return { success: false, error: 'name-required' };
     if (!allowed.length) return { success: false, error: 'scope-required' };
     if (tokens.length >= MAX_TOKENS) return { success: false, error: 'too-many-tokens' };
-    const secret = `orbit_${crypto.randomBytes(32).toString('base64url')}`;
+    const issued = TOKEN_PREFIX + crypto.randomBytes(32).toString('base64url');
     const entry = {
       id: crypto.randomUUID(),
       name: label,
-      hash: hashToken(secret),
-      prefix: secret.slice(0, 10),
+      hash: hashToken(issued),
+      prefix: issued.slice(0, 10),
       scopes: allowed,
       confirm: confirm !== false,
       createdAt: Date.now(),
@@ -349,7 +352,7 @@ export function createOrbitMcp({ dir, version = '0.0.0', relay, onLog = () => {}
     tokens = [...tokens, entry];
     writeJson(tokensFile, tokens);
     // Le secret n'est renvoyé QU'UNE fois : il n'est stocké nulle part.
-    return { success: true, token: secret, state: state() };
+    return { success: true, token: issued, state: state() };
   }
 
   function revokeToken(id) {

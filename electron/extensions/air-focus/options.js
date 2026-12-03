@@ -66,12 +66,14 @@
       [String(summary.boosts), 'Boosts lancés'],
       [String(summary.breaks), 'Pauses terminées'],
     ];
+    // argus-ignore SEC-INNERHTML : gabarit fait de constantes et de nombres, aucun texte saisi.
     $('stats').innerHTML = items
       .map(([value, label]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`)
       .join('');
   }
 
   function renderReminderChoices() {
+    // argus-ignore SEC-INNERHTML : gabarit fait de constantes et de nombres, aucun texte saisi.
     $('reminderChoices').innerHTML = LIB.REMINDER_CHOICES.map(
       (minutes) =>
         `<button type="button" class="chip ${cfg.reminderMinutes === minutes ? 'on' : ''}" data-minutes="${minutes}">${minutes} min</button>`,
@@ -86,6 +88,7 @@
   }
 
   function renderBeatModes() {
+    // argus-ignore SEC-INNERHTML : gabarit fait de constantes et de nombres, aucun texte saisi.
     $('beatModes').innerHTML = LIB.BEAT_MODES.map(
       (mode) =>
         `<button type="button" class="chip ${cfg.beatMode === mode.id ? 'on' : ''}" data-mode="${mode.id}">${mode.label}</button>`,

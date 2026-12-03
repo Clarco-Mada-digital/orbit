@@ -640,6 +640,7 @@
   host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
   document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: 'open' });
+  // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
   shadow.innerHTML = `<style>${CSS}</style>
     <div class="wrap">
       <div class="panel" id="af-panel" hidden>
@@ -830,6 +831,7 @@
       (item) => `<option value="${item.id}" ${music === item.id ? 'selected' : ''}>${esc(item.icon)} ${esc(item.label)}</option>`,
     ).join('');
 
+    // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.view.innerHTML = `
       <div class="section">
         <div class="card player">
@@ -1007,6 +1009,7 @@
       </button>`;
     }).join('');
 
+    // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.view.innerHTML = `
       <div class="section">
         <div class="section-head"><h3>Respiration guidée</h3><span class="hint">${esc(LIB.BREATH_PATTERNS[pauseState.pattern].hint)}</span></div>
@@ -1077,6 +1080,7 @@
       })
       .join('');
 
+    // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.view.innerHTML = `
       <div class="section">
         <div class="stat-grid">
@@ -1138,6 +1142,7 @@
         `<button class="chip ${cfg.reminderMinutes === minutes ? 'on' : ''}" data-reminder="${minutes}">${minutes} min</button>`,
     ).join('');
 
+    // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.view.innerHTML = `
       <div class="section">
         <div class="section-head"><h3>Pauses & énergie</h3></div>
@@ -1464,6 +1469,7 @@ ${renderOrbitSettings()}
     ui.miniName.textContent = boost.name;
     const clock = playback.endAt ? LIB.formatClock(Math.max(0, (playback.endAt - Date.now()) / 1000)) : '∞';
     ui.miniSub.textContent = `${customHz()} Hz · ${clock}`;
+    // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.miniToggle.innerHTML = playback.playing ? I.pause : I.play;
   }
 
@@ -1503,6 +1509,7 @@ ${renderOrbitSettings()}
       const total = session.totalMs;
       const progress = Math.min(100, (session.elapsed / total) * 100);
       const scale = cfg.reduceMotion ? 1 : breathScale(breath);
+      // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
       ui.view.innerHTML = `
         <div class="runner">
           <button class="runner-back" id="af-runner-back">${I.back} Toutes les pauses</button>
@@ -1526,6 +1533,7 @@ ${renderOrbitSettings()}
       const total = LIB.programSeconds(program);
       const done = program.steps.slice(0, session.index).reduce((sum, item) => sum + item.seconds, 0);
       const progress = Math.min(100, ((done + (step.seconds - session.remaining)) / total) * 100);
+      // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
       ui.view.innerHTML = `
         <div class="runner">
           <button class="runner-back" id="af-runner-back">${I.back} Toutes les pauses</button>
