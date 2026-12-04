@@ -23,6 +23,7 @@ import { validateToolCall, safeWebUrl } from './orbitTools.js';
 import { readPageScript, clickScript, fillScript } from './pageActions.js';
 import { validateAutomation } from './automations.js';
 import { searchHistory } from './historySearch.js';
+import { isLocalAddress } from './onda.js';
 
 const fail = (error) => ({ ok: false, error });
 const done = (result) => ({ ok: true, result });
@@ -207,6 +208,41 @@ export function createOrbitToolExecutor(api) {
           : `the note could not be created (${res?.reason || 'error'})`);
       }
       return done('note created');
+    },
+
+    async onda({ action, name, url, at, days, record, minutes }) {
+      if (!api.onda) return fail('the Onda extension is not enabled in Orbit');
+      if (action === 'list') {
+        const st = await api.onda.call('state');
+        if (!st || st.reason) return fail(st?.reason === 'disabled' ? 'the Onda extension is not enabled in Orbit' : 'Onda is not available');
+        const showName = (id) => (id === 'matinale' ? 'Ma matinale' : st.shows.find((s) => s.id === id)?.name || id);
+        return done({
+          upcoming: st.upcoming.slice(0, 15).map((o) => ({ show: showName(o.showId), at: new Date(o.at).toISOString() })),
+          ready: st.episodes.filter((e) => e.status === 'ready' && !e.listenedAt).slice(0, 15).map((e) => e.title),
+          shows: st.shows.map((s) => ({ name: s.name, type: s.source.type, at: s.at, days: s.days })),
+        });
+      }
+      if ((action === 'schedule' || action === 'listen_later') && url && isLocalAddress(url)) {
+        return fail('local network addresses are not allowed from the assistant; the user can add them in Onda');
+      }
+      if (action === 'schedule') {
+        if (!name || !url || !/^\d{1,2}:\d{2}$/.test(String(at || ''))) return fail('schedule needs name, url and at (HH:MM)');
+        const res = await api.onda.call('saveShow', {
+          show: { name, source: { url }, at, days: Array.isArray(days) && days.length ? days : [0, 1, 2, 3, 4, 5, 6], record: record === true, duration: minutes || 60 },
+        });
+        if (res?.reason === 'disabled') return fail('the Onda extension is not enabled in Orbit');
+        return res?.ok ? done(`show scheduled: ${res.show.name} at ${res.show.at} (${res.show.source.type})`) : fail(`could not schedule: ${res?.reason || 'invalid'}`);
+      }
+      if (action === 'listen_later') {
+        if (!url) return fail('listen_later needs url');
+        const res = await api.onda.call('addLink', { url });
+        return res?.ok ? done('added to the Onda queue; the audio is being fetched') : fail(res?.reason === 'stream' ? 'this is a live stream: schedule it instead' : `could not add: ${res?.reason || 'invalid'}`);
+      }
+      if (action === 'play') {
+        const res = await api.onda.play(String(name || ''));
+        return res?.ok ? done(`playing ${res.title}`) : fail(res?.reason || 'no show with that name');
+      }
+      return fail('unknown action');
     },
 
     async focus_boost({ action, boostId, minutes }) {

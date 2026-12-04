@@ -309,6 +309,63 @@ export async function fetchMediaTitle(url, { cookies = null } = {}) {
   });
 }
 
+// Derniers éléments d'une chaîne, d'une playlist ou d'une page (Onda) :
+// liste « à plat », sans rien télécharger. Une adresse de vidéo seule donne
+// un seul élément. → [{ url, title, published (ms ou 0), duration (s) }]
+export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) {
+  const bin = await resolveTool();
+  const jar = cookies ? writeCookieFile(cookies, url) : { file: null, cleanup: () => {} };
+  return new Promise((resolve, reject) => {
+    let output = '';
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      jar.cleanup();
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const args = [
+      '--flat-playlist', '--no-warnings', '--skip-download', '--ignore-errors',
+      '--playlist-end', String(Math.min(30, Math.max(1, limit))),
+      '--print', '%(webpage_url,url)s\t%(title).180s\t%(timestamp,release_timestamp,upload_date)s\t%(duration)s',
+    ];
+    if (jar.file) args.push('--cookies', jar.file);
+    args.push('--', url);
+    const proc = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let errText = '';
+    const timer = setTimeout(() => {
+      try {
+        proc.kill('SIGTERM');
+      } catch {
+        /* déjà terminé */
+      }
+      finish(new Error('yt-dlp ne répond pas'));
+    }, 60_000);
+    proc.stdout.on('data', (chunk) => {
+      output += chunk.toString('utf8');
+      if (output.length > 256 * 1024) output = output.slice(0, 256 * 1024);
+    });
+    proc.stderr.on('data', (chunk) => {
+      errText = (errText + chunk.toString('utf8')).slice(-2000);
+    });
+    proc.once('error', (e) => finish(e));
+    proc.once('close', () => {
+      const items = output.split(/\r?\n/).filter(Boolean).map((line) => {
+        const [link, title, when, duration] = line.split('\t');
+        let published = 0;
+        if (/^\d{8}$/.test(when || '')) {
+          published = Date.UTC(+when.slice(0, 4), +when.slice(4, 6) - 1, +when.slice(6, 8), 12);
+        } else if (/^\d+(\.\d+)?$/.test(when || '')) published = Number(when) * 1000;
+        return { url: link, title: title || 'Sans titre', published, duration: Number(duration) || 0 };
+      }).filter((i) => /^https?:\/\//.test(i.url || ''));
+      if (!items.length) finish(new Error((errText.match(/ERROR:.*$/m) || ['aucun élément trouvé'])[0]));
+      else finish(null, items);
+    });
+  });
+}
+
 function parseProgress(text, id, onEvent, state) {
   const progress = /ORBIT_PROGRESS:(\d+)\|(\d+)\|([^|]*)\|([^|]*)/g;
   for (const match of text.matchAll(progress)) {

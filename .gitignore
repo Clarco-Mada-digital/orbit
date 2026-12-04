@@ -9,6 +9,8 @@ electron/extensions/*
 !electron/extensions/orbit-database/**
 !electron/extensions/orbit-api/
 !electron/extensions/orbit-api/**
+!electron/extensions/onda/
+!electron/extensions/onda/**
 !electron/extensions/text-snippets/
 !electron/extensions/text-snippets/**
 !electron/extensions/web-clipper/

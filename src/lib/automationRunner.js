@@ -143,6 +143,14 @@ export function createAutomationRunner(api, { cooldownMs = 3000, onLog = () => {
       case 'setDnd':
         st.updateSettings({ dnd: Boolean(action.on) });
         return null;
+      case 'ondaMatinale':
+      case 'ondaStop': {
+        if (!(st.nativeApps || []).includes('onda')) return 'auto.err.ondaOff';
+        const player = await import('./ondaPlayer.js');
+        if (action.type === 'ondaStop') player.stop();
+        else await player.playByName('matinale');
+        return null;
+      }
       case 'notify':
         api.notify?.(String(action.title || '').slice(0, 120), String(action.body || '').slice(0, 500));
         return null;

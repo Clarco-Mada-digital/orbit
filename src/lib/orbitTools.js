@@ -163,6 +163,29 @@ export const ORBIT_TOOLS = [
     },
   },
   {
+    name: 'onda',
+    scope: 'modify',
+    description:
+      'Onda (needs the Onda extension): the user’s shows played at a set time. ' +
+      'list = upcoming shows and episodes ready; schedule = add a show (podcast RSS, YouTube channel/playlist, ' +
+      'live radio stream or audio file) at a time on given days; listen_later = fetch the audio of a link into the queue; ' +
+      'play = play now the next occurrence of the show named in name (or Ma matinale with name "matinale").',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'schedule', 'listen_later', 'play'] },
+        name: str('Show name.', { maxLength: 80 }),
+        url: str('https:// address of the source (schedule, listen_later).', { maxLength: 2000 }),
+        at: str('Time HH:MM (schedule).', { maxLength: 5 }),
+        days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, description: '0 = Sunday … 6 = Saturday; omit for every day.' },
+        record: { type: 'boolean', description: 'Live stream only: record it instead of notifying.' },
+        minutes: { type: 'integer', minimum: 1, maximum: 600, description: 'Live stream duration.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'add_read_later',
     scope: 'modify',
     description: 'Save a page to the "read later" list. Without url, saves the displayed page.',
@@ -399,6 +422,11 @@ export function describeToolCall(name, args = {}, names = {}) {
       return { key: 'tools.describe.add_read_later', vars: { title: String(args.title || args.url || '') } };
     case 'create_note':
       return { key: 'tools.describe.create_note', vars: { title: String(args.title || '') } };
+    case 'onda':
+      if (args.action === 'schedule') return { key: 'tools.describe.onda_schedule', vars: { name: String(args.name || ''), at: String(args.at || '') } };
+      if (args.action === 'listen_later') return { key: 'tools.describe.onda_later', vars: { url: String(args.url || '') } };
+      if (args.action === 'play') return { key: 'tools.describe.onda_play', vars: { name: String(args.name || '') } };
+      return { key: 'tools.describe.onda_list', vars: {} };
     case 'focus_boost':
       if (args.action === 'stop') return { key: 'tools.describe.focus_boost_stop', vars: {} };
       return args.minutes

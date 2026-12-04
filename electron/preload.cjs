@@ -461,6 +461,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     idleSeconds: () => ipcRenderer.invoke('air-focus:idle'),
     legacyData: () => ipcRenderer.invoke('air-focus:legacyData'),
   },
+  // Onda — émissions à l'heure (electron/onda.js).
+  onda: {
+    call: (action, payload) => ipcRenderer.invoke('onda:call', { action, payload }),
+    onEvent: (callback) => {
+      const listener = (_event, ev) => callback(ev);
+      ipcRenderer.on('onda:event', listener);
+      return () => ipcRenderer.removeListener('onda:event', listener);
+    },
+  },
   orbitTools: {
     call: (name, args) => ipcRenderer.invoke('tools:call', { name, args }),
     reply: (requestId, outcome) => ipcRenderer.invoke('tools:reply', { requestId, outcome }),

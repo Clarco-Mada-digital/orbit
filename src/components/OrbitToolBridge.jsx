@@ -24,6 +24,7 @@ import { describeToolCall } from '../lib/orbitTools';
 import { useT } from '../lib/i18n';
 import { useSecurityStore } from '../lib/securityStore';
 import { startFocusBoost, stopFocusBoost, listFocusBoosts } from '../lib/airFocusHost';
+import { ondaCall } from '../lib/ondaStore';
 
 export function createAppToolExecutor() {
   return createOrbitToolExecutor({
@@ -41,6 +42,11 @@ export function createAppToolExecutor() {
     },
     historyEntries: () => useHistoryStore.getState().entries || [],
     createNote: ({ title, text }) => notesCall('create', { title, text, kind: 'markdown' }),
+    // Le processus principal répond « disabled » si l'extension Onda est éteinte.
+    onda: {
+      call: (action, payload) => ondaCall(action, payload),
+      play: async (name) => (await import('../lib/ondaPlayer')).playByName(name),
+    },
     focusBoost: {
       start: (args) => startFocusBoost(args),
       stop: () => stopFocusBoost(),

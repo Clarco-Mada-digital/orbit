@@ -8,6 +8,30 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.24.0] — 2026-12-04
+
+### Ajouté
+- **Onda, vos émissions à l'heure** (nouvelle extension) : podcasts, chaînes
+  YouTube & co, radios en direct, fichiers audio. L'épisode est récupéré à
+  l'avance, une notification « C'est l'heure » le lance d'un clic. Deux
+  émissions proches s'enchaînent avec de la musique (générée, dossier perso ou
+  webradio) après une question — Oui, Non, Toujours, Jamais. **Ma matinale**
+  (météo Open-Meteo + émissions, lue par la voix d'Orbit), **mode réveil**
+  (lecture automatique, volume progressif), **magnétoscope** pour les directs,
+  **écouter plus tard** au clic droit, reprise à la seconde, vitesse, saut des
+  silences, volume égalisé, minuterie de sommeil, import / export OPML des
+  podcasts, émissions manquées, attente de la fin d'un Boost Air Focus. Conservation au choix (après écoute, 1 à 30 jours, plafond de
+  place). Outil `onda` pour l'assistant, entrées de palette, actions
+  d'automatisation.
+
+### Sécurité
+- Onda : réponses lues par morceaux avec plafond (un direct pris pour un flux
+  ne remplit plus la mémoire), enregistrements plafonnés, ffmpeg limité aux
+  protocoles réseau, et l'assistant ne peut pas viser le réseau local.
+
+### Corrigé
+- Lint : deux clés de traduction en double dans l'assistant, un import inutilisé.
+
 ## [1.23.0] — 2026-12-03
 
 ### Ajouté

@@ -44,6 +44,7 @@ import { BookOpen,
   FileText,
   FolderOpen,
   NotebookPen,
+  Radio,
   History as HistoryIcon,
   Headphones,
 } from 'lucide-react';
@@ -58,7 +59,8 @@ import { useBangCatalog, wantsBangs } from '../lib/useBangs';
 import { useHistoryStore } from '../lib/historyStore';
 import { searchHistory, searchOpenPages, hostLabel, countSince } from '../lib/historySearch';
 import { searchVaultEntries } from '../lib/vaultSearch';
-import { navigateApp } from '../lib/webviewRegistry';
+import { navigateApp, getWebview } from '../lib/webviewRegistry';
+import { ondaCall } from '../lib/ondaStore';
 import { readDrafts, newDraftId } from '../lib/drafts';
 import { openNativeApp } from '../lib/nativeApps';
 import { useNotesStore, notesCall } from '../lib/notesStore';
@@ -191,6 +193,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   // la palette), et notes de la bibliothèque si l'extension Notes est active.
   // Rien n'est lu tant que la palette est fermée.
   const notesEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('notes'));
+  const ondaEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('onda'));
   const [drafts] = useState(() => {
     const open = useStore.getState().flyPages;
     const openIds = new Set(open.flatMap((p) => [p.draft, p.filePath ? `file:${p.filePath}` : null]).filter(Boolean));
@@ -315,6 +318,49 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
                 openNativeApp('notes');
               },
             },
+          ]
+        : []),
+      ...(ondaEnabled
+        ? [
+            {
+              id: 'onda-open',
+              name: t('qs.onda'),
+              subtitle: t('qs.ondaSub'),
+              icon: <Radio size={22} />,
+              color: '#0ea5e9',
+              keywords: ['onda', 'radio', 'podcast', 'emission', 'émission', 'ecouter', 'écouter', 'programme', 'show'],
+              run: () => openNativeApp('onda'),
+            },
+            {
+              id: 'onda-matinale',
+              name: t('qs.ondaMatinale'),
+              subtitle: t('qs.ondaMatinaleSub'),
+              icon: <Radio size={22} />,
+              color: '#0ea5e9',
+              keywords: ['matinale', 'meteo', 'météo', 'matin', 'reveil', 'réveil', 'morning', 'onda'],
+              run: async () => (await import('../lib/ondaPlayer')).playByName('matinale'),
+            },
+            ...(activeApp
+              ? [
+                  {
+                    id: 'onda-later',
+                    name: t('qs.ondaLater'),
+                    subtitle: t('qs.ondaLaterSub'),
+                    icon: <Radio size={22} />,
+                    color: '#0ea5e9',
+                    keywords: ['ecouter plus tard', 'écouter plus tard', 'podcast', 'audio', 'onda', 'later', 'listen'],
+                    run: () => {
+                      let url = '';
+                      try {
+                        url = getWebview(activeApp)?.getURL?.() || '';
+                      } catch {
+                        url = '';
+                      }
+                      if (/^https?:/i.test(url)) ondaCall('addLink', { url });
+                    },
+                  },
+                ]
+              : []),
           ]
         : []),
       ...drafts.map((d) => ({
@@ -624,6 +670,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   }, [
     t,
     notesEnabled,
+    ondaEnabled,
     drafts,
     workspaces,
     applyWorkspace,

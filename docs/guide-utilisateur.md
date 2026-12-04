@@ -1002,6 +1002,46 @@ Chaque note est un **vrai fichier** `.md` ou `.txt` dans le dossier de votre
 profil Orbit (bouton ↗ dans la bibliothèque pour l’ouvrir) : elles se
 sauvegardent avec le reste et s’ouvrent avec n’importe quel éditeur.
 
+### Onda — vos émissions, à l’heure (extension)
+
+L’extension **Onda** (Réglages → Extensions, puis **Ouvrir** ; ou **Alt+K** →
+« Onda ») n’est pas une radio qui tourne en continu : vous choisissez ce que
+vous voulez écouter et quand, Onda le **récupère à l’avance** et vous
+**prévient à l’heure** — un clic sur la notification lance la lecture.
+
+- **Émissions** : un podcast (flux RSS), une chaîne ou playlist YouTube, une
+  page Facebook, une radio en direct (`.m3u`, `.pls`, flux), un fichier audio.
+  Bouton **Tester** pour vérifier la source ; **Importer OPML** reprend les
+  abonnements d’une autre app de podcasts (en pause, à vous de choisir l’heure). Jours de la semaine ou date
+  unique, heure, et quel épisode : *le plus récent*, *celui du jour* ou
+  *seulement un nouveau*.
+- **Enchaîner** : deux émissions à moins de 20 min d’écart (réglable) ? À la
+  fin de la première, Onda propose de **mettre de la musique** jusqu’à la
+  suivante (Oui, Non, Toujours, Jamais pour ces deux) — musique générée, votre
+  dossier de musique ou une webradio ; la suivante démarre seule à l’heure.
+- **Ma matinale** : bonjour, date et météo (Open-Meteo, votre ville) lus par
+  la voix d’Orbit, puis vos émissions du matin, puis un peu de musique.
+- **Mode réveil** (par émission ou pour la matinale) : lecture automatique,
+  le volume monte doucement.
+- **Magnétoscope** : un direct peut être **enregistré** pendant sa durée au
+  lieu d’être annoncé, pour l’écouter plus tard.
+- **Écouter plus tard** : clic droit sur un lien ou une page → « Onda —
+  écouter plus tard », ou **Alt+K** → « Écouter cette page plus tard ».
+- **Lecture** : reprise à la seconde près, vitesse 0,8× à 2×, saut des
+  silences et volume égalisé (si ffmpeg est installé), touches média,
+  mini-lecteur quand Onda est fermée, **minuterie de sommeil** (15 à 90 min
+  ou fin de l’épisode).
+- **Manquées** : Orbit était fermé à l’heure prévue ? L’onglet Aujourd’hui les
+  propose à l’ouverture. Pendant un Boost **Air Focus**, la notification
+  attend la fin du Boost.
+- **Conservation** : ce n’est pas une radio, rien n’est gardé longtemps —
+  supprimé après écoute ou au bout de 1 à 30 jours, avec un plafond de place.
+  Un épisode **épinglé** n’est jamais supprimé.
+
+L’assistant connaît Onda (« programme ce podcast à 7 h en semaine », « ajoute
+cette vidéo à Onda »), et deux actions d’automatisation existent : **Onda :
+lancer Ma matinale** et **Onda : arrêter la lecture**.
+
 ## 9. Confidentialité et sécurité
 
 ### Mode panique

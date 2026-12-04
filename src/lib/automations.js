@@ -53,6 +53,9 @@ export const ACTION_SPECS = {
   setThemeMode: { mode: 'themeMode' },
   setDnd: { on: 'bool' },
   notify: { title: 'text', body: 'text?' },
+  // Onda (extension) : lancer Ma matinale, couper la lecture.
+  ondaMatinale: {},
+  ondaStop: {},
   wait: { seconds: 'seconds' },
 };
 export const ACTION_TYPES = Object.keys(ACTION_SPECS);

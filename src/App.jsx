@@ -20,6 +20,8 @@ const AppStore = lazy(() => import('./components/AppStore'));
 const PhoneOverlay = lazy(() => import('./components/PhoneOverlay'));
 const DevToolsOverlay = lazy(() => import('./components/DevToolsOverlay'));
 const NotesOverlay = lazy(() => import('./components/notes/NotesOverlay'));
+const OndaOverlay = lazy(() => import('./components/onda/OndaOverlay'));
+const OndaHost = lazy(() => import('./components/onda/OndaHost'));
 import ProfileTransition from './components/ProfileTransition';
 const PhoneFloatingAccess = lazy(() => import('./components/PhoneFloatingAccess'));
 // Même raison pour ces quatre-là, et une de plus pour la visionneuse : elle
@@ -65,6 +67,7 @@ import { appViewKey, appPartition, resolveProxy } from './lib/session';
 import { matchShortcut, normalizeAssistantChatShortcutKey } from './lib/shortcuts';
 import { useDevToolsStore } from './lib/devToolsStore';
 import { useNotesStore } from './lib/notesStore';
+import { useOndaStore } from './lib/ondaStore';
 import { openNativeApp } from './lib/nativeApps';
 import { createAutomationRunner } from './lib/automationRunner';
 import { useAutomationLog, setActiveRunner } from './lib/automationLog';
@@ -212,10 +215,13 @@ export default function App() {
   // Espaces de travail natifs ouverts par-dessus la page (Notes, Base de
   // données, API) : comme le Téléphone, ils couvrent le contenu.
   const notesOpen = useNotesStore((s) => s.open);
+  const ondaOpen = useOndaStore((s) => s.open);
   const devToolOpen = useDevToolsStore((s) => Boolean(s.open));
   const phoneEnabled = useStore((s) => s.nativeApps.includes('phone'));
   // Bibliothèque de notes : son code n'est même pas demandé sans l'extension.
   const notesEnabled = useStore((s) => s.nativeApps.includes('notes'));
+  // Onda (émissions à l'heure) : rien n'est chargé sans l'extension.
+  const ondaEnabled = useStore((s) => s.nativeApps.includes('onda'));
   const [showSettings, setShowSettings] = useState(false);
   const [showProfileManager, setShowProfileManager] = useState(false);
   const [showAppStore, setShowAppStore] = useState(false);
@@ -1768,7 +1774,7 @@ const openEditUrl = useCallback((id) => {
       // Un espace de travail natif ouvert sur l'accueil (Notes, Téléphone,
       // Base de données…) se comporte comme une app : le décor du thème se
       // replie sur les barres au lieu de passer par-dessus le texte.
-      data-decor={showHome && !phoneOpen && !notesOpen && !devToolOpen ? 'full' : 'chrome'}
+      data-decor={showHome && !phoneOpen && !notesOpen && !ondaOpen && !devToolOpen ? 'full' : 'chrome'}
       style={{
         borderRadius: isFullscreen ? 0 : '12px',
         // Zone réservée au contenu : le décor s'y découpe pour laisser la page
@@ -1923,7 +1929,7 @@ const openEditUrl = useCallback((id) => {
               // le fond d'écran derrière la palette de recherche. Les webviews
               // montées mais inactives se masquent déjà elles-mêmes (voir
               // WebView.jsx).
-              visibility: (overlayOpen || phoneOpen || notesOpen) && !showHome ? 'hidden' : 'visible',
+              visibility: (overlayOpen || phoneOpen || notesOpen || ondaOpen) && !showHome ? 'hidden' : 'visible',
               ...(splitLayout
                 ? {
                     gridTemplateColumns: gridCols.map((f) => `${f}fr`).join(' '),
@@ -2145,6 +2151,12 @@ const openEditUrl = useCallback((id) => {
           {notesEnabled && (
             <Suspense fallback={null}>
               <NotesOverlay />
+            </Suspense>
+          )}
+          {ondaEnabled && (
+            <Suspense fallback={null}>
+              <OndaOverlay />
+              <OndaHost />
             </Suspense>
           )}
         </div>

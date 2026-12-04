@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Onda",
+  "version": "1.0.0",
+  "description": "Tes émissions, à l'heure : podcasts, chaînes YouTube & co, radios en direct. Onda récupère l'épisode à l'avance, te prévient à l'heure prévue et le lance d'un clic ; enchaîne deux émissions proches avec de la musique, compose « Ma matinale » (météo + émissions), enregistre les directs et ne garde rien plus longtemps que voulu.",
+  "author": "Orbit",
+  "homepage_url": "https://orbit.app",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "orbit": {
+    "nativeApp": "onda",
+    "minOrbitVersion": "1.24.0"
+  }
+}
