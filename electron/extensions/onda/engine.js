@@ -1,0 +1,870 @@
+// ---------------------------------------------------------------------------
+// Moteur d'Onda : ce qui tourne même quand l'app est cachée (Orbit garde sa
+// page en vie).
+//
+//   • l'horloge : un passage toutes les 20 s (préparer en avance, prévenir à
+//     l'heure, surveiller les liens, vérifier le lendemain) ;
+//   • la récupération : liens (yt-dlp, audio seul), podcasts, fichiers
+//     directs → dossier de l'app ; dossiers de l'ordinateur → lus sur place ;
+//   • la surveillance : les nouveautés d'un lien rapatriées d'elles-mêmes ;
+//   • la conservation : rien n'est gardé plus longtemps que voulu.
+// La LECTURE est dans player.js.
+// ---------------------------------------------------------------------------
+import { call } from './host.js';
+import { state, changed, save, newId, MAX_EPISODES, MAX_SHOWS } from './store.js';
+import {
+  normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
+  applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
+  safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
+} from './lib.js';
+
+const TICK = 20_000;
+const RETRY = 10 * 60_000;
+const jobs = new Map(); // clé de passage → Promise
+const sourceCache = new Map(); // showId → { at, sig, result }
+const deferred = new Map(); // clé → { show, occ, until }
+const recordings = new Map(); // clé → épisode
+const poolAt = new Map(); // showId → dernier remplissage de la réserve
+let tools = { ffmpeg: false };
+let focus = { playing: false };
+let timer = null;
+let housekeepAt = 0;
+let player = null; // injecté par app.js (évite un import circulaire)
+
+export const setPlayer = (p) => {
+  player = p;
+};
+export const allShows = () => {
+  const m = matinaleShow(state.settings);
+  return m ? [...state.shows, m] : state.shows;
+};
+export const showById = (id) => allShows().find((s) => s.id === id) || null;
+export const episodeById = (id) => state.episodes.find((e) => e.id === id) || null;
+export const isFetching = (key) => jobs.has(key);
+export const isRecording = (key) => recordings.has(key);
+export const hasFfmpeg = () => tools.ffmpeg;
+export const focusState = () => focus;
+
+// ── Sources ──────────────────────────────────────────────────────────────────
+const basename = (url) => {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split('/').pop() || '').replace(/\.[a-z0-9]{2,4}$/i, '') || url;
+  } catch {
+    return url;
+  }
+};
+
+async function fetchFeed(url) {
+  const res = await call('net', 'fetch', { url, accept: 'application/rss+xml, application/xml, text/xml, */*' });
+  if (!res.ok) throw new Error(res.error || `HTTP ${res.status || '?'}`);
+  const feed = parseFeed(res.text);
+  if (!feed.items.length && !/<rss|<feed/i.test(res.text.slice(0, 2000))) throw new Error('ce n’est pas un flux de podcast');
+  return feed;
+}
+
+async function listLink(url, scan) {
+  const kind = classifyUrl(url);
+  if (kind === 'file') return [{ key: url, title: basename(url), url, published: 0, via: 'direct' }];
+  if (kind === 'stream') return [];
+  if (kind === 'rss') return (await fetchFeed(url)).items;
+  const res = await call('media', 'list', { url, limit: scan });
+  if (res.ok) {
+    // Pas de date à plat : on garde l'ordre de la page (le plus récent d'abord).
+    const now = Date.now();
+    return res.items.map((i, n) => ({
+      key: i.url,
+      title: i.title,
+      url: i.url,
+      published: i.published || 0,
+      order: n,
+      duration: i.duration || 0,
+      image: i.image || '',
+      via: 'media',
+      guessedDate: !i.published ? now - n * 1000 : 0,
+    }));
+  }
+  // yt-dlp n'y voit rien : peut-être un flux RSS sans indice dans l'adresse.
+  const probe = await call('net', 'probe', { url });
+  if (probe.ok && /xml|rss|atom/i.test(probe.type)) return (await fetchFeed(url)).items;
+  if (probe.ok && /^audio\//i.test(probe.type) && !/mpegurl|scpls/i.test(probe.type)) return [{ key: url, title: basename(url), url, published: 0, via: 'direct' }];
+  throw new Error(res.error || 'aucun audio trouvé');
+}
+
+// Tous les éléments que propose la source d'une émission (avant filtres).
+// → { items, errors: [{ url, error }], title }
+export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_000 } = {}) {
+  const sig = JSON.stringify([source.kind, source.urls, source.folderId, source.filters?.scan]);
+  const cached = cacheKey && sourceCache.get(cacheKey);
+  if (cached && cached.sig === sig && Date.now() - cached.at < maxAge) return cached.result;
+  const result = { items: [], errors: [], title: '' };
+  if (source.kind === 'folder') {
+    const res = await call('folders', 'list', { id: source.folderId, depth: 3 });
+    if (!res.ok) result.errors.push({ url: source.folderName, error: res.error });
+    else result.items = res.files.map((f) => ({ key: f.rel, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), rel: f.rel, published: f.mtime, size: f.size, via: 'folder' }));
+  } else if (source.kind === 'rss') {
+    try {
+      const feed = await fetchFeed(source.urls[0]);
+      result.items = feed.items;
+      result.title = feed.title;
+    } catch (err) {
+      result.errors.push({ url: source.urls[0], error: String(err.message || err) });
+    }
+  } else if (source.kind === 'links') {
+    // Trois liens à la fois au plus : yt-dlp est gourmand.
+    const lists = [];
+    const queue = source.urls.map((url, i) => ({ url, i }));
+    await Promise.all([0, 1, 2].map(async () => {
+      while (queue.length) {
+        const { url, i } = queue.shift();
+        try {
+          lists[i] = await listLink(url, source.filters?.scan || 15);
+        } catch (err) {
+          result.errors.push({ url, error: String(err.message || err).slice(0, 200) });
+          lists[i] = [];
+        }
+      }
+    }));
+    const seen = new Set();
+    for (const list of lists) {
+      for (const item of list || []) {
+        if (seen.has(item.key)) continue;
+        seen.add(item.key);
+        result.items.push(item);
+      }
+    }
+  }
+  if (cacheKey) sourceCache.set(cacheKey, { at: Date.now(), sig, result });
+  // Pochette de la source (podcast, chaîne) : gardée pour l'affichage.
+  const image = result.items.find((i) => i.image)?.image;
+  if (cacheKey && image && state.images[cacheKey] !== image) {
+    state.images[cacheKey] = image;
+    changed();
+  }
+  return result;
+}
+
+// Ce qui passe les filtres de l'émission.
+export async function candidates(show, opts) {
+  const res = await resolveSource(show.source, { cacheKey: show.id, ...opts });
+  return { ...res, items: applyFilters(res.items, show.source.filters) };
+}
+
+// ── Épisodes ─────────────────────────────────────────────────────────────────
+function addEpisode(fields) {
+  const ep = {
+    id: newId('e'),
+    showId: null,
+    occ: null,
+    key: '',
+    title: 'Épisode',
+    url: '',
+    src: null,
+    duration: 0,
+    size: 0,
+    addedAt: Date.now(),
+    listenedAt: 0,
+    position: 0,
+    pinned: false,
+    status: 'downloading',
+    progress: 0,
+    error: '',
+    origin: 'show',
+    ...fields,
+  };
+  state.episodes.unshift(ep);
+  if (state.episodes.length > MAX_EPISODES) {
+    const extra = state.episodes.splice(MAX_EPISODES);
+    for (const e of extra) if (e.src?.type === 'file') call('files', 'remove', { file: e.src.file });
+  }
+  changed();
+  return ep;
+}
+
+async function analyse(ep) {
+  if (!tools.ffmpeg || ep.src?.type !== 'file') return;
+  const res = await call('files', 'analyse', { file: ep.src.file });
+  if (!res.ok) return;
+  const e = episodeById(ep.id);
+  if (!e) return;
+  e.analysis = { meanDb: res.meanDb, silences: res.silences };
+  if (res.duration) e.duration = Math.round(res.duration);
+  changed();
+}
+
+async function downloadInto(ep, item) {
+  if (item.via === 'folder') {
+    Object.assign(ep, { src: { type: 'folder', folderId: item.folderId, rel: item.rel }, size: 0, status: 'ready', progress: 1 });
+    changed();
+    return ep;
+  }
+  const res = await call('files', 'download', { url: item.url, via: item.via === 'media' ? 'media' : 'direct', name: ep.id, jobId: ep.id });
+  const e = episodeById(ep.id) || ep;
+  if (!res.ok) {
+    Object.assign(e, { status: 'error', error: String(res.error || 'échec').slice(0, 300) });
+    changed();
+    throw new Error(e.error);
+  }
+  Object.assign(e, { src: { type: 'file', file: res.file }, size: res.size, status: 'ready', error: '', progress: 1 });
+  changed();
+  analyse(e);
+  return e;
+}
+
+// Un élément choisi → un épisode prêt (réutilise ce que la surveillance a déjà
+// rapatrié).
+async function materialize(show, item, occ, origin = 'show') {
+  const ready = state.episodes.find((e) => e.key === item.key && e.showId === show.id && e.status === 'ready');
+  if (ready) {
+    if (occ) ready.occ = occ.key;
+    changed();
+    return ready;
+  }
+  const ep = addEpisode({
+    showId: show.id,
+    occ: occ?.key || null,
+    key: item.key,
+    title: item.title,
+    url: item.url || '',
+    image: item.image || '',
+    duration: item.duration || 0,
+    origin,
+  });
+  return downloadInto(ep, { ...item, folderId: show.source.folderId });
+}
+
+const episodesOf = (key) => state.episodes.filter((e) => e.occ === key && e.status !== 'error');
+
+// Prépare le(s) épisode(s) d'un passage — une seule fois, même demandé deux.
+export function prepare(show, occ, { final = true } = {}) {
+  if (jobs.has(occ.key)) return jobs.get(occ.key);
+  const existing = episodesOf(occ.key);
+  if (existing.length) return Promise.resolve(existing);
+  const job = (async () => {
+    const { items, errors } = await candidates(show, { maxAge: final ? 60_000 : 5 * 60_000 });
+    const day = ymd(new Date(occ.at));
+    const res = pickItems(items, show.source, state.memory[show.id] || emptyMemory(), day, { final });
+    if (!res.picks.length) {
+      const reason = errors.length && !items.length
+        ? `source injoignable : ${errors[0].error}`
+        : res.reason === 'empty' ? 'la source ne propose rien (filtres trop stricts ?)' : show.source.mode === 'date' ? `pas d’épisode daté du ${addDays(day, show.source.dateOffset || 0)}` : 'rien de nouveau';
+      state.checks[occ.key] = { status: 'missing', reason, at: Date.now(), retryAt: Date.now() + RETRY };
+      changed();
+      return [];
+    }
+    state.memory[show.id] = res.memory;
+    state.checks[occ.key] = { status: 'ok', titles: res.picks.map((p) => p.title), fallback: res.reason === 'fallback', at: Date.now() };
+    const out = [];
+    for (const item of res.picks) {
+      try {
+        out.push(await materialize(show, item, occ));
+      } catch (err) {
+        state.checks[occ.key] = { status: 'error', reason: String(err.message || err), at: Date.now(), retryAt: Date.now() + RETRY };
+      }
+    }
+    changed();
+    return out;
+  })().finally(() => {
+    jobs.delete(occ.key);
+    changed();
+  });
+  jobs.set(occ.key, job);
+  changed();
+  job.catch((err) => console.warn('[onda]', show.name, err));
+  return job;
+}
+
+// ── Surveillance des liens ───────────────────────────────────────────────────
+async function runWatch(show) {
+  const w = state.watch[show.id] || {};
+  state.watch[show.id] = { ...w, at: Date.now() };
+  save();
+  try {
+    const { items, errors } = await candidates(show, { maxAge: 60_000 });
+    const known = new Set([...(state.memory[show.id]?.played || []), ...state.episodes.filter((e) => e.showId === show.id).map((e) => e.key)]);
+    const fresh = items
+      .filter((i) => !known.has(i.key))
+      .sort((a, b) => (b.published || b.guessedDate || 0) - (a.published || a.guessedDate || 0))
+      .slice(0, show.source.watch.onePerDay ? 1 : show.source.watch.max);
+    for (const item of fresh) await materialize(show, item, null, 'watch').catch(() => {});
+    const today = ymd(new Date());
+    state.watch[show.id] = {
+      at: Date.now(),
+      found: fresh.length,
+      foundDay: fresh.length ? today : w.foundDay || '',
+      error: !items.length && errors.length ? errors[0].error : '',
+    };
+    if (fresh.length && state.settings.notify) {
+      call('notify', 'show', {
+        title: `${show.name} — ${fresh.length > 1 ? `${fresh.length} nouveautés` : 'nouveauté'}`,
+        body: fresh.map((i) => i.title).join(' · ').slice(0, 280),
+        tag: 'queue',
+        silent: true,
+      });
+    }
+  } catch (err) {
+    state.watch[show.id] = { ...state.watch[show.id], error: String(err.message || err) };
+  }
+  changed();
+}
+
+export function watchNow(showId) {
+  const show = showById(showId);
+  return show ? runWatch(show) : Promise.resolve();
+}
+
+// ── Réserve de musique et de jingles ─────────────────────────────────────────
+// Une source « Musique » ou « Jingle » sans horaire n'est pas jouée à heure
+// fixe : Onda en garde quelques morceaux prêts, joués entre deux émissions (ou
+// juste avant une émission pour les jingles). Un dossier se lit sur place.
+export const isPoolShow = (s) => s && (s.category === 'music' || s.category === 'jingle');
+export const poolEpisodes = (category) =>
+  state.episodes.filter((e) => e.status === 'ready' && e.origin === 'pool' && showById(e.showId)?.category === category);
+export const poolSources = (category) => state.shows.filter((s) => s.enabled && s.category === category);
+
+function poolWanted(category) {
+  const s = state.settings;
+  if (category === 'music') return s.filler === 'music' || s.filler === 'ask';
+  if (category === 'jingle') return s.jingleBefore;
+  return false;
+}
+
+async function fillPool(show) {
+  poolAt.set(show.id, Date.now());
+  if (show.source.kind === 'folder' || show.source.kind === 'stream') return;
+  const size = POOL_SIZE[show.category] || 3;
+  const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status !== 'error');
+  const fresh = mine.filter((e) => !e.poolPlays);
+  if (fresh.length >= size) return;
+  const { items } = await candidates(show, { maxAge: 30 * 60_000 }).catch(() => ({ items: [] }));
+  const have = new Set(mine.map((e) => e.key));
+  // La règle de la source décide (au hasard sans répétition, nouveautés…).
+  let memory = state.memory[show.id] || emptyMemory();
+  for (let n = fresh.length; n < size; n += 1) {
+    const res = pickItems(items.filter((i) => !have.has(i.key)), { ...show.source, count: 1, advance: 'each' }, memory, ymd(new Date()), { final: true });
+    if (!res.picks.length) break;
+    memory = res.memory;
+    have.add(res.picks[0].key);
+    await materialize(show, res.picks[0], null, 'pool').catch(() => {});
+  }
+  state.memory[show.id] = memory;
+  changed();
+}
+
+export function refillPools(force = false) {
+  for (const show of state.shows) {
+    if (!show.enabled || !isPoolShow(show) || !poolWanted(show.category)) continue;
+    if (!force && Date.now() - (poolAt.get(show.id) || 0) < 30 * 60_000) continue;
+    if (jobs.has(`pool:${show.id}`)) continue;
+    const job = fillPool(show).finally(() => jobs.delete(`pool:${show.id}`));
+    jobs.set(`pool:${show.id}`, job);
+  }
+}
+
+// Un morceau à jouer maintenant : { url, title, episodeId? } ou null.
+const folderCache = new Map(); // folderId → { at, files }
+export async function nextPoolTrack(category, avoid = []) {
+  const sources = poolSources(category);
+  if (!sources.length) return null;
+  const options = [];
+  for (const e of poolEpisodes(category)) if (!avoid.includes(e.key)) options.push({ type: 'episode', e, weight: e.poolPlays ? 1 : 3 });
+  for (const show of sources.filter((s) => s.source.kind === 'folder')) {
+    let cached = folderCache.get(show.source.folderId);
+    if (!cached || Date.now() - cached.at > 10 * 60_000) {
+      const res = await call('folders', 'list', { id: show.source.folderId, depth: 3 });
+      cached = { at: Date.now(), files: res.ok ? applyFilters(res.files.map((f) => ({ key: f.rel, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), rel: f.rel })), show.source.filters) : [] };
+      folderCache.set(show.source.folderId, cached);
+    }
+    for (const f of cached.files) if (!avoid.includes(f.rel)) options.push({ type: 'folder', show, f, weight: 1 });
+  }
+  if (!options.length) return null;
+  // Tirage pondéré : ce qui n'a pas encore été joué passe d'abord.
+  let r = Math.random() * options.reduce((t, o) => t + o.weight, 0);
+  const pick = options.find((o) => (r -= o.weight) <= 0) || options[0];
+  if (pick.type === 'episode') {
+    const res = await call('files', 'url', { file: pick.e.src.file });
+    if (!res.ok) return null;
+    pick.e.poolPlays = (pick.e.poolPlays || 0) + 1;
+    changed();
+    setTimeout(() => refillPools(true), 5000);
+    return { url: res.url, title: pick.e.title, key: pick.e.key, showId: pick.e.showId, meanDb: pick.e.analysis?.meanDb };
+  }
+  const res = await call('folders', 'url', { id: pick.show.source.folderId, rel: pick.f.rel });
+  return res.ok ? { url: res.url, title: pick.f.title, key: pick.f.rel, showId: pick.show.id } : null;
+}
+
+// Onda 2.0 avait UN dossier de musique dans ses réglages : il devient une
+// source « Musique ».
+function migrateMusicFolder() {
+  const s = state.settings;
+  if (!s.musicFolderId) return;
+  if (!state.shows.some((x) => x.source.folderId === s.musicFolderId)) {
+    const show = normalizeShow({ name: s.musicFolderName || 'Ma musique', category: 'music', color: '#8b5cf6', source: { kind: 'folder', folderId: s.musicFolderId, folderName: s.musicFolderName, mode: 'random' } }, () => newId('s'));
+    if (show) state.shows.push(show);
+  }
+  state.settings = normalizeSettings({ ...s, musicFolderId: '', musicFolderName: '' });
+  changed();
+}
+
+// ── Magnétoscope ─────────────────────────────────────────────────────────────
+async function record(show, occ) {
+  if (recordings.has(occ.key)) return;
+  const ep = addEpisode({
+    showId: show.id,
+    occ: occ.key,
+    key: occ.key,
+    title: `${show.name} — ${new Date(occ.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`,
+    url: show.source.urls[0],
+    origin: 'recording',
+    duration: show.duration * 60,
+  });
+  recordings.set(occ.key, ep);
+  changed();
+  const res = await call('files', 'record', { url: show.source.urls[0], seconds: show.duration * 60, name: ep.id, jobId: ep.id });
+  recordings.delete(occ.key);
+  const e = episodeById(ep.id);
+  if (!e) return;
+  if (res.ok) {
+    Object.assign(e, { src: { type: 'file', file: res.file }, size: res.size, status: 'ready', progress: 1 });
+    if (state.settings.notify) call('notify', 'show', { title: 'Onda — enregistrement prêt', body: e.title, tag: `episode:${e.id}` });
+    analyse(e);
+  } else Object.assign(e, { status: 'error', error: String(res.error || 'échec').slice(0, 300) });
+  changed();
+}
+
+export function stopRecording(key) {
+  const ep = recordings.get(key);
+  if (ep) call('files', 'cancel', { jobId: ep.id });
+}
+
+// ── L'heure est venue ────────────────────────────────────────────────────────
+async function due(show, occ, { force = false } = {}) {
+  state.notified[occ.key] = Date.now();
+  save();
+  if (show.record) {
+    record(show, occ);
+    return;
+  }
+  // Air Focus joue : on attend la fin du Boost (au plus 3 h).
+  if (!force && state.settings.respectFocus && focus.playing && show.start !== 'auto') {
+    deferred.set(occ.key, { show, occ, until: Date.now() + 3 * 3600_000 });
+    return;
+  }
+  let episodes = [];
+  if (show.id !== MATINALE_ID && show.source.kind !== 'stream') {
+    episodes = await prepare(show, occ, { final: true }).catch(() => []);
+    // La préparation en cours n'était qu'un essai (sans solution de repli) :
+    // c'est l'heure, on retente pour de bon.
+    if (!episodes.length) episodes = await prepare(show, occ, { final: true }).catch(() => []);
+  }
+  player?.onDue(show, occ, episodes);
+}
+
+export const prefetchable = (show) => show.id !== MATINALE_ID && !show.record && show.source.kind !== 'stream';
+
+function tick() {
+  const now = Date.now();
+  const s = state.settings;
+  for (const occ of upcoming(allShows(), now - 60_000, now + 2 * DAY_MS)) {
+    const show = showById(occ.showId);
+    if (!show) continue;
+    const prefetchAt = occ.at - s.prefetchMinutes * 60_000;
+    if (prefetchable(show) && prefetchAt <= now && !jobs.has(occ.key) && !episodesOf(occ.key).length) {
+      const check = state.checks[occ.key];
+      if (!check || (check.retryAt && check.retryAt <= now)) prepare(show, occ, { final: false }).catch(() => {});
+    }
+    // La matinale prépare les épisodes de ses émissions.
+    if (show.id === MATINALE_ID && prefetchAt <= now && !state.notified[`${occ.key}:prep`]) {
+      state.notified[`${occ.key}:prep`] = now;
+      for (const id of s.matinale.showIds) {
+        const inner = state.shows.find((x) => x.id === id);
+        if (inner && prefetchable(inner)) prepare(inner, { ...occ, key: `${occ.key}:${id}`, showId: id }).catch(() => {});
+      }
+    }
+    if (!state.notified[occ.key] && occ.at <= now) due(show, occ);
+  }
+  for (const [key, d] of deferred) {
+    if (!focus.playing || now > d.until) {
+      deferred.delete(key);
+      due(d.show, d.occ, { force: true });
+    }
+  }
+  // Surveillance des liens.
+  const today = ymd(new Date(now));
+  for (const show of state.shows) {
+    if (!show.enabled || !show.source.watch.enabled || jobs.has(`watch:${show.id}`)) continue;
+    const w = state.watch[show.id] || {};
+    if (watchDue(show.source.watch, w.at, now, s.watchMinutes, w.foundDay === today)) {
+      const job = runWatch(show).finally(() => jobs.delete(`watch:${show.id}`));
+      jobs.set(`watch:${show.id}`, job);
+    }
+  }
+  // Vérification du lendemain, chaque soir.
+  const nowHm = new Date(now).toTimeString().slice(0, 5);
+  if (s.checkAt && nowHm >= s.checkAt && state.lastEvening !== today) {
+    state.lastEvening = today;
+    checkTomorrow();
+  }
+  refillPools();
+  if (now - housekeepAt > 3600_000) {
+    housekeepAt = now;
+    cleanup();
+  }
+  state.lastCheck = now;
+  save();
+}
+
+// Ce qui est passé pendant qu'Orbit était fermé.
+function detectMissed() {
+  if (!state.settings.missed) return;
+  const now = Date.now();
+  const from = Math.max(state.lastCheck || now - 12 * 3600_000, now - 24 * 3600_000);
+  const missed = upcoming(allShows(), from, now - 60_000).filter((o) => !state.notified[o.key]);
+  for (const o of missed) state.notified[o.key] = now;
+  if (!missed.length) return;
+  state.missed = [...missed.map((o) => ({ key: o.key, showId: o.showId, at: o.at })), ...state.missed].slice(0, 20);
+  const names = [...new Set(missed.map((o) => showById(o.showId)?.name).filter(Boolean))];
+  call('notify', 'show', { title: 'Onda — émissions manquées', body: `Pendant l'absence d'Orbit : ${names.join(', ')}. Elles t'attendent dans Onda.`, tag: 'missed' });
+  for (const o of missed) {
+    const show = showById(o.showId);
+    if (show && prefetchable(show)) prepare(show, o).catch(() => {});
+  }
+  changed();
+}
+
+// ── Semaine : ce qui va passer, ce qui manque ────────────────────────────────
+// Sans rien télécharger : on regarde ce que chaque source propose et ce que la
+// règle choisirait (sans toucher à sa mémoire).
+export async function checkWeek(days = 7) {
+  const now = Date.now();
+  const occs = upcoming(allShows(), now - 3600_000, now + days * DAY_MS);
+  const rows = {};
+  const memo = new Map();
+  for (const occ of occs) {
+    const show = showById(occ.showId);
+    if (!show) continue;
+    if (show.id === MATINALE_ID) {
+      rows[occ.key] = { status: 'ok', titles: ['Météo + tes émissions'] };
+      continue;
+    }
+    if (show.source.kind === 'stream') {
+      rows[occ.key] = { status: 'live', titles: [show.record ? 'Enregistrement du direct' : 'En direct'] };
+      continue;
+    }
+    const ready = episodesOf(occ.key);
+    if (ready.length) {
+      rows[occ.key] = { status: 'ready', titles: ready.map((e) => e.title) };
+      continue;
+    }
+    const day = ymd(new Date(occ.at));
+    const target = addDays(day, show.source.dateOffset || 0);
+    if (show.source.mode === 'date' && target > ymd(new Date(now))) {
+      rows[occ.key] = { status: 'later', titles: [], reason: `l’épisode du ${target} sera cherché le jour même` };
+      continue;
+    }
+    if (!memo.has(show.id)) memo.set(show.id, await candidates(show, { maxAge: 10 * 60_000 }).catch((err) => ({ items: [], errors: [{ error: String(err.message || err) }] })));
+    const { items, errors } = memo.get(show.id);
+    const res = pickItems(items, show.source, state.memory[show.id] || emptyMemory(), day, { final: true, rand: () => 0 });
+    if (res.picks.length) rows[occ.key] = { status: res.reason === 'fallback' ? 'fallback' : 'ok', titles: res.picks.map((p) => p.title) };
+    else {
+      rows[occ.key] = {
+        status: 'missing',
+        titles: [],
+        reason: errors.length && !items.length ? `source injoignable : ${errors[0].error}` : show.source.mode === 'date' ? `aucun épisode daté du ${target}` : 'aucun épisode ne correspond',
+      };
+    }
+  }
+  state.week = { at: Date.now(), rows };
+  changed();
+  return state.week;
+}
+
+async function checkTomorrow() {
+  const week = await checkWeek(2);
+  const tomorrow = ymd(new Date(Date.now() + DAY_MS));
+  const missing = Object.entries(week.rows).filter(([key, r]) => r.status === 'missing' && key.includes(`@${tomorrow}`));
+  if (!missing.length) return;
+  const names = [...new Set(missing.map(([key]) => showById(key.split('@')[0])?.name).filter(Boolean))];
+  call('notify', 'show', {
+    title: `Onda — demain, ${missing.length > 1 ? `${missing.length} émissions n’ont` : 'une émission n’a'} rien à jouer`,
+    body: `${names.join(', ')} : à vérifier dans Onda (Semaine).`,
+    tag: 'week',
+  });
+}
+
+// ── Conservation ─────────────────────────────────────────────────────────────
+export async function cleanup(playingId = player?.playingEpisodeId?.()) {
+  const now = Date.now();
+  const keep = [playingId, ...(player?.queuedEpisodeIds?.() || [])];
+  for (const o of upcoming(allShows(), now, now + DAY_MS)) for (const e of episodesOf(o.key)) keep.push(e.id);
+  // Réserve : les morceaux les plus récents de chaque source restent ; les
+  // autres (déjà joués, remplacés) partent.
+  const poolExtra = [];
+  for (const show of state.shows.filter(isPoolShow)) {
+    const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status === 'ready')
+      .sort((a, b) => (a.poolPlays || 0) - (b.poolPlays || 0) || b.addedAt - a.addedAt);
+    const size = (POOL_SIZE[show.category] || 3) + 2;
+    mine.slice(0, size).forEach((e) => keep.push(e.id));
+    poolExtra.push(...mine.slice(size).map((e) => e.id));
+  }
+  // Réserve d'une source supprimée ou devenue émission.
+  for (const e of state.episodes) if (e.origin === 'pool' && !isPoolShow(showById(e.showId))) poolExtra.push(e.id);
+  const victims = [...retentionVictims(state.episodes.filter((e) => e.origin !== 'pool' || keep.includes(e.id)), state.settings, now, keep), ...poolExtra];
+  for (const e of state.episodes) if (e.status === 'error' && now - e.addedAt > DAY_MS) victims.push(e.id);
+  for (const id of victims) removeEpisode(id, false);
+  // Fichiers sans fiche (téléchargement interrompu, ancienne version…).
+  const listed = await call('files', 'list');
+  if (listed.ok) {
+    const used = new Set(state.episodes.filter((e) => e.src?.type === 'file').map((e) => e.src.file));
+    const busy = new Set(state.episodes.filter((e) => e.status === 'downloading').map((e) => e.id));
+    for (const f of listed.files) {
+      const id = f.file.replace(/\..*$/, '');
+      if (!used.has(f.file) && !busy.has(id) && now - f.mtime > 3600_000) call('files', 'remove', { file: f.file });
+    }
+  }
+  if (victims.length) changed();
+}
+
+export function removeEpisode(id, notify = true) {
+  const i = state.episodes.findIndex((e) => e.id === id);
+  if (i < 0) return false;
+  const [ep] = state.episodes.splice(i, 1);
+  if (ep.status === 'downloading') call('files', 'cancel', { jobId: ep.id });
+  if (ep.src?.type === 'file') call('files', 'remove', { file: ep.src.file });
+  if (notify) changed();
+  return true;
+}
+
+export const diskBytes = () => state.episodes.reduce((s, e) => s + (e.src?.type === 'file' ? e.size || 0 : 0), 0);
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+export function saveShow(raw) {
+  const clean = normalizeShow(raw, () => newId('s'));
+  if (!clean) return { ok: false, error: 'émission incomplète : nom, source et horaire sont nécessaires' };
+  const i = state.shows.findIndex((s) => s.id === clean.id);
+  if (i >= 0) {
+    // Source changée : la mémoire du choix repart de zéro.
+    if (JSON.stringify(state.shows[i].source.urls) !== JSON.stringify(clean.source.urls) || state.shows[i].source.folderId !== clean.source.folderId) delete state.memory[clean.id];
+    state.shows[i] = clean;
+  } else if (state.shows.length >= MAX_SHOWS) return { ok: false, error: 'trop d’émissions' };
+  else state.shows.push(clean);
+  sourceCache.delete(clean.id);
+  state.week = null;
+  changed();
+  return { ok: true, show: clean };
+}
+
+export function deleteShow(id) {
+  state.shows = state.shows.filter((s) => s.id !== id);
+  state.settings.matinale.showIds = state.settings.matinale.showIds.filter((x) => x !== id);
+  delete state.memory[id];
+  delete state.watch[id];
+  changed();
+  cleanup();
+}
+
+export function resetMemory(id) {
+  delete state.memory[id];
+  changed();
+}
+
+export function saveSettings(patch) {
+  state.settings = normalizeSettings({ ...state.settings, ...patch });
+  changed();
+  cleanup();
+  return state.settings;
+}
+
+// Aperçu d'une source dans l'éditeur : ce qu'elle propose, ce que la règle
+// choisirait aujourd'hui.
+export async function preview(rawSource) {
+  const show = normalizeShow({ name: 'Aperçu', source: rawSource, schedule: { days: [0, 1, 2, 3, 4, 5, 6], times: ['12:00'] } });
+  if (!show) return { ok: false, error: 'source incomplète' };
+  const res = await resolveSource(show.source, { cacheKey: null });
+  const items = applyFilters(res.items, show.source.filters);
+  const pick = pickItems(items, show.source, emptyMemory(), ymd(new Date()), { final: true, rand: () => 0 });
+  return { ok: true, total: res.items.length, items: items.slice(0, 12), errors: res.errors, title: res.title, picks: pick.picks, reason: pick.reason };
+}
+
+export async function fetchNow(showId) {
+  const show = showById(showId);
+  if (!show || !prefetchable(show)) return { ok: false, error: 'rien à récupérer pour cette émission' };
+  const now = Date.now();
+  const occ = upcoming([show], now - 12 * 3600_000, now + 8 * DAY_MS).find((o) => o.at > now - 3 * 3600_000)
+    || { showId, at: now, key: `${showId}@now-${now}`, duration: show.duration };
+  delete state.checks[occ.key];
+  const eps = await prepare(show, occ, { final: true });
+  return eps.length ? { ok: true, episodeId: eps[0].id, occ } : { ok: false, error: state.checks[occ.key]?.reason || 'rien trouvé' };
+}
+
+// « Écouter plus tard » : une adresse quelconque → l'audio dans la file.
+export async function addLink(url, title = '', { origin = 'orbit' } = {}) {
+  const href = safeUrl(url);
+  if (!href) return { ok: false, error: 'adresse invalide' };
+  if (origin === 'assistant' && isLocalAddress(href)) return { ok: false, error: 'les adresses du réseau local ne sont pas acceptées depuis l’assistant' };
+  const kind = classifyUrl(href);
+  if (kind === 'stream') return { ok: false, error: 'c’est un direct : crée plutôt une émission' };
+  let item = { key: href, title: String(title || '').slice(0, 200) || href, url: href, via: kind === 'media' ? 'media' : 'direct' };
+  if (kind === 'rss') {
+    const feed = await fetchFeed(href).catch(() => null);
+    if (!feed?.items.length) return { ok: false, error: 'ce flux ne contient aucun épisode' };
+    item = { ...feed.items[0], title: `${feed.title ? `${feed.title} — ` : ''}${feed.items[0].title}` };
+  }
+  const ep = addEpisode({ key: item.key, title: item.title, url: item.url, image: item.image || '', origin: 'link' });
+  if (!title && kind === 'media') {
+    call('media', 'title', { url: href }).then((res) => {
+      const e = episodeById(ep.id);
+      if (res.ok && res.title && e) {
+        e.title = res.title;
+        changed();
+      }
+    });
+  }
+  downloadInto(ep, item).catch(() => {});
+  return { ok: true, episodeId: ep.id };
+}
+
+export function retry(id) {
+  const ep = episodeById(id);
+  if (!ep || ep.status !== 'error' || !ep.url) return;
+  Object.assign(ep, { status: 'downloading', error: '', progress: 0 });
+  changed();
+  downloadInto(ep, { key: ep.key, url: ep.url, via: classifyUrl(ep.url) === 'media' ? 'media' : 'direct' }).catch(() => {});
+}
+
+export function importOpml(xml) {
+  const feeds = parseOpml(xml);
+  const known = new Set(state.shows.flatMap((s) => s.source.urls));
+  let added = 0;
+  for (const f of feeds) {
+    if (known.has(f.url) || state.shows.length >= MAX_SHOWS) continue;
+    // Importés EN PAUSE : il reste à choisir l'heure de chacun.
+    const show = normalizeShow({ name: f.title, source: { kind: 'rss', urls: [f.url], mode: 'new' }, schedule: { days: [1, 2, 3, 4, 5], times: ['08:00'] }, enabled: false }, () => newId('s'));
+    if (show) {
+      state.shows.push(show);
+      known.add(f.url);
+      added += 1;
+    }
+  }
+  if (added) changed();
+  return { found: feeds.length, added };
+}
+
+export const exportOpml = () => buildOpml(state.shows);
+
+export function dismissMissed(key) {
+  state.missed = key ? state.missed.filter((m) => m.key !== key) : [];
+  changed();
+}
+
+export function setChain(chainKey, value) {
+  state.settings.chains = { ...state.settings.chains, [chainKey]: value === true };
+  changed();
+}
+
+export function progress(id, position) {
+  const ep = episodeById(id);
+  if (ep) {
+    ep.position = Math.max(0, Number(position) || 0);
+    save();
+  }
+}
+
+export function listened(id) {
+  const ep = episodeById(id);
+  if (ep) {
+    ep.listenedAt = Date.now();
+    ep.position = 0;
+  }
+  changed();
+  setTimeout(() => cleanup(), 2000);
+}
+
+export async function geocode(city) {
+  const name = String(city || '').trim().slice(0, 80);
+  if (!name) return { ok: false };
+  const res = await call('net', 'fetch', { url: `https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=${encodeURIComponent(name)}`, maxBytes: 256 * 1024 });
+  if (!res.ok) return { ok: false, error: res.error };
+  try {
+    const hit = JSON.parse(res.text)?.results?.[0];
+    if (!hit) return { ok: false, error: 'ville introuvable' };
+    return { ok: true, city: hit.name, country: hit.country || '', lat: hit.latitude, lon: hit.longitude };
+  } catch {
+    return { ok: false, error: 'réponse illisible' };
+  }
+}
+
+// Ma matinale : texte d'ouverture (météo) + épisodes prêts de ses émissions.
+export async function matinalePlan() {
+  const m = state.settings.matinale;
+  let weather = '';
+  if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${m.lat}&longitude=${m.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`;
+    const res = await call('net', 'fetch', { url, maxBytes: 256 * 1024 });
+    try {
+      if (res.ok) weather = weatherSentence(JSON.parse(res.text), m.city);
+    } catch {
+      weather = '';
+    }
+  }
+  const now = Date.now();
+  const episodes = [];
+  for (const id of m.showIds) {
+    const show = state.shows.find((s) => s.id === id);
+    if (!show) continue;
+    const ready = state.episodes.find((e) => e.showId === id && e.status === 'ready' && !e.listenedAt && now - e.addedAt < 2 * DAY_MS);
+    if (ready) episodes.push({ id: ready.id, show: show.name });
+    else if (show.source.kind === 'stream') episodes.push({ stream: show.source.urls[0], show: show.name, minutes: show.duration });
+  }
+  return { weather, episodes, musicMinutes: m.musicMinutes, name: state.settings.userName };
+}
+
+// Vue calculée pour l'interface et le lecteur.
+export function view() {
+  const now = Date.now();
+  const occs = upcoming(allShows(), now - 3 * 3600_000, now + 7 * DAY_MS).map((o) => ({
+    ...o,
+    episodes: episodesOf(o.key).map((e) => e.id),
+    fetching: jobs.has(o.key),
+    recording: recordings.has(o.key),
+    check: state.checks[o.key] || null,
+  }));
+  const durations = {};
+  for (const o of occs) {
+    const ep = o.episodes.length ? episodeById(o.episodes[0]) : null;
+    if (ep?.duration) durations[o.key] = Math.ceil(ep.duration / 60);
+  }
+  return {
+    now,
+    upcoming: occs,
+    pairs: chainablePairs(occs.filter((o) => o.at > now - 3600_000), state.settings.gapMinutes, durations),
+  };
+}
+
+// ── Démarrage ────────────────────────────────────────────────────────────────
+export async function start() {
+  const t = await call('media', 'tools');
+  if (t.ok) tools = t;
+  const f = await call('focus', 'state');
+  if (f.ok) focus = f;
+  migrateMusicFolder();
+  detectMissed();
+  tick();
+  timer = setInterval(tick, TICK);
+}
+
+export function onHostEvent(ev) {
+  if (ev.type === 'focus') focus = ev.state || { playing: false };
+  if (ev.type === 'resume') tick();
+  if (ev.type === 'job') {
+    const ep = episodeById(ev.jobId);
+    if (ep && ev.total) {
+      const p = Math.min(0.99, ev.received / ev.total);
+      if (Math.abs(p - (ep.progress || 0)) > 0.02) {
+        ep.progress = p;
+        changed();
+      }
+    }
+  }
+}
+
+export const stopEngine = () => clearInterval(timer);

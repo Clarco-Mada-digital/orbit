@@ -309,7 +309,8 @@ export async function fetchMediaTitle(url, { cookies = null } = {}) {
   });
 }
 
-// Derniers éléments d'une chaîne, d'une playlist ou d'une page (Onda) :
+// Derniers éléments d'une chaîne, d'une playlist ou d'une page (apps
+// d'extension, via `media.list`) :
 // liste « à plat », sans rien télécharger. Une adresse de vidéo seule donne
 // un seul élément. → [{ url, title, published (ms ou 0), duration (s) }]
 export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) {
@@ -328,8 +329,8 @@ export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) 
     };
     const args = [
       '--flat-playlist', '--no-warnings', '--skip-download', '--ignore-errors',
-      '--playlist-end', String(Math.min(30, Math.max(1, limit))),
-      '--print', '%(webpage_url,url)s\t%(title).180s\t%(timestamp,release_timestamp,upload_date)s\t%(duration)s',
+      '--playlist-end', String(Math.min(50, Math.max(1, limit))),
+      '--print', '%(webpage_url,url)s\t%(title).180s\t%(timestamp,release_timestamp,upload_date)s\t%(duration)s\t%(thumbnails.-1.url,thumbnail)s',
     ];
     if (jar.file) args.push('--cookies', jar.file);
     args.push('--', url);
@@ -353,12 +354,14 @@ export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) 
     proc.once('error', (e) => finish(e));
     proc.once('close', () => {
       const items = output.split(/\r?\n/).filter(Boolean).map((line) => {
-        const [link, title, when, duration] = line.split('\t');
+        const [link, title, when, duration, thumb] = line.split('\t');
         let published = 0;
         if (/^\d{8}$/.test(when || '')) {
           published = Date.UTC(+when.slice(0, 4), +when.slice(4, 6) - 1, +when.slice(6, 8), 12);
         } else if (/^\d+(\.\d+)?$/.test(when || '')) published = Number(when) * 1000;
-        return { url: link, title: title || 'Sans titre', published, duration: Number(duration) || 0 };
+        // Miniature (pochette dans les apps) : https seulement.
+        const image = /^https:\/\/\S+$/.test(thumb || '') ? thumb.slice(0, 600) : '';
+        return { url: link, title: title || 'Sans titre', published, duration: Number(duration) || 0, image };
       }).filter((i) => /^https?:\/\//.test(i.url || ''));
       if (!items.length) finish(new Error((errText.match(/ERROR:.*$/m) || ['aucun élément trouvé'])[0]));
       else finish(null, items);

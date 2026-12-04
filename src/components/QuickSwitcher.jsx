@@ -44,7 +44,7 @@ import { BookOpen,
   FileText,
   FolderOpen,
   NotebookPen,
-  Radio,
+  Puzzle,
   History as HistoryIcon,
   Headphones,
 } from 'lucide-react';
@@ -60,9 +60,9 @@ import { useHistoryStore } from '../lib/historyStore';
 import { searchHistory, searchOpenPages, hostLabel, countSince } from '../lib/historySearch';
 import { searchVaultEntries } from '../lib/vaultSearch';
 import { navigateApp, getWebview } from '../lib/webviewRegistry';
-import { ondaCall } from '../lib/ondaStore';
+import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { readDrafts, newDraftId } from '../lib/drafts';
-import { openNativeApp } from '../lib/nativeApps';
+import { openNativeApp, openExtensionApp } from '../lib/nativeApps';
 import { useNotesStore, notesCall } from '../lib/notesStore';
 import { fold } from '../lib/textFold';
 
@@ -193,7 +193,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   // la palette), et notes de la bibliothèque si l'extension Notes est active.
   // Rien n'est lu tant que la palette est fermée.
   const notesEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('notes'));
-  const ondaEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('onda'));
+  const extApps = useExtensionApps((s) => s.apps);
   const [drafts] = useState(() => {
     const open = useStore.getState().flyPages;
     const openIds = new Set(open.flatMap((p) => [p.draft, p.filePath ? `file:${p.filePath}` : null]).filter(Boolean));
@@ -320,49 +320,44 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
             },
           ]
         : []),
-      ...(ondaEnabled
-        ? [
-            {
-              id: 'onda-open',
-              name: t('qs.onda'),
-              subtitle: t('qs.ondaSub'),
-              icon: <Radio size={22} />,
-              color: '#0ea5e9',
-              keywords: ['onda', 'radio', 'podcast', 'emission', 'émission', 'ecouter', 'écouter', 'programme', 'show'],
-              run: () => openNativeApp('onda'),
+      // Apps d'extension (Onda…) : l'app elle-même, puis les commandes
+      // qu'elle déclare dans son manifeste.
+      ...extApps.flatMap((app) => [
+        {
+          id: `extapp-${app.id}`,
+          name: app.title,
+          subtitle: t('qs.extApp'),
+          icon: app.icon ? <img src={app.icon} alt="" className="h-[22px] w-[22px] rounded" /> : <Puzzle size={22} />,
+          color: app.color,
+          keywords: [app.id, app.title.toLowerCase()],
+          run: () => openExtensionApp(app.id),
+        },
+        ...app.commands
+          .filter((cmd) => cmd.palette === true || (cmd.palette === 'page' && activeApp))
+          .map((cmd) => ({
+            id: `extapp-${app.id}-${cmd.id}`,
+            name: cmd.title,
+            subtitle: cmd.subtitle || app.title,
+            icon: app.icon ? <img src={app.icon} alt="" className="h-[22px] w-[22px] rounded" /> : <Puzzle size={22} />,
+            color: app.color,
+            keywords: [app.id, ...cmd.keywords],
+            run: () => {
+              let context = null;
+              if (cmd.palette === 'page') {
+                let url = '';
+                try {
+                  url = getWebview(activeApp)?.getURL?.() || '';
+                } catch {
+                  url = '';
+                }
+                if (!/^https?:/i.test(url)) return;
+                context = { url, title: '' };
+              }
+              if (cmd.open) openExtensionApp(app.id);
+              runAppCommand(app.id, cmd.id, { origin: 'palette', context });
             },
-            {
-              id: 'onda-matinale',
-              name: t('qs.ondaMatinale'),
-              subtitle: t('qs.ondaMatinaleSub'),
-              icon: <Radio size={22} />,
-              color: '#0ea5e9',
-              keywords: ['matinale', 'meteo', 'météo', 'matin', 'reveil', 'réveil', 'morning', 'onda'],
-              run: async () => (await import('../lib/ondaPlayer')).playByName('matinale'),
-            },
-            ...(activeApp
-              ? [
-                  {
-                    id: 'onda-later',
-                    name: t('qs.ondaLater'),
-                    subtitle: t('qs.ondaLaterSub'),
-                    icon: <Radio size={22} />,
-                    color: '#0ea5e9',
-                    keywords: ['ecouter plus tard', 'écouter plus tard', 'podcast', 'audio', 'onda', 'later', 'listen'],
-                    run: () => {
-                      let url = '';
-                      try {
-                        url = getWebview(activeApp)?.getURL?.() || '';
-                      } catch {
-                        url = '';
-                      }
-                      if (/^https?:/i.test(url)) ondaCall('addLink', { url });
-                    },
-                  },
-                ]
-              : []),
-          ]
-        : []),
+          })),
+      ]),
       ...drafts.map((d) => ({
         id: `draft-${d.id}`,
         name: t('qs.draft', { name: d.name }),
@@ -670,7 +665,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   }, [
     t,
     notesEnabled,
-    ondaEnabled,
+    extApps,
     drafts,
     workspaces,
     applyWorkspace,

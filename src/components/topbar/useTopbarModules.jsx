@@ -35,10 +35,12 @@ import { BookOpen,
 import { useStore, appVisibleIn } from '../../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { layoutsFor, layoutFor, areaLetter } from '../../lib/splitLayouts';
-import { loadExtensionInfo } from '../../lib/extensionInfo';
+import { loadExtensionInfo, clearExtensionInfoCache } from '../../lib/extensionInfo';
 import { usePhoneStore } from '../../lib/phoneStore';
 import { useDevToolsStore } from '../../lib/devToolsStore';
-import { openNativeApp } from '../../lib/nativeApps';
+import { openNativeApp, openExtensionApp, closeExtensionApp, NATIVE_APP_KINDS } from '../../lib/nativeApps';
+import { checkExtensionUpdates } from '../../lib/extensionAutoUpdate';
+import { useExtensionApps } from '../../lib/extensionAppsStore';
 import { useT } from '../../lib/i18n';
 import { useZoneHold } from '../../lib/autoHide';
 import { useGuestDismiss } from '../../lib/useDismiss';
@@ -322,6 +324,10 @@ export function useTopbarModules({ onOpenQuickSwitcher, onOpenVault, placement =
     useShallow((s) => ({ activeApp: s.activeApp, activeProfile: s.activeProfile, apps: s.apps, flyPages: s.flyPages, extensions: s.extensions, nativeApps: s.nativeApps, updateExtensions: s.updateExtensions, updateApp: s.updateApp, setActiveApp: s.setActiveApp, setActiveProfile: s.setActiveProfile, markAllRead: s.markAllRead, settings: s.settings, updateSettings: s.updateSettings, adjustAppZoom: s.adjustAppZoom, resetAppZoom: s.resetAppZoom, splitView: s.splitView, setSplitView: s.setSplitView, clearSplitView: s.clearSplitView, toggleSplitDirection: s.toggleSplitDirection, workspaces: s.workspaces, saveWorkspace: s.saveWorkspace, applyWorkspace: s.applyWorkspace, updateWorkspace: s.updateWorkspace, deleteWorkspace: s.deleteWorkspace })),
   );
   const t = useT();
+  // App d'extension affichée et son zoom (les boutons de zoom la suivent).
+  const extAppOpen = useExtensionApps((s) => s.open);
+  const extZoom = useExtensionApps((s) => s.zoom);
+  const extApps = useExtensionApps((s) => s.apps);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   // Le bouton Téléphone n'existe que si son extension est installée, et son
   // badge compte les notifications du mobile poussées par le main process.
@@ -561,6 +567,15 @@ const app = apps.find((a) => a.id === activeApp)
         setExtMenu(null);
         return;
       }
+      // App portée par l'extension (Onda…) : la cliquer l'affiche, ou la
+      // referme si elle l'est déjà.
+      if (resolu?.app) {
+        if (useExtensionApps.getState().open === resolu.app) closeExtensionApp();
+        else openExtensionApp(resolu.app);
+        setShowExtsPopover(false);
+        setExtMenu(null);
+        return;
+      }
       // Action dans la page (Sticky Notes, Color Picker…) : on la déclenche
       // par le protocole DOM du menu contextuel, qui traverse le monde isolé
       // du content script. Remplace le bouton flottant que chacune posait en
@@ -771,7 +786,22 @@ const app = apps.find((a) => a.id === activeApp)
             </div>
           </Fragment>
         );
-      case 'appTitle':
+      case 'appTitle': {
+        // App d'extension affichée : c'est son nom et son icône qu'on montre,
+        // pas ceux de la page cachée dessous.
+        const extApp = extAppOpen ? extApps.find((a) => a.id === extAppOpen) : null;
+        if (extApp) {
+          return (
+            <Fragment key={key}>
+              <div className="flex items-center gap-2 min-w-0 app-drag">
+                <div className="w-6 h-6 rounded-md bg-bg-elevated border border-border flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {extApp.icon ? <img src={extApp.icon} alt="" className="w-4 h-4 rounded" /> : <Puzzle size={14} />}
+                </div>
+                <span className="text-sm font-medium truncate max-w-[200px]">{extApp.title}</span>
+              </div>
+            </Fragment>
+          );
+        }
         return (
           <Fragment key={key}>
             {app && (
@@ -786,7 +816,9 @@ const app = apps.find((a) => a.id === activeApp)
             )}
           </Fragment>
         );
+      }
       case 'address': {
+        if (extAppOpen) return <Fragment key={key} />;
         // L'adresse de la page affichée, comme la barre d'un navigateur. Un
         // clic ouvre la boîte « Modifier l'adresse » (la même qu'Alt+L).
         const url = app?.url || app?.homeUrl || '';
@@ -808,6 +840,30 @@ const app = apps.find((a) => a.id === activeApp)
         );
       }
       case 'zoom':
+        // App d'extension affichée (Onda…) : les boutons règlent SON zoom.
+        if (extAppOpen) {
+          const z = extZoom[extAppOpen] || 1;
+          const ext = useExtensionApps.getState();
+          return (
+            <Fragment key={key}>
+              <div className="flex items-center gap-0.5 flex-shrink-0 app-no-drag">
+                <button onClick={() => ext.adjustZoom(extAppOpen, -0.1)} className="btn-icon w-8 h-8" title={t('tb.zoomOut')}>
+                  <ZoomOut size={16} />
+                </button>
+                <button
+                  onClick={() => ext.setZoom(extAppOpen, 1)}
+                  className="text-xs font-medium min-w-[44px] px-1 py-1 text-center rounded hover:bg-bg-hover transition-colors"
+                  title={t('tb.zoomReset')}
+                >
+                  {Math.round(z * 100)}%
+                </button>
+                <button onClick={() => ext.adjustZoom(extAppOpen, 0.1)} className="btn-icon w-8 h-8" title={t('tb.zoomIn')}>
+                  <ZoomIn size={16} />
+                </button>
+              </div>
+            </Fragment>
+          );
+        }
         return (
           <Fragment key={key}>
             {activeApp && (
@@ -971,6 +1027,37 @@ const app = apps.find((a) => a.id === activeApp)
                           <div className="text-xs text-text-muted">v{extMenu.ext.version}</div>
                         </div>
                       </div>
+                      {/* Ancienne extension « interrupteur » dont Orbit n'a plus le
+                          code (Onda 1 → Onda 2 porte tout son code) : on le dit, et
+                          on propose la mise à jour au lieu d'un menu sans issue. */}
+                      {extMenu.info?.nativeApp && !NATIVE_APP_KINDS.includes(extMenu.info.nativeApp) && !extMenu.info.app ? (
+                        <div className="px-4 py-3 border-b border-border text-xs text-text-secondary space-y-2">
+                          <p>Cette version ne fonctionne plus avec cet Orbit : son code est maintenant dans l’extension elle-même.</p>
+                          <button
+                            type="button"
+                            className="btn btn-primary w-full justify-center text-xs"
+                            onClick={async () => {
+                              const name = extMenu.ext.name;
+                              setExtMenu(null);
+                              const done = await checkExtensionUpdates({ force: true });
+                              // Mise à jour faite (maintenant ou juste avant) : on ouvre l'app.
+                              clearExtensionInfoCache();
+                              const updated = useStore.getState().extensions.find((e) => e.name === name);
+                              const fresh = updated ? await loadExtensionInfo(updated) : null;
+                              if (fresh?.app && openExtensionApp(fresh.app)) return;
+                              if (!done.length) {
+                                try {
+                                  new Notification('Mise à jour introuvable', { body: 'Installez la nouvelle version depuis Réglages → Extensions.' });
+                                } catch {
+                                  /* notifications indisponibles */
+                                }
+                              }
+                            }}
+                          >
+                            Mettre à jour maintenant
+                          </button>
+                        </div>
+                      ) : null}
                       <div className="py-1">
                         {extMenu.info?.hasOptions && (
                           <button

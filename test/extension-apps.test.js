@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseAppManifest, hasPermission, safeFileName, safeRelPath, parseRange, normalizeStatus, normalizePrompt, audioExtFrom,
+  parseAudioAnalysis, firstPlaylistUrl,
+} from '../src/lib/extensionApps.js';
+import { planExtensionUpdates } from '../src/lib/extensionCatalog.js';
+import { validateAction, ACTION_TYPES, LEGACY_ACTIONS } from '../src/lib/automations.js';
+import { validateToolCall } from '../src/lib/orbitTools.js';
+
+// Apps d'extension : le code est dans le ZIP, Orbit prête des outils
+// génériques. Ce qui se décide ici est de la sécurité (chemins, permissions).
+
+const manifest = (orbit) => ({ name: 'Demo', version: '1.0.0', orbit });
+
+test('manifeste : une app valide, ses permissions et contributions', () => {
+  const app = parseAppManifest(manifest({
+    app: { id: 'demo', page: 'app.html', background: true },
+    permissions: ['net', 'files', 'root', 'net'],
+    contributes: {
+      commands: [{ id: 'go', title: 'Démo — go', palette: true, context: ['link', 'evil'] }, { id: '../x', title: 'mauvais' }],
+      tools: [{ name: 'demo', description: 'd', parameters: { type: 'object', properties: {} } }, { name: 'Bad Name', description: 'd', parameters: { type: 'object' } }],
+    },
+  }));
+  assert.equal(app.id, 'demo');
+  assert.deepEqual(app.permissions, ['net', 'files']);
+  assert.equal(app.commands.length, 1);
+  assert.deepEqual(app.commands[0].context, ['link']);
+  assert.equal(app.tools.length, 1);
+  assert.equal(app.title, 'Demo');
+  assert.ok(hasPermission(app, 'data'));
+  assert.ok(hasPermission(app, 'app'));
+  assert.ok(hasPermission(app, 'net'));
+  assert.ok(!hasPermission(app, 'tts'));
+});
+
+test('manifeste : page ou identifiant douteux → pas d’app', () => {
+  assert.equal(parseAppManifest(manifest({ app: { id: 'demo', page: '../../etc/passwd' } })), null);
+  assert.equal(parseAppManifest(manifest({ app: { id: 'demo', page: 'https://evil.com/a.html' } })), null);
+  assert.equal(parseAppManifest(manifest({ app: { id: 'Demo!', page: 'app.html' } })), null);
+  assert.equal(parseAppManifest(manifest({ nativeApp: 'phone' })), null);
+  assert.equal(parseAppManifest({}), null);
+});
+
+test('noms de fichiers et chemins relatifs sûrs', () => {
+  assert.equal(safeFileName('e123'), 'e123');
+  assert.equal(safeFileName('a.mp3'), 'a.mp3');
+  for (const bad of ['', '..', '../x', 'a/b', '.cache', 'a b', 'x\\y']) assert.equal(safeFileName(bad), null, bad);
+  assert.equal(safeRelPath('Jazz/morceau.mp3'), 'Jazz/morceau.mp3');
+  assert.equal(safeRelPath('../secret'), null);
+  assert.equal(safeRelPath('a/../../b'), null);
+  assert.equal(safeRelPath(''), null);
+});
+
+test('requêtes partielles (Range)', () => {
+  assert.deepEqual(parseRange('bytes=0-99', 1000), { start: 0, end: 99 });
+  assert.deepEqual(parseRange('bytes=900-', 1000), { start: 900, end: 999 });
+  assert.deepEqual(parseRange('bytes=-100', 1000), { start: 900, end: 999 });
+  assert.equal(parseRange('bytes=2000-', 1000), 'invalid');
+  assert.equal(parseRange('', 1000), null);
+});
+
+test('mini-lecteur et cartes : nettoyés avant affichage', () => {
+  const st = normalizeStatus({ title: 'Épisode\n1', playing: true, actions: [{ id: 'toggle', icon: 'pause' }, { id: 'x y', label: 'bad' }, { id: 'n', icon: 'nope' }] });
+  assert.equal(st.title, 'Épisode 1');
+  assert.deepEqual(st.actions.map((a) => a.id), ['toggle']);
+  assert.equal(normalizeStatus({ title: '' }), null);
+  const p = normalizePrompt({ id: 'p1', title: 'C’est l’heure', actions: [{ id: 'listen', label: 'Écouter', primary: true }], timeout: 99999 });
+  assert.equal(p.timeout, 3600);
+  assert.equal(normalizePrompt({ id: 'a:b', title: 'x' }), null);
+});
+
+test('audio : extension, analyse ffmpeg, listes de lecture', () => {
+  assert.equal(audioExtFrom('https://a.com/x.MP3?x=1'), 'mp3');
+  assert.equal(audioExtFrom('https://a.com/x', 'audio/mp4'), 'm4a');
+  const a = parseAudioAnalysis('Duration: 00:01:30.00\n[silencedetect] silence_start: 10\n[silencedetect] silence_end: 15\nmean_volume: -18.5 dB');
+  assert.equal(a.duration, 90);
+  assert.equal(a.meanDb, -18.5);
+  assert.deepEqual(a.silences, [[10, 15]]);
+  assert.equal(firstPlaylistUrl('[playlist]\nFile1=https://radio.example/live\n'), 'https://radio.example/live');
+});
+
+test('mise à jour automatique : seulement les extensions installées, plus récentes, compatibles', () => {
+  const catalog = [
+    { file: 'onda.zip', name: 'Onda', version: '2.0.0', minOrbitVersion: '1.25.0' },
+    { file: 'notes.zip', name: 'Notes', version: '1.0.0' },
+    { file: 'new.zip', name: 'Nouvelle', version: '1.0.0' },
+    { file: 'future.zip', name: 'Future', version: '9.0.0', minOrbitVersion: '9.0.0' },
+  ];
+  const installed = [{ name: 'Onda', version: '1.0.0' }, { name: 'Notes', version: '1.0.0' }, { name: 'Future', version: '1.0.0' }];
+  assert.deepEqual(planExtensionUpdates(catalog, installed, '1.25.0').map((e) => e.name), ['Onda']);
+  // Orbit trop ancien : on attend sa mise à jour.
+  assert.deepEqual(planExtensionUpdates(catalog, installed, '1.24.0'), []);
+  // Une app qui joue : on repasse plus tard.
+  assert.deepEqual(planExtensionUpdates(catalog, installed, '1.25.0', ['Onda']), []);
+});
+
+test('automatisations : commande d’app, anciennes actions d’Onda encore valides', () => {
+  assert.equal(validateAction({ type: 'appCommand', appId: 'onda', command: 'matinale' }), null);
+  assert.equal(validateAction({ type: 'appCommand', appId: '', command: 'x' }), 'auto.err.appCommand');
+  assert.equal(validateAction({ type: 'ondaMatinale' }), null);
+  assert.ok(ACTION_TYPES.includes('appCommand'));
+  assert.ok(!ACTION_TYPES.includes('ondaMatinale'));
+  assert.deepEqual(LEGACY_ACTIONS.ondaStop, ['onda', 'stop']);
+});
+
+test('assistant : outils génériques des apps d’extension', () => {
+  assert.ok(validateToolCall('list_extension_apps', {}).ok);
+  assert.ok(validateToolCall('extension_app', { app: 'onda', tool: 'onda', args: { action: 'list' } }).ok);
+  assert.ok(!validateToolCall('extension_app', { tool: 'onda' }).ok);
+  assert.ok(!validateToolCall('onda', { action: 'list' }).ok);
+});

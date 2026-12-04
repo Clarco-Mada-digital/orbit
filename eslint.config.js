@@ -113,6 +113,16 @@ export default [
     },
   },
 
+  // --- Apps d'extension (page complète en modules ES, voir guide §5) --------
+  {
+    files: ['electron/extensions/onda/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'module',
+      globals: { ...globals.browser },
+    },
+  },
+
   // --- Tests ---------------------------------------------------------------
   {
     files: ['test/**/*.js'],

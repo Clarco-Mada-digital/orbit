@@ -30,6 +30,7 @@ import {
   rulesForEvent,
   dueTimeRules,
   dueIntervalRules,
+  LEGACY_ACTIONS,
 } from './automations.js';
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -144,11 +145,12 @@ export function createAutomationRunner(api, { cooldownMs = 3000, onLog = () => {
         st.updateSettings({ dnd: Boolean(action.on) });
         return null;
       case 'ondaMatinale':
-      case 'ondaStop': {
-        if (!(st.nativeApps || []).includes('onda')) return 'auto.err.ondaOff';
-        const player = await import('./ondaPlayer.js');
-        if (action.type === 'ondaStop') player.stop();
-        else await player.playByName('matinale');
+      case 'ondaStop':
+      case 'appCommand': {
+        const [appId, command] = LEGACY_ACTIONS[action.type] || [action.appId, action.command];
+        if (!api.appCommand) return 'auto.err.appOff';
+        const res = await api.appCommand(appId, command);
+        if (res?.error === 'app-not-installed') return 'auto.err.appOff';
         return null;
       }
       case 'notify':

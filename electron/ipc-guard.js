@@ -38,6 +38,12 @@ const GUEST_CHANNELS = new Set([
   'tts:pageInfo',
   'tts:pageInfoAsync',
   'tts:page',
+  // Pont des apps d'extension (Onda…), posé par extension-app-preload.cjs
+  // dans LEUR page seulement. Le handler (extension-apps.js) vérifie lui-même
+  // l'origine de chaque appel : le cadre principal d'une page
+  // chrome-extension:// d'une app installée — un site tiers reçoit
+  // « forbidden », et chaque outil exige sa permission dans le manifeste.
+  'orbit-app:call',
 ]);
 
 // Ces deux canaux sont en LECTURE SEULE et ne portent aucun secret : l'un

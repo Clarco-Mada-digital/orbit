@@ -19,11 +19,10 @@
 // d'exception : le résultat repart vers un modèle, qui doit pouvoir lire
 // l'échec et se corriger.
 // ---------------------------------------------------------------------------
-import { validateToolCall, safeWebUrl } from './orbitTools.js';
+import { validateToolCall, safeWebUrl, checkValue } from './orbitTools.js';
 import { readPageScript, clickScript, fillScript } from './pageActions.js';
 import { validateAutomation } from './automations.js';
 import { searchHistory } from './historySearch.js';
-import { isLocalAddress } from './onda.js';
 
 const fail = (error) => ({ ok: false, error });
 const done = (result) => ({ ok: true, result });
@@ -210,39 +209,28 @@ export function createOrbitToolExecutor(api) {
       return done('note created');
     },
 
-    async onda({ action, name, url, at, days, record, minutes }) {
-      if (!api.onda) return fail('the Onda extension is not enabled in Orbit');
-      if (action === 'list') {
-        const st = await api.onda.call('state');
-        if (!st || st.reason) return fail(st?.reason === 'disabled' ? 'the Onda extension is not enabled in Orbit' : 'Onda is not available');
-        const showName = (id) => (id === 'matinale' ? 'Ma matinale' : st.shows.find((s) => s.id === id)?.name || id);
-        return done({
-          upcoming: st.upcoming.slice(0, 15).map((o) => ({ show: showName(o.showId), at: new Date(o.at).toISOString() })),
-          ready: st.episodes.filter((e) => e.status === 'ready' && !e.listenedAt).slice(0, 15).map((e) => e.title),
-          shows: st.shows.map((s) => ({ name: s.name, type: s.source.type, at: s.at, days: s.days })),
-        });
-      }
-      if ((action === 'schedule' || action === 'listen_later') && url && isLocalAddress(url)) {
-        return fail('local network addresses are not allowed from the assistant; the user can add them in Onda');
-      }
-      if (action === 'schedule') {
-        if (!name || !url || !/^\d{1,2}:\d{2}$/.test(String(at || ''))) return fail('schedule needs name, url and at (HH:MM)');
-        const res = await api.onda.call('saveShow', {
-          show: { name, source: { url }, at, days: Array.isArray(days) && days.length ? days : [0, 1, 2, 3, 4, 5, 6], record: record === true, duration: minutes || 60 },
-        });
-        if (res?.reason === 'disabled') return fail('the Onda extension is not enabled in Orbit');
-        return res?.ok ? done(`show scheduled: ${res.show.name} at ${res.show.at} (${res.show.source.type})`) : fail(`could not schedule: ${res?.reason || 'invalid'}`);
-      }
-      if (action === 'listen_later') {
-        if (!url) return fail('listen_later needs url');
-        const res = await api.onda.call('addLink', { url });
-        return res?.ok ? done('added to the Onda queue; the audio is being fetched') : fail(res?.reason === 'stream' ? 'this is a live stream: schedule it instead' : `could not add: ${res?.reason || 'invalid'}`);
-      }
-      if (action === 'play') {
-        const res = await api.onda.play(String(name || ''));
-        return res?.ok ? done(`playing ${res.title}`) : fail(res?.reason || 'no show with that name');
-      }
-      return fail('unknown action');
+    // Apps d'extension (Onda…) : leurs outils sont décrits par leur manifeste
+    // et exécutés par leur page ; Orbit ne fait que valider et transmettre.
+    async list_extension_apps() {
+      const apps = api.extensionApps?.list?.() || [];
+      return done(apps.map((app) => ({
+        app: app.id,
+        title: app.title,
+        tools: app.tools.map((tool) => ({ tool: tool.name, description: tool.description, args: tool.parameters })),
+      })));
+    },
+
+    async extension_app({ app, tool, args }) {
+      const entry = (api.extensionApps?.list?.() || []).find((a) => a.id === app);
+      if (!entry) return fail(`no extension app “${String(app).slice(0, 40)}”; call list_extension_apps`);
+      const spec = entry.tools.find((t) => t.name === tool);
+      if (!spec) return fail(`app ${entry.id} has no tool “${String(tool).slice(0, 40)}”; call list_extension_apps`);
+      const params = args && typeof args === 'object' ? args : {};
+      const err = checkValue(spec.parameters, params, 'args');
+      if (err) return fail(err);
+      const res = await api.extensionApps.call(entry.id, spec.name, params);
+      if (!res || res.ok === false) return fail(String(res?.error || res?.reason || 'the app did not answer'));
+      return done(res.result ?? res);
     },
 
     async focus_boost({ action, boostId, minutes }) {

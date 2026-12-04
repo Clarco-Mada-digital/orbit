@@ -1,15 +1,91 @@
 {
   "manifest_version": 3,
   "name": "Onda",
-  "version": "1.0.0",
-  "description": "Tes émissions, à l'heure : podcasts, chaînes YouTube & co, radios en direct. Onda récupère l'épisode à l'avance, te prévient à l'heure prévue et le lance d'un clic ; enchaîne deux émissions proches avec de la musique, compose « Ma matinale » (météo + émissions), enregistre les directs et ne garde rien plus longtemps que voulu.",
+  "version": "2.2.0",
+  "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Choix de l'épisode comme une radio (par date, dans l'ordre, au hasard sans répétition…), surveillance des liens, vérification de la semaine, Ma matinale, enchaînements en musique au choix, magnétoscope — et rien n'est gardé plus longtemps que voulu.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
   "icons": {
     "128": "icon128.png"
   },
   "orbit": {
-    "nativeApp": "onda",
-    "minOrbitVersion": "1.24.0"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "onda",
+      "page": "app.html",
+      "title": "Onda",
+      "background": true,
+      "color": "#0ea5e9"
+    },
+    "permissions": ["net", "media", "files", "folders", "dialog", "notify", "tts", "focus"],
+    "contributes": {
+      "commands": [
+        {
+          "id": "later",
+          "title": "Onda — écouter plus tard",
+          "subtitle": "Onda récupère l’audio de la page affichée",
+          "keywords": ["écouter plus tard", "ecouter plus tard", "podcast", "audio", "later", "listen"],
+          "palette": "page",
+          "context": ["link", "page"]
+        },
+        {
+          "id": "matinale",
+          "title": "Onda — Ma matinale maintenant",
+          "subtitle": "Météo et tes émissions du matin",
+          "keywords": ["matinale", "météo", "meteo", "matin", "réveil", "reveil"],
+          "palette": true,
+          "automation": true
+        },
+        {
+          "id": "toggle",
+          "title": "Onda — lecture / pause",
+          "keywords": ["pause", "lecture", "play"],
+          "palette": true,
+          "automation": true
+        },
+        {
+          "id": "next",
+          "title": "Onda — suivant",
+          "keywords": ["suivant", "next"],
+          "automation": true
+        },
+        {
+          "id": "stop",
+          "title": "Onda — arrêter la lecture",
+          "keywords": ["stop", "arrêter", "arreter"],
+          "palette": true,
+          "automation": true
+        },
+        {
+          "id": "checkWeek",
+          "title": "Onda — vérifier la semaine",
+          "subtitle": "Ce qui passera, et ce qui manque",
+          "keywords": ["semaine", "vérifier", "programme", "planning"],
+          "palette": true,
+          "automation": true,
+          "open": true
+        }
+      ],
+      "tools": [
+        {
+          "name": "onda",
+          "description": "The user's shows played at a set time (podcast RSS, YouTube channels/playlists and other links, live radio, local folders). list = upcoming shows, episodes ready, shows and their rules; schedule = add a show at a time on given days; listen_later = fetch the audio of a link into the queue; play = play now the show named in name (or Ma matinale with name \"matinale\"); stop = stop playback.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "action": { "type": "string", "enum": ["list", "schedule", "listen_later", "play", "stop"] },
+              "name": { "type": "string", "maxLength": 80, "description": "Show name." },
+              "url": { "type": "string", "maxLength": 2000, "description": "https:// address of the source (schedule, listen_later)." },
+              "at": { "type": "string", "maxLength": 5, "description": "Time HH:MM (schedule)." },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "maxItems": 7, "description": "0 = Sunday … 6 = Saturday; omit for every day." },
+              "record": { "type": "boolean", "description": "Live stream only: record it instead of notifying." },
+              "minutes": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Live stream duration." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
   }
 }

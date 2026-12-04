@@ -1004,43 +1004,64 @@ sauvegardent avec le reste et s’ouvrent avec n’importe quel éditeur.
 
 ### Onda — vos émissions, à l’heure (extension)
 
-L’extension **Onda** (Réglages → Extensions, puis **Ouvrir** ; ou **Alt+K** →
-« Onda ») n’est pas une radio qui tourne en continu : vous choisissez ce que
-vous voulez écouter et quand, Onda le **récupère à l’avance** et vous
-**prévient à l’heure** — un clic sur la notification lance la lecture.
+L’extension **Onda** (Réglages → Extensions, puis **Ouvrir** ; un clic sur son
+icône dans la barre ; ou **Alt+K** → « Onda ») n’est pas une radio qui tourne
+en continu : vous choisissez ce que vous voulez écouter et quand, Onda le
+**récupère à l’avance** et vous **prévient à l’heure** — ou le lance tout seul.
+Tout son code est dans l’extension : elle se met à jour d’elle-même, sans
+attendre une version d’Orbit, et la désinstaller efface ses fichiers.
 
-- **Émissions** : un podcast (flux RSS), une chaîne ou playlist YouTube, une
-  page Facebook, une radio en direct (`.m3u`, `.pls`, flux), un fichier audio.
-  Bouton **Tester** pour vérifier la source ; **Importer OPML** reprend les
-  abonnements d’une autre app de podcasts (en pause, à vous de choisir l’heure). Jours de la semaine ou date
-  unique, heure, et quel épisode : *le plus récent*, *celui du jour* ou
-  *seulement un nouveau*.
-- **Enchaîner** : deux émissions à moins de 20 min d’écart (réglable) ? À la
-  fin de la première, Onda propose de **mettre de la musique** jusqu’à la
-  suivante (Oui, Non, Toujours, Jamais pour ces deux) — musique générée, votre
-  dossier de musique ou une webradio ; la suivante démarre seule à l’heure.
-- **Ma matinale** : bonjour, date et météo (Open-Meteo, votre ville) lus par
-  la voix d’Orbit, puis vos émissions du matin, puis un peu de musique.
-- **Mode réveil** (par émission ou pour la matinale) : lecture automatique,
-  le volume monte doucement.
-- **Magnétoscope** : un direct peut être **enregistré** pendant sa durée au
-  lieu d’être annoncé, pour l’écouter plus tard.
-- **Écouter plus tard** : clic droit sur un lien ou une page → « Onda —
-  écouter plus tard », ou **Alt+K** → « Écouter cette page plus tard ».
-- **Lecture** : reprise à la seconde près, vitesse 0,8× à 2×, saut des
-  silences et volume égalisé (si ffmpeg est installé), touches média,
-  mini-lecteur quand Onda est fermée, **minuterie de sommeil** (15 à 90 min
-  ou fin de l’épisode).
-- **Manquées** : Orbit était fermé à l’heure prévue ? L’onglet Aujourd’hui les
-  propose à l’ouverture. Pendant un Boost **Air Focus**, la notification
-  attend la fin du Boost.
-- **Conservation** : ce n’est pas une radio, rien n’est gardé longtemps —
-  supprimé après écoute ou au bout de 1 à 30 jours, avec un plafond de place.
-  Un épisode **épinglé** n’est jamais supprimé.
+- **Sources** : *Liens en ligne* (plusieurs par émission : chaînes, playlists
+  ou vidéos YouTube, Facebook, SoundCloud, Mixcloud, Vimeo… — plus de mille
+  sites via yt-dlp —, fichiers audio, flux RSS), *Podcast*, *Dossier* de
+  l’ordinateur (lu sur place, jamais copié ni supprimé) ou *Radio en direct*.
+  **Tester la source** montre ce qu’elle propose et ce qu’Onda choisirait
+  aujourd’hui.
+- **Catégories** (comme dans Ondaria) : *Émission* (à heure fixe),
+  *Musique* (une réserve jouée entre deux émissions — dossier, chaînes,
+  playlists…, sans horaire obligatoire), *Jingle* (avant chaque émission, si
+  activé dans les Réglages) ou *Autre*. L’onglet **Émissions** filtre par
+  catégorie.
+- **Quel épisode** : *le nouveau* (jamais pris), *le plus récent*, *par date*
+  (dans le titre ou le nom du fichier — 04/12/2026, 04122026, « 4 décembre
+  2026 »… —, avec décalage pour une rediffusion de la veille), *dans l’ordre*
+  (épisode 1, 2, 3…, position mémorisée), *au hasard sans répétition*, *le
+  plus ancien*, *alphabétique* ou *toujours le même*. Plusieurs épisodes à la
+  suite, le même toute la journée ou plusieurs passages, et une solution si
+  rien ne correspond (ne rien jouer, le plus récent, au hasard, lien de
+  secours). **Filtres** : mots à trouver ou à exclure, âge maximum, durée.
+- **Surveillance** : Onda regarde la source régulièrement (toutes les 30 min
+  à une fois par semaine, certains jours, entre deux heures, une publication
+  par jour) et rapatrie les nouveautés dans **À écouter**.
+- **Horaire** : jours et une ou plusieurs heures, **heures selon le jour**,
+  dates précises, période de validité.
+- **Au moment venu** : *me demander* (carte « C’est l’heure » dans Orbit et
+  notification), *lancer tout seul* (en fondu, comme un réveil), *après ce
+  qui joue*, ou *dans la file*.
+- **Semaine** : les 7 prochains jours, avec pour chaque passage ce qui sera
+  joué — et ce qui **manque**. Chaque soir (20 h par défaut), Onda vérifie le
+  lendemain et vous prévient si une émission n’a rien à jouer.
+- **Enchaîner** (jamais obligatoire) : deux émissions proches ? À la fin de
+  la première, Onda propose de la musique jusqu’à la suivante (Oui, Non,
+  Toujours, Jamais pour ces deux) — vos sources *Musique*, une musique
+  composée par Onda ou une webradio.
+- **Ma matinale** : bonjour, date et météo (Open-Meteo) lus par la voix
+  d’Orbit, puis vos émissions du matin, puis un peu de musique.
+- **Magnétoscope** : un direct peut être **enregistré** au lieu d’être annoncé.
+- **Écouter plus tard** : clic droit sur un lien ou une page, **Alt+K**, ou le
+  champ en haut de « À écouter ».
+- **Lecture** : reprise à la seconde, vitesse, saut des silences et volume
+  égalisé (avec ffmpeg), touches média, **minuterie de sommeil**, zoom
+  d’Orbit (Ctrl +/−, Ctrl + molette, boutons de la barre), et un
+  mini-lecteur dans Orbit quand Onda est fermée — la lecture continue.
+- **Conservation** : rien n’est gardé longtemps — après écoute ou 1 à 30
+  jours, avec un plafond de place. Un épisode **gardé** (épingle) ne part
+  jamais.
 
 L’assistant connaît Onda (« programme ce podcast à 7 h en semaine », « ajoute
-cette vidéo à Onda »), et deux actions d’automatisation existent : **Onda :
-lancer Ma matinale** et **Onda : arrêter la lecture**.
+cette vidéo à Onda »). Dans les automatisations, l’action **Commande d’une app
+d’extension** propose *Ma matinale*, *lecture / pause*, *suivant*, *arrêter* et
+*vérifier la semaine*.
 
 ## 9. Confidentialité et sécurité
 

@@ -53,12 +53,17 @@ export const ACTION_SPECS = {
   setThemeMode: { mode: 'themeMode' },
   setDnd: { on: 'bool' },
   notify: { title: 'text', body: 'text?' },
-  // Onda (extension) : lancer Ma matinale, couper la lecture.
+  // Commande déclarée par une app d'extension (`orbit.contributes.commands`,
+  // `automation: true`) : Onda « lancer Ma matinale »…
+  appCommand: { appId: 'extApp', command: 'text' },
+  // Anciennes actions d'Onda, d'avant son passage en app d'extension : encore
+  // valides (exécutées comme appCommand), plus proposées.
   ondaMatinale: {},
   ondaStop: {},
   wait: { seconds: 'seconds' },
 };
-export const ACTION_TYPES = Object.keys(ACTION_SPECS);
+export const LEGACY_ACTIONS = { ondaMatinale: ['onda', 'matinale'], ondaStop: ['onda', 'stop'] };
+export const ACTION_TYPES = Object.keys(ACTION_SPECS).filter((type) => !LEGACY_ACTIONS[type]);
 
 export const ACTIVE_APP = '@active';
 export const MAX_ACTIONS = 20;
@@ -201,6 +206,10 @@ export function validateAction(action) {
       return ['dark', 'light', 'auto'].includes(action.mode) ? null : 'auto.err.theme';
     case 'notify':
       return String(action.title || '').trim() ? null : 'auto.err.notify';
+    case 'appCommand':
+      return /^[a-z][a-z0-9-]{1,39}$/.test(String(action.appId || '')) && /^[A-Za-z][\w-]{0,39}$/.test(String(action.command || ''))
+        ? null
+        : 'auto.err.appCommand';
     case 'wait': {
       const s = Number(action.seconds);
       return Number.isFinite(s) && s >= 1 && s <= MAX_WAIT_SECONDS ? null : 'auto.err.wait';

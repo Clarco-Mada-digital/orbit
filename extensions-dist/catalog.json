@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-04T09:13:44.282Z",
+  "generatedAt": "2026-12-04T13:36:49.628Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -45,12 +45,12 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "1.0.0",
-      "description": "Tes émissions, à l'heure : podcasts, chaînes YouTube & co, radios en direct. Onda récupère l'épisode à l'avance, te prévient à l'heure prévue et le lance d'un clic ; enchaîne deux émissions proches avec de la musique, compose « Ma matinale » (météo + émissions), enregistre les directs et ne garde rien plus longtemps que voulu.",
-      "nativeApp": "onda",
-      "minOrbitVersion": "1.24.0",
-      "size": 12415,
-      "sha256": "a2a4bf2ae399e1f9e1626b3fc6b4e3544d422b9dcc138ba236c2662ba076cd42"
+      "version": "2.2.0",
+      "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Choix de l'épisode comme une radio (par date, dans l'ordre, au hasard sans répétition…), surveillance des liens, vérification de la semaine, Ma matinale, enchaînements en musique au choix, magnétoscope — et rien n'est gardé plus longtemps que voulu.",
+      "nativeApp": null,
+      "minOrbitVersion": "1.25.0",
+      "size": 78563,
+      "sha256": "7784d46c429d39f9faf1554a51aa1dabed9b0d8dd1c71b834f1e1f323399bd29"
     },
     {
       "file": "orbit-api.zip",

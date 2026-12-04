@@ -152,7 +152,7 @@
       "src/lib/sensitive.js",
       "src/lib/aiProviders.js",
       "src/lib/orbitTools.js",
-      "src/lib/onda.js",
+      "src/lib/extensionApps.js",
       "src/lib/loadFailure.js",
       "src/lib/backupCategories.js",
       "src/lib/privateNetwork.js",

@@ -51,7 +51,7 @@ import * as mouseGestures from './mouse-gestures.js';
 import * as pageTranslate from './page-translate.js';
 import * as themeStore from './theme-store.js';
 import { createNotesLibrary } from './notes-library.js';
-import { createOnda } from './onda.js';
+import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
 import { pickVoiceFor, baseLang } from './voice-pick.js';
@@ -745,119 +745,72 @@ const notesLib = () => {
 const notesAllowed = () => !nativeAppsKnown || nativeAppKinds.has('notes');
 
 // ---------------------------------------------------------------------------
-// Onda — émissions à l'heure (electron/onda.js). Actif seulement quand une
-// extension déclare `orbit.nativeApp: "onda"`. Les fichiers sont lus par
-// l'interface via onda-media://episode/<id> et onda-media://music/<n>.
+// Apps d'extension (electron/extension-apps.js) : une extension porte TOUT le
+// code de son app (Onda…) ; Orbit ne lui prête que des outils génériques,
+// selon `orbit.permissions`. Ses fichiers sont lus par la page via
+// orbit-app-file://<jeton>.
 // ---------------------------------------------------------------------------
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'onda-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  { scheme: APP_FILE_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-let onda = null;
-const ondaOn = () => Boolean(onda?.isActive());
-
-function ondaNotify({ title, body, key, episodeId = null, silent = false }) {
-  if (!Notification.isSupported()) return;
-  const notif = new Notification({ title, body, silent });
-  notif.on('click', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
-    sendToUi(mainWindow, 'onda:event', { type: 'open', key, episodeId });
-  });
-  keepNotificationAlive(notif);
-  notif.show();
-}
-
-// Clic droit « écouter plus tard » : l'audio part dans la file d'Onda.
-function ondaAddFromPage(url, title = '') {
-  if (!ondaOn() || !isWebUrl(url)) return;
-  onda.call('addLink', { url, title }).then((res) => {
-    if (!Notification.isSupported()) return;
-    const notif = new Notification({
-      title: res?.ok ? 'Onda — ajouté à ta file' : 'Onda — ajout impossible',
-      body: res?.ok
-        ? 'L’audio est récupéré ; il t’attend dans Onda.'
-        : res?.reason === 'stream'
-          ? 'C’est un direct : crée plutôt une émission.'
-          : 'Cette adresse ne contient pas d’audio lisible.',
-      silent: true,
-    });
-    keepNotificationAlive(notif);
-    notif.show();
-  });
-}
-
-function setOndaEnabled(enabled) {
-  if (enabled && !onda) {
-    onda = createOnda({
-      dir: path.join(app.getPath('userData'), 'onda'),
-      net,
-      downloader,
-      notify: ondaNotify,
-      sendUi: (ev) => sendToUi(mainWindow, 'onda:event', ev),
-      isFocusBusy: () => airFocusState.playing === true,
-      log: (...args) => console.log(...args),
-    });
-    onda.start();
-  } else if (!enabled && onda) {
-    onda.stop();
-    onda = null;
-  }
-}
-
-// Fichier audio servi à l'interface, avec les requêtes partielles (Range) :
-// sans elles, impossible d'avancer dans un épisode.
-async function serveOndaMedia(request) {
-  const url = new URL(request.url);
-  const file = ondaOn() ? onda.mediaPath(url.hostname, decodeURIComponent(url.pathname.slice(1))) : null;
-  if (!file) return new Response('not found', { status: 404 });
-  let stat;
-  try {
-    stat = await fs.promises.stat(file);
-  } catch {
-    return new Response('not found', { status: 404 });
-  }
-  const ext = path.extname(file).slice(1).toLowerCase();
-  const type = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', webm: 'audio/webm' }[ext] || 'application/octet-stream';
-  const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') || '');
-  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
-  if (range) {
-    const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2] || 0));
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
-    if (start >= stat.size || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
-    const stream = Readable.toWeb(fs.createReadStream(file, { start, end }));
-    return new Response(stream, { status: 206, headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${stat.size}` } });
-  }
-  return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers: { ...headers, 'Content-Length': String(stat.size) } });
-}
-
-handleFromUi('onda:call', async (_e, { action, payload } = {}) => {
-  if (!ondaOn()) return { ok: false, reason: 'disabled' };
-  if (action === 'pickMusicFolder') {
-    const res = await dialog.showOpenDialog(mainWindow, { title: 'Onda — dossier de musique', properties: ['openDirectory'] });
-    if (res.canceled || !res.filePaths[0]) return { ok: false, reason: 'cancelled' };
-    onda.setMusicFolder(res.filePaths[0]);
-    return onda.call('musicInfo');
-  }
-  if (action === 'importOpmlFile') {
-    const res = await dialog.showOpenDialog(mainWindow, { title: 'Onda — importer des abonnements', properties: ['openFile'], filters: [{ name: 'OPML', extensions: ['opml', 'xml'] }] });
-    if (res.canceled || !res.filePaths[0]) return { ok: false, reason: 'cancelled' };
-    const stat = await fs.promises.stat(res.filePaths[0]);
-    if (stat.size > 2 * 1024 * 1024) return { ok: false, reason: 'fichier trop volumineux' };
-    return onda.call('importOpml', { xml: await fs.promises.readFile(res.filePaths[0], 'utf8') });
-  }
-  if (action === 'exportOpmlFile') {
-    const res = await dialog.showSaveDialog(mainWindow, { title: 'Onda — exporter les podcasts', defaultPath: 'onda-podcasts.opml', filters: [{ name: 'OPML', extensions: ['opml'] }] });
-    if (res.canceled || !res.filePath) return { ok: false, reason: 'cancelled' };
-    const { xml } = await onda.call('exportOpml');
-    await fs.promises.writeFile(res.filePath, xml, 'utf8');
-    return { ok: true };
-  }
-  return onda.call(String(action || ''), payload);
+const extensionApps = createExtensionApps({
+  userData: app.getPath('userData'),
+  version: app.getVersion(),
+  net,
+  dialog,
+  Notification,
+  downloader,
+  getMainWindow: () => mainWindow,
+  sendToUi,
+  keepNotificationAlive: (n) => keepNotificationAlive(n),
+  speak: (text) => speakText(null, text),
+  isSpeaking: () => speakingNow(),
+  stopSpeaking: () => stopSpeaking(),
+  focusState: () => ({ ...airFocusState }),
+  stopFocus: (fade) => sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade }),
+  locale: () => app.getLocale(),
+  log: (...args) => console.warn(...args),
 });
+
+// Onda 1 vivait dans Orbit (<userData>/onda). Ses données rejoignent, une
+// seule fois, le dossier de l'app d'extension — le format est relu par Onda 2.
+// À retirer quand plus personne n'aura de version 1.24.
+try {
+  const oldDir = path.join(app.getPath('userData'), 'onda');
+  const newDir = path.join(app.getPath('userData'), 'extension-data', 'onda');
+  if (fs.existsSync(path.join(oldDir, 'onda.json')) && !fs.existsSync(newDir)) {
+    fs.mkdirSync(newDir, { recursive: true });
+    fs.renameSync(path.join(oldDir, 'onda.json'), path.join(newDir, 'data.json'));
+    if (fs.existsSync(path.join(oldDir, 'episodes'))) fs.renameSync(path.join(oldDir, 'episodes'), path.join(newDir, 'files'));
+    fs.rmSync(oldDir, { recursive: true, force: true });
+  }
+} catch (err) {
+  console.warn('[orbit] reprise des données d’Onda 1 :', err.message);
+}
+
+// Appels de la page d'une app : l'origine est vérifiée dans extension-apps.js.
+ipcMain.handle('orbit-app:call', (event, req) => extensionApps.handle(event, req));
+
+// Commandes venues de l'interface d'Orbit (palette, automatisations,
+// assistant, mini-lecteur) vers une app.
+handleFromUi('extapps:command', (_e, { appId, command, args, origin, context } = {}) =>
+  extensionApps.runCommand(String(appId || ''), {
+    command,
+    args: args && typeof args === 'object' ? args : {},
+    origin: ['palette', 'automation', 'assistant', 'status', 'prompt', 'orbit'].includes(origin) ? origin : 'orbit',
+    context: context && typeof context === 'object' ? { url: String(context.url || '').slice(0, 4000), title: String(context.title || '').slice(0, 300) } : null,
+  }),
+);
+handleFromUi('extapps:list', () => extensionApps.list());
+
+// Clic droit : entrée déclarée par une app (« Onda — écouter plus tard »…).
+function runAppContextItem(item, params, wc) {
+  const url = item.kind === 'link' ? params.linkURL : wc?.getURL?.() || params.pageURL;
+  const title = item.kind === 'page' ? wc?.getTitle?.() || '' : params.linkText || '';
+  extensionApps.runCommand(item.appId, { command: item.command, origin: 'orbit', context: { url, title } }).catch(() => {});
+}
+
 const NOTES_ACTIONS = {
   list: (lib) => ({ ok: true, ...lib.list() }),
   read: (lib, p) => lib.read(p.id),
@@ -2770,6 +2723,7 @@ handleFromUi('air-focus:state', (_e, state = {}) => {
     counted: state.counted !== false,
   };
   broadcastAirFocus({ type: 'state', state: airFocusState });
+  extensionApps.emitAll('focus', { type: 'focus', state: { ...airFocusState } });
   return { success: true };
 });
 
@@ -4154,8 +4108,8 @@ function buildGuestContextMenu(wc, params) {
       });
     }
     t.push({ label: "Copier l'adresse du lien", click: () => copyTextToClipboard(params.linkURL) });
-    if (ondaOn() && isWebUrl(params.linkURL)) {
-      t.push({ label: 'Onda — écouter plus tard', click: () => ondaAddFromPage(params.linkURL) });
+    for (const item of extensionApps.contextItems({ linkURL: params.linkURL })) {
+      t.push({ label: item.label, click: () => runAppContextItem(item, params, wc) });
     }
     if (isDownloadableUrl(params.linkURL)) {
       t.push({ label: 'Télécharger le lien…', click: () => wc.downloadURL(params.linkURL) });
@@ -4967,7 +4921,7 @@ async function syncExtensions(list) {
   airFocusEnabled = Boolean(airFocusExt);
   airFocusPanel = Boolean(airFocusExt && readOrbitPanel(airFocusExt.path) === 'orbit');
   if (!airFocusEnabled && airFocusState.playing) sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade: 0.5 });
-  setOndaEnabled(nativeAppKinds.has('onda'));
+  const apps = extensionApps.sync(enabledExtensions);
   nativeAppsKnown = true;
   // Extension retirée ou désactivée pendant qu'un miroir tournait : on ferme
   // la fenêtre scrcpy plutôt que de laisser un processus orphelin.
@@ -4981,6 +4935,7 @@ async function syncExtensions(list) {
   return {
     success: true,
     nativeApps: [...nativeAppKinds],
+    apps,
     airFocus: { enabled: airFocusEnabled, panel: airFocusPanel },
     missing: missing.map((e) => ({ id: e.id, name: e.name, path: e.path })),
   };
@@ -5038,6 +4993,17 @@ function hardenWebviewAttach(event, webPreferences, params) {
     // (sinon Chromium gèle les timers/polling → plus de notifications quand
     // Orbit est caché, ex. via le raccourci global).
     webPreferences.backgroundThrottling = false;
+
+    // Page d'une app d'extension (Onda…) : session par défaut, où l'extension
+    // est chargée, et le seul pont `window.orbit` — pas de remplissage
+    // d'identifiants, pas d'iframes privilégiés.
+    if (params?.src && extensionApps.isAppPage(params.src)) {
+      webPreferences.preload = path.join(__dirname, 'extension-app-preload.cjs');
+      webPreferences.nodeIntegrationInSubFrames = false;
+      delete webPreferences.partition;
+      pendingGuestPartition = null;
+      return;
+    }
 
     // Preload de détection/remplissage des identifiants (KeePassXC).
     // Injecté ici (le main process connaît __dirname ; les preloads
@@ -5692,6 +5658,16 @@ function createWindow() {
     // La partition vient d'être calculée dans hardenWebviewAttach (les deux
     // événements se suivent immédiatement pour un même webview).
     rememberGuestPartition(guestContents);
+
+    // Page d'une app d'extension : elle reste chez elle. Un lien web s'ouvre
+    // dans Orbit au lieu de remplacer l'app (et de garder son pont).
+    guestContents.on('will-navigate', (event, url) => {
+      const current = guestContents.getURL();
+      if (!extensionApps.isAppPage(current)) return;
+      if (new URL(url).origin === new URL(current).origin) return;
+      event.preventDefault();
+      if (isWebUrl(url)) openUrlInOrbitWindow(url);
+    });
 
     // Diagnostic : UA réellement reçue par chaque webview. Tout écart avec
     // l'UA Chrome authentique casse WhatsApp (« Chrome 100 ou version
@@ -6470,10 +6446,10 @@ async function showGuestContextMenu(guestContents, params, ownerWindow) {
       const state = contextMenuState(guestContents, params);
       // Options ajoutées par les extensions installées (color picker, etc.)
       const extItems = await readPageCtxItems(guestContents);
-      // Onda : « écouter plus tard » le lien (ou la page) sous le clic.
-      if (ondaOn()) {
-        extItems.push({ id: '__onda', label: params.linkURL ? 'Onda — écouter ce lien plus tard' : 'Onda — écouter cette page plus tard' });
-      }
+      // Entrées déclarées par les apps d'extension (Onda — écouter plus tard…).
+      extensionApps.contextItems({ linkURL: params.linkURL, pageURL: guestContents.getURL() }).forEach((item, n) => {
+        extItems.push({ id: `__app${n}`, label: item.label });
+      });
       if (extItems.length) state.ctxItems = extItems;
       mainWindow.webContents.send('orbit:context-menu', state);
       return true;
@@ -6865,8 +6841,9 @@ handleFromUi('ctx:action', async (_event, { wcId, action, value } = {}) => {
       break;
     }
     case 'extCtx':
-      if (value === '__onda') {
-        ondaAddFromPage(isWebUrl(params.linkURL) ? params.linkURL : wc.getURL(), params.linkURL ? '' : wc.getTitle());
+      if (/^__app\d+$/.test(String(value))) {
+        const item = extensionApps.contextItems({ linkURL: params.linkURL, pageURL: wc.getURL() })[Number(String(value).slice(5))];
+        if (item) runAppContextItem(item, params, wc);
         cleanupPageCtx(wc);
         break;
       }
@@ -9435,7 +9412,9 @@ ipcMain.handle('extensions:installFromCatalog', async (_event, { file } = {}) =>
     if (!entry) {
       return { success: false, error: 'Cette extension n’est pas (ou plus) au catalogue.' };
     }
-    if (!isCompatibleWithOrbit(entry, app.getVersion())) {
+    // Orbit lancé depuis les sources (non empaqueté) a déjà le code de la
+    // prochaine version : il accepte les extensions qui l'exigent.
+    if (app.isPackaged && !isCompatibleWithOrbit(entry, app.getVersion())) {
       return {
         success: false,
         error: `Cette extension nécessite Orbit ${entry.minOrbitVersion} ou plus récent (vous avez ${app.getVersion()}). Mettez Orbit à jour, puis réessayez.`,
@@ -9739,7 +9718,10 @@ ipcMain.handle('extensions:installWebStore', async (_event, { idOrUrl } = {}) =>
 
 ipcMain.handle('extensions:uninstall', (_event, { id, path: extPath, managed } = {}) => {
   try {
+    // App d'extension (Onda…) : ses données et fichiers partent avec elle.
+    const appId = extPath ? extensionApps.appIdOfPath(extPath) : null;
     removeExtensionFromAll(id, managed ? extPath : null);
+    if (appId) extensionApps.purge(appId);
     enabledExtensions = enabledExtensions.filter((e) => e.id !== id);
     return { success: true };
   } catch (err) {
@@ -9812,6 +9794,9 @@ ipcMain.handle('extensions:getInfo', (_event, { path: extPath } = {}) => {
         // (`orbit.nativeApp`). Elle ne fournit pas le code (il est dans Orbit),
         // elle sert de paquet d'installation/activation partageable.
         nativeApp: manifest.orbit?.nativeApp || null,
+        // App portée par l'extension elle-même (`orbit.app`) : son code est
+        // dans le ZIP, Orbit ne fait que l'afficher.
+        app: extensionApps.appIdOfPath(extPath) || null,
       },
     };
   } catch (err) {
@@ -11656,7 +11641,7 @@ app.whenReady().then(async () => {
     }
   }, 4000);
   installAppMenu();
-  protocol.handle('onda-media', serveOndaMedia);
+  protocol.handle(APP_FILE_SCHEME, (request) => extensionApps.serveFile(request));
   // Seconde instance : on a déjà quitté plus haut, on ne construit rien.
   if (!gotInstanceLock) return;
 
@@ -11829,8 +11814,8 @@ app.on('before-quit', (event) => {
 // C'est le moment où l'utilisateur s'éloigne physiquement de la machine.
 try {
   powerMonitor.on('suspend', () => vault.lockAll());
-  // Retour de veille : l'horloge d'Onda a sauté, on recalcule.
-  powerMonitor.on('resume', () => onda?.resync());
+  // Retour de veille : l'horloge des apps d'extension a sauté, elles recalculent.
+  powerMonitor.on('resume', () => extensionApps.emitAll('app', { type: 'resume' }));
   powerMonitor.on('lock-screen', () => vault.lockAll());
 } catch {
   /* powerMonitor n'émet pas ces événements partout */

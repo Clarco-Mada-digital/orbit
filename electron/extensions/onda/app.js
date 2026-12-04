@@ -1,0 +1,1113 @@
+// ---------------------------------------------------------------------------
+// Onda — l'app. Toute l'interface, le moteur et le lecteur vivent dans ce ZIP ;
+// Orbit n'affiche que la page et prête ses outils (voir host.js). Corriger ou
+// enrichir Onda ne demande donc qu'une nouvelle version de l'extension.
+// ---------------------------------------------------------------------------
+import { call, on, inOrbit } from './host.js';
+import { state, load, subscribe, changed } from './store.js';
+import * as L from './lib.js';
+import * as engine from './engine.js';
+import * as player from './player.js';
+import { h, icon, toast, confirmBox } from './ui.js';
+
+const DAYS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const COLORS = ['#0ea5e9', '#6366f1', '#a855f7', '#ec4899', '#f43f5e', '#f97316', '#f59e0b', '#84cc16', '#10b981', '#14b8a6'];
+const KIND = {
+  links: { label: 'Liens en ligne', icon: 'link', hint: 'YouTube, Facebook, SoundCloud, Mixcloud, Vimeo… (chaînes, playlists ou vidéos), fichiers audio, flux RSS — plusieurs à la fois.' },
+  rss: { label: 'Podcast', icon: 'rss', hint: 'L’adresse du flux RSS du podcast.' },
+  folder: { label: 'Dossier', icon: 'folder', hint: 'Un dossier de ton ordinateur : les fichiers y sont lus sur place, jamais copiés ni supprimés.' },
+  stream: { label: 'Radio en direct', icon: 'live', hint: 'L’adresse d’un flux (MP3, AAC, .m3u, .pls, HLS…).' },
+};
+const MODES = [
+  ['new', 'Le nouveau', 'Le plus récent pas encore pris'],
+  ['newest', 'Le plus récent', 'Toujours le dernier publié'],
+  ['date', 'Par date', 'Celui daté du jour dans son titre ou sa publication'],
+  ['sequence', 'Dans l’ordre', 'Épisode 1, 2, 3… (position mémorisée)'],
+  ['random', 'Au hasard', 'Sans répétition jusqu’à tout avoir écouté'],
+  ['oldest', 'Le plus ancien', 'Le premier de la liste'],
+  ['alpha', 'Alphabétique', 'Le suivant par ordre alphabétique'],
+  ['fixed', 'Toujours le même', 'Un épisode choisi une fois pour toutes'],
+];
+const STARTS = [
+  ['ask', 'Me demander', 'Une carte « C’est l’heure » et une notification'],
+  ['auto', 'Lancer tout seul', 'Démarre en fondu, comme un réveil'],
+  ['after', 'Après ce qui joue', 'Attend la fin de l’épisode en cours'],
+  ['queue', 'Dans la file', 'S’ajoute à la suite de ce qui est prévu'],
+];
+const CATEGORY_ICON = { show: 'radio', music: 'music', jingle: 'wand', other: 'list' };
+const CATEGORY_HINT = {
+  show: 'Programmée à heure fixe : Onda la prépare et te prévient.',
+  music: 'Une réserve de morceaux, jouée entre deux émissions (Réglages). Un horaire est possible mais pas obligatoire.',
+  jingle: 'Un court habillage, joué juste avant une émission si tu l’actives dans les Réglages.',
+  other: 'Tout le reste : livres audio, cours, conférences…',
+};
+let showFilter = 'all';
+const ORIGIN = { pool: ['Réserve', 'violet'], watch: ['Surveillance', 'info'], link: ['Écouter plus tard', 'violet'], recording: ['Enregistrement', 'live'], show: ['', ''] };
+
+// ── Pochettes ────────────────────────────────────────────────────────────────
+// L'image de la source (podcast, chaîne YouTube…) quand elle existe, sinon une
+// pochette composée aux couleurs de l'émission : initiales et ondes.
+const initials = (name) => String(name || 'O').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'O';
+function generatedArt(color, name, size) {
+  const el = h('div', { class: 'art-gen', vars: { '--c': color || '#0ea5e9' } });
+  el.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70 Q 25 55 50 70 T 100 70 V100 H0Z" fill="rgba(255,255,255,.10)"/><path d="M0 80 Q 25 68 50 80 T 100 80 V100 H0Z" fill="rgba(255,255,255,.08)"/><circle cx="82" cy="18" r="26" fill="rgba(255,255,255,.08)"/></svg>`;
+  el.append(h('span', { style: { fontSize: `${Math.round(size * 0.36)}px` } }, initials(name)));
+  return el;
+}
+function cover({ image, color, name, icon: ic } = {}, size = 48, extra = '') {
+  const box = h('div', { class: `cover ${extra}`, style: { width: `${size}px`, height: `${size}px` } });
+  if (ic) {
+    box.append(generatedArt(color, '', size));
+    box.querySelector('span').replaceWith(icon(ic));
+    return box;
+  }
+  if (image) {
+    const img = h('img', { src: image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => img.replaceWith(generatedArt(color, name, size)));
+    box.append(img);
+  } else box.append(generatedArt(color, name, size));
+  return box;
+}
+const showCover = (show, size, extra) => cover({ image: state.images[show?.id] || '', color: show?.color, name: show?.name, icon: show?.id === L.MATINALE_ID ? 'sun' : null }, size, extra);
+const episodeCover = (e, size, extra) => {
+  const show = engine.showById(e?.showId);
+  return cover({ image: e?.image || state.images[show?.id] || '', color: show?.color || '#64748b', name: show?.name || e?.title }, size, extra);
+};
+
+// Moment de la journée : la couleur d'ambiance de l'accueil.
+function moment(now) {
+  const hr = new Date(now).getHours();
+  if (hr < 5) return { hello: 'Bonne nuit', tint: '#6366f1' };
+  if (hr < 12) return { hello: 'Bonjour', tint: '#f59e0b' };
+  if (hr < 18) return { hello: 'Bon après-midi', tint: '#0ea5e9' };
+  return { hello: 'Bonsoir', tint: '#a855f7' };
+}
+
+let tab = 'today';
+let draft = null; // émission en cours d'édition
+let draftPreview = null;
+let renderQueued = false;
+const root = () => document.getElementById('app');
+
+// ── Charpente ────────────────────────────────────────────────────────────────
+function render() {
+  renderQueued = false;
+  const app = root();
+  if (!app) return;
+  const keepScroll = app.querySelector('.main')?.scrollTop || 0;
+  app.replaceChildren(
+    h('div', { class: 'shell' },
+      rail(),
+      h('main', { class: 'main' }, h('div', { class: 'page' }, draft ? editorView() : views[tab]())),
+      playerBar(),
+    ),
+  );
+  const main = app.querySelector('.main');
+  if (main && !draft) main.scrollTop = keepScroll;
+}
+
+// Les changements arrivent par rafales (progression, état) : un rendu par image.
+function schedule() {
+  if (draft || renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(render);
+}
+
+function go(next) {
+  tab = next;
+  draft = null;
+  render();
+  root().querySelector('.main')?.scrollTo(0, 0);
+}
+
+function rail() {
+  const ready = state.episodes.filter((e) => e.status === 'ready' && !e.listenedAt && e.origin !== 'pool').length;
+  const missing = Object.values(state.week?.rows || {}).filter((r) => r.status === 'missing').length;
+  const disk = engine.diskBytes();
+  const max = state.settings.maxDiskMb * 1048576;
+  const item = (id, label, ic, count) =>
+    h('button', { class: `nav ${tab === id ? 'on' : ''}`, onclick: () => go(id), title: label, 'aria-current': tab === id ? 'page' : null }, h('span', { class: 'nav-ic' }, icon(ic)), h('span', { class: 'label' }, label), count ? h('span', { class: 'count' }, count) : null);
+  return h('aside', { class: 'rail' },
+    h('div', { class: 'brand' },
+      h('img', { src: 'icon128.png', alt: '' }),
+      h('div', { class: 'grow' }, h('b', {}, 'Onda'), h('small', {}, 'Tes émissions, à l’heure')),
+      h('button', { class: 'icon-btn', title: 'Fermer Onda (la lecture continue)', onclick: () => call('app', 'close') }, icon('x')),
+    ),
+    item('today', 'Aujourd’hui', 'sun'),
+    item('week', 'Semaine', 'calendar', missing || null),
+    item('shows', 'Émissions', 'radio', state.shows.length || null),
+    item('queue', 'À écouter', 'list', ready || null),
+    item('settings', 'Réglages', 'settings'),
+    h('div', { class: 'spacer' }),
+    railPlaying(),
+    h('div', { class: 'disk', title: 'Place occupée par les fichiers d’Onda' },
+      h('div', { class: 'row' }, icon('download'), h('span', {}, `${L.megabytes(disk)} sur ${L.megabytes(max)}`)),
+      h('div', { class: 'meter' }, h('i', { style: { width: `${Math.min(100, (disk / max) * 100)}%` } })),
+    ),
+  );
+}
+
+// « En écoute » dans la barre latérale.
+function railPlaying() {
+  const item = player.ps.item;
+  if (!item) return null;
+  const show = engine.showById(item.showId);
+  return h('div', { class: 'rail-now' },
+    item.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 40) : showCover(show, 40),
+    h('div', { class: 'grow label' },
+      h('small', { class: 'row' }, h('span', { class: `eq ${player.ps.playing ? '' : 'still'}` }, h('i'), h('i'), h('i')), player.ps.playing ? 'En écoute' : 'En pause'),
+      h('div', { class: 'ellipsis', title: item.title }, item.title),
+    ),
+  );
+}
+
+// ── Statut d'un passage ──────────────────────────────────────────────────────
+function occStatus(o, now) {
+  const show = engine.showById(o.showId);
+  if (o.recording) return { cls: 'live', label: 'Enregistrement…', icon: 'rec' };
+  if (o.fetching) return { cls: 'info', label: 'Récupération…', icon: 'loader', spin: true };
+  if (o.episodes.length) {
+    const eps = o.episodes.map(engine.episodeById).filter(Boolean);
+    const dl = eps.find((e) => e.status === 'downloading');
+    if (dl) return { cls: 'info', label: `Téléchargement ${Math.round((dl.progress || 0) * 100)} %`, icon: 'loader', spin: true };
+    return { cls: 'ok', label: 'Prêt', icon: 'check', title: eps.map((e) => e.title).join(' · ') };
+  }
+  if (show?.source.kind === 'stream') return { cls: 'live', label: show.record ? 'Sera enregistré' : 'En direct', icon: show.record ? 'rec' : 'live' };
+  if (show?.id === L.MATINALE_ID) return { cls: 'info', label: 'Météo + émissions', icon: 'sun' };
+  if (o.check?.status === 'missing' || o.check?.status === 'error') return { cls: 'warn', label: 'À vérifier', icon: 'alert', title: o.check.reason };
+  if (o.at < now) return { cls: '', label: 'Passé', icon: 'clock' };
+  const prefetchAt = o.at - state.settings.prefetchMinutes * 60000;
+  return { cls: '', label: `Préparé vers ${L.hm(prefetchAt)}`, icon: 'clock' };
+}
+
+const badge = (st) => h('span', { class: `badge ${st.cls}`, title: st.title || '' }, icon(st.icon, st.spin ? 'spin' : ''), st.label);
+
+// ── Aujourd'hui ──────────────────────────────────────────────────────────────
+function todayView() {
+  const v = engine.view();
+  const now = v.now;
+  const today = L.ymd(new Date(now));
+  const todays = v.upcoming.filter((o) => L.ymd(new Date(o.at)) === today);
+  const nextOcc = v.upcoming.find((o) => o.at + (o.duration || 30) * 60000 > now);
+  const ready = state.episodes.filter((e) => e.status === 'ready' && !e.listenedAt && e.origin !== 'pool').slice(0, 12);
+  const { hello, tint } = moment(now);
+  const name = state.settings.userName;
+
+  if (!state.shows.length && !state.settings.matinale.enabled) return welcome();
+
+  return h('div', {},
+    h('div', { class: 'head' },
+      h('div', {}, h('p', { class: 'eyebrow', style: { color: tint } }, new Date(now).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'display' }, name ? `${hello}, ${name}` : hello)),
+      h('div', { class: 'actions' },
+        state.settings.matinale.enabled ? h('button', { class: 'btn', onclick: () => player.playMatinale() }, icon('sun'), 'Ma matinale') : null,
+        h('button', { class: 'btn primary', onclick: () => openEditor() }, icon('plus'), 'Nouvelle émission'),
+      ),
+    ),
+    nextOcc ? hero(nextOcc, now) : h('div', { class: 'hero' }, h('div', { class: 'kicker' }, 'Rien de prévu'), h('div', { class: 'title' }, 'Journée libre'), h('div', { class: 'what' }, 'Aucune émission dans les 7 prochains jours.')),
+    state.missed.length ? missedBanner() : null,
+    h('h2', {}, 'Au programme aujourd’hui', h('span', { class: 'sub' }, todays.length ? `${todays.length} passage${todays.length > 1 ? 's' : ''}` : '')),
+    todays.length
+      ? h('div', { class: 'timeline' }, todays.map((o) => slot(o, now)))
+      : h('p', { class: 'muted' }, 'Rien aujourd’hui. La semaine est dans l’onglet « Semaine ».'),
+    h('h2', {}, 'Prêts à écouter', h('span', { class: 'sub' }, ready.length ? `${ready.length}` : '')),
+    ready.length ? h('div', { class: 'grid' }, ready.map(episodeCard)) : h('p', { class: 'muted' }, 'Les épisodes récupérés apparaissent ici.'),
+  );
+}
+
+function hero(o, now) {
+  const show = engine.showById(o.showId);
+  const live = o.at <= now;
+  const st = occStatus(o, now);
+  const eps = o.episodes.map(engine.episodeById).filter(Boolean);
+  const playingThis = player.ps.item && (player.ps.item.occKey === o.key || (player.ps.item.kind === 'stream' && player.ps.item.showId === o.showId));
+  const what = eps.length ? eps.map((e) => e.title).join(' · ') : show.source.kind === 'stream' ? 'En direct' : show.id === L.MATINALE_ID ? 'Météo et tes émissions, lues par la voix d’Orbit' : o.check?.reason ? `À vérifier : ${o.check.reason}` : L.pickSummary(show.source);
+  const firstEp = eps[0];
+  return h('section', { class: 'hero', vars: { '--c': show.color } },
+    h('div', { class: 'when' }, h('b', {}, L.hm(o.at)), h('span', {}, live ? 'en ce moment' : L.untilLabel(o.at, now))),
+    h('div', { class: 'hero-body' },
+      firstEp ? episodeCover(firstEp, 132, 'hero-cover') : showCover(show, 132, 'hero-cover'),
+      h('div', { class: 'grow' },
+        h('div', { class: 'kicker' }, live ? 'En ce moment' : 'Prochaine émission'),
+        h('div', { class: 'title' }, show.name),
+        h('div', { class: 'what' }, what),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn primary', onclick: () => player.playOccurrence(o) }, icon('play'), playingThis ? 'Reprendre' : 'Écouter'),
+      engine.prefetchable(show) && !eps.length ? h('button', { class: 'btn', disabled: o.fetching, onclick: () => engine.fetchNow(show.id).then((r) => toast(r.ok ? 'Épisode prêt.' : `Rien trouvé : ${r.error}`)) }, icon('download'), 'Récupérer maintenant') : null,
+      badge(st),
+    ),
+      ),
+    ),
+    h('div', { class: `bars ${playingThis && player.ps.playing ? '' : 'still'}` }, h('i'), h('i'), h('i'), h('i'), h('i')),
+  );
+}
+
+function missedBanner() {
+  const names = [...new Set(state.missed.map((m) => engine.showById(m.showId)?.name).filter(Boolean))];
+  return h('div', { class: 'banner' },
+    icon('alert'),
+    h('div', { class: 'grow' }, h('b', {}, 'Manquées pendant l’absence d’Orbit : '), names.join(', ')),
+    h('button', {
+      class: 'btn sm primary',
+      onclick: () => {
+        const m = state.missed[0];
+        const occ = { ...m, episodes: state.episodes.filter((e) => e.occ === m.key).map((e) => e.id) };
+        engine.dismissMissed(m.key);
+        player.playOccurrence(occ);
+      },
+    }, icon('play'), 'Écouter'),
+    h('button', { class: 'btn sm ghost', onclick: () => engine.dismissMissed() }, 'Ignorer'),
+  );
+}
+
+function slot(o, now) {
+  const show = engine.showById(o.showId);
+  const st = occStatus(o, now);
+  const isNow = o.at <= now && o.at + o.duration * 60000 > now;
+  const past = o.at + o.duration * 60000 <= now;
+  const eps = o.episodes.map(engine.episodeById).filter(Boolean);
+  return h('div', { class: `slot ${isNow ? 'now' : ''} ${past ? 'past' : ''}` },
+    h('div', { class: 't' }, L.hm(o.at)),
+    h('div', { class: 'rail-dot', vars: { '--c': show.color } }, showCover(show, 34, 'round')),
+    h('div', { class: 'grow' },
+      h('div', { class: 'name ellipsis' }, show.name),
+      h('div', { class: 'small muted ellipsis' }, eps.length ? eps.map((e) => e.title).join(' · ') : o.check?.reason || L.scheduleSummary(show)),
+    ),
+    h('div', { class: 'row' },
+      badge(st),
+      o.recording ? h('button', { class: 'icon-btn', title: 'Arrêter l’enregistrement', onclick: () => engine.stopRecording(o.key) }, icon('stop')) : null,
+      h('button', { class: 'icon-btn', title: 'Écouter', onclick: () => player.playOccurrence(o) }, icon('play')),
+    ),
+  );
+}
+
+function episodeCard(e) {
+  const show = engine.showById(e.showId);
+  const [originLabel, originCls] = ORIGIN[e.origin] || ['', ''];
+  const pct = e.duration && e.position ? Math.min(100, (e.position / e.duration) * 100) : 0;
+  return h('div', { class: 'ep-card', vars: { '--c': show?.color || '#64748b' } },
+    h('div', { class: 'ep-art' }, episodeCover(e, 64), h('button', { class: 'ep-play', title: 'Écouter', onclick: () => player.playEpisode(e.id) }, icon('play'))),
+    h('div', { class: 'row small muted' }, show ? h('span', { class: 'ellipsis' }, show.name) : h('span', {}, 'Ajouté par toi'), originLabel ? h('span', { class: `badge ${originCls}` }, originLabel) : null),
+    h('div', { class: 't', title: e.title }, e.title),
+    pct ? h('div', { class: 'progress-thin' }, h('i', { style: { width: `${pct}%` } })) : null,
+    h('div', { class: 'row' },
+      h('span', { class: 'small muted grow' }, e.duration ? L.clock(e.duration) : ''),
+      h('button', { class: 'icon-btn', title: 'Ajouter à la suite', onclick: () => player.enqueueEpisode(e.id) }, icon('queue')),
+      h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), pct ? 'Reprendre' : 'Écouter'),
+    ),
+  );
+}
+
+function welcome() {
+  let url = '';
+  return h('div', {},
+    h('h1', {}, 'Bienvenue dans Onda'),
+    h('p', { class: 'lead' }, 'Tes émissions préférées, prêtes à l’heure — podcasts, chaînes YouTube et autres, radios en direct ou dossiers de ton ordinateur.'),
+    h('div', { class: 'hero', vars: { '--c': '#0ea5e9' } },
+      h('div', { class: 'kicker' }, 'Pour commencer'),
+      h('div', { class: 'title' }, 'Colle un lien'),
+      h('div', { class: 'what' }, 'Une chaîne YouTube, une playlist, un podcast, une radio… Onda devine le reste ; tu choisiras l’heure ensuite.'),
+      h('div', { class: 'row wrap' },
+        h('input', { class: 'input', style: { maxWidth: '460px' }, placeholder: 'https://…', oninput: (ev) => { url = ev.target.value; } }),
+        h('button', { class: 'btn primary', onclick: () => openEditor(null, url) }, icon('plus'), 'Créer l’émission'),
+      ),
+    ),
+    h('div', { class: 'grid', style: { marginTop: '18px' } },
+      tip('calendar', 'À l’heure', 'L’épisode est récupéré avant l’heure, et Onda te prévient — ou lance tout seul.'),
+      tip('wand', 'Comme une radio', 'Par date, dans l’ordre, au hasard sans répétition… et de la musique entre deux émissions proches, si tu veux.'),
+      tip('eye', 'Surveillance', 'Onda regarde tes liens régulièrement et rapatrie les nouveautés.'),
+      tip('trash', 'Léger', 'Rien n’est gardé plus longtemps que tu ne le choisis.'),
+    ),
+  );
+}
+const tip = (ic, title, body) => h('div', { class: 'card' }, h('div', { class: 'row' }, icon(ic), h('b', {}, title)), h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, body));
+
+// ── Semaine ──────────────────────────────────────────────────────────────────
+let checking = false;
+function weekView() {
+  const v = engine.view();
+  const now = v.now;
+  const rows = state.week?.rows || {};
+  const start = new Date(now);
+  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const STATUS = {
+    ready: ['ok', 'Prêt'], ok: ['info', 'Trouvé'], fallback: ['violet', 'Remplacement'], later: ['', 'Le jour même'], live: ['live', 'Direct'], missing: ['warn', 'Manque'],
+  };
+  return h('div', {},
+    h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, 'Les 7 prochains jours'), h('p', { class: 'lead' }, state.week ? `Vérifié à ${L.hm(state.week.at)} : ce qui passera, et ce qui manque.` : 'Vérifie ce que chaque source proposera, sans rien télécharger.')),
+      h('div', { class: 'actions' },
+        h('button', {
+          class: 'btn primary',
+          disabled: checking,
+          onclick: async () => {
+            checking = true;
+            render();
+            await engine.checkWeek(7);
+            checking = false;
+            render();
+          },
+        }, icon(checking ? 'loader' : 'refresh', checking ? 'spin' : ''), checking ? 'Vérification…' : 'Vérifier la semaine'),
+      ),
+    ),
+    h('div', { class: 'legend' },
+      h('span', {}, h('i', { class: 'dot', style: { background: 'var(--ok)' } }), 'prêt'),
+      h('span', {}, h('i', { class: 'dot', style: { background: 'rgb(var(--accent-primary))' } }), 'trouvé'),
+      h('span', {}, h('i', { class: 'dot', style: { background: 'var(--violet)' } }), 'remplacement'),
+      h('span', {}, h('i', { class: 'dot', style: { background: 'var(--warn)' } }), 'manque'),
+      h('span', {}, h('i', { class: 'dot', style: { background: 'var(--live)' } }), 'direct'),
+      state.settings.checkAt ? h('span', { class: 'muted' }, icon('clock'), `Vérification automatique du lendemain à ${state.settings.checkAt}`) : null,
+    ),
+    h('div', { class: 'week' }, days.map((d) => {
+      const key = L.ymd(d);
+      const occs = v.upcoming.filter((o) => L.ymd(new Date(o.at)) === key);
+      return h('div', { class: `day ${key === L.ymd(new Date(now)) ? 'today' : ''}` },
+        h('header', {}, h('span', {}, d.toLocaleDateString('fr-FR', { weekday: 'long' })), h('small', {}, d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))),
+        occs.length ? occs.map((o) => {
+          const show = engine.showById(o.showId);
+          const r = o.episodes.length ? { status: 'ready', titles: o.episodes.map((id) => engine.episodeById(id)?.title).filter(Boolean) } : rows[o.key];
+          const [cls, label] = STATUS[r?.status] || ['', ''];
+          return h('div', { class: `occ ${r?.status === 'missing' ? 'missing' : ''}`, vars: { '--c': show.color }, title: r?.reason || (r?.titles || []).join('\n') },
+            h('div', { class: 'top' }, h('b', {}, L.hm(o.at)), h('span', { class: 'ellipsis grow' }, show.name)),
+            r ? h('div', { class: 'what' }, label ? h('span', { class: `badge ${cls}`, style: { marginRight: '4px' } }, label) : null, r.titles?.length ? r.titles.join(' · ') : r.reason || '') : null,
+          );
+        }) : h('p', { class: 'small muted' }, '—'),
+      );
+    })),
+  );
+}
+
+// ── Émissions ────────────────────────────────────────────────────────────────
+function showsView() {
+  const now = Date.now();
+  const v = engine.view();
+  return h('div', {},
+    h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, 'Émissions et sources'), h('p', { class: 'lead' }, 'Émissions, musique, jingles… ce que tu récupères, et quand.')),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', onclick: importOpml }, icon('upload'), 'Importer (OPML)'),
+        h('button', { class: 'btn primary', onclick: () => openEditor(null, '', showFilter === 'all' ? 'show' : showFilter) }, icon('plus'), showFilter === 'all' || showFilter === 'show' ? 'Nouvelle émission' : `Nouvelle source · ${L.CATEGORY_LABEL[showFilter]}`),
+      ),
+    ),
+    h('div', { class: 'chips', style: { marginTop: '14px' } },
+      [['all', 'Tout'], ...L.CATEGORIES.map((c) => [c, L.CATEGORY_LABEL[c]])].map(([c, label]) => {
+        const count = c === 'all' ? state.shows.length : state.shows.filter((x) => x.category === c).length;
+        return h('span', { class: `chip ${showFilter === c ? 'on' : ''}`, onclick: () => { showFilter = c; render(); } }, c !== 'all' ? icon(CATEGORY_ICON[c]) : null, label, count ? h('span', { class: 'muted' }, count) : null);
+      })),
+    state.shows.some((x) => showFilter === 'all' || x.category === showFilter)
+      ? h('div', { class: 'grid', style: { marginTop: '16px' } }, state.shows.filter((x) => showFilter === 'all' || x.category === showFilter).map((s) => showCard(s, v, now)))
+      : h('div', { class: 'empty' }, h('div', { class: 'big' }, '📻'), h('p', {}, 'Aucune émission pour l’instant.'), h('button', { class: 'btn primary', onclick: () => openEditor() }, icon('plus'), 'Créer la première')),
+  );
+}
+
+function showCard(s, v, now) {
+  const next = v.upcoming.find((o) => o.showId === s.id && o.at > now);
+  const w = state.watch[s.id];
+  const src = s.source;
+  const sources = src.kind === 'folder' ? src.folderName : [...new Set(src.urls.map(L.siteOf))].join(', ');
+  return h('article', { class: `show ${s.enabled ? '' : 'off'}`, vars: { '--c': s.color } },
+    h('div', { class: 'row' },
+      showCover(s, 44),
+      h('div', { class: 'name grow ellipsis' }, s.name),
+      s.category !== 'show' ? h('span', { class: `badge ${s.category === 'music' ? 'violet' : s.category === 'jingle' ? 'warn' : ''}` }, icon(CATEGORY_ICON[s.category]), L.CATEGORY_LABEL[s.category]) : null,
+      h('input', {
+        type: 'checkbox',
+        class: 'switch',
+        checked: s.enabled,
+        title: s.enabled ? 'Active' : 'En pause',
+        onchange: (ev) => engine.saveShow({ ...s, enabled: ev.target.checked }),
+      }),
+    ),
+    h('div', { class: 'meta' },
+      h('div', {}, icon(KIND[src.kind].icon), h('span', { class: 'ellipsis' }, `${KIND[src.kind].label}${src.kind === 'links' && src.urls.length > 1 ? ` (${src.urls.length})` : ''} · ${sources}`)),
+      h('div', {}, icon('calendar'), h('span', {}, L.scheduleSummary(s))),
+      src.kind !== 'stream' ? h('div', {}, icon('wand'), h('span', {}, L.pickSummary(src))) : s.record ? h('div', {}, icon('rec'), h('span', {}, `Enregistré ${s.duration} min`)) : null,
+      engine.isPoolShow(s) ? h('div', {}, icon('download'), h('span', {}, src.kind === 'folder' ? 'Lue sur place, au hasard' : `Réserve : ${state.episodes.filter((e) => e.showId === s.id && e.origin === 'pool' && e.status === 'ready' && !e.poolPlays).length} morceau(x) prêts`)) : null,
+      src.watch.enabled ? h('div', {}, icon('eye'), h('span', {}, `Surveillé${w?.at ? ` · vu ${L.hm(w.at)}` : ''}${w?.error ? ` · ${w.error}` : ''}`)) : null,
+      next ? h('div', {}, icon('clock'), h('span', {}, `Prochain : ${new Date(next.at).toLocaleDateString('fr-FR', { weekday: 'short' })} ${L.hm(next.at)} (${L.untilLabel(next.at, now)})`)) : null,
+    ),
+    h('footer', {},
+      h('button', { class: 'btn sm ghost', onclick: () => openEditor(s) }, icon('edit'), 'Modifier'),
+      engine.isPoolShow(s) && src.kind !== 'folder' ? h('button', { class: 'icon-btn', title: 'Remplir la réserve maintenant', onclick: () => { engine.refillPools(true); toast('Récupération de la réserve…'); } }, icon('download')) : null,
+      engine.prefetchable(s) && s.scheduled ? h('button', { class: 'icon-btn', title: 'Récupérer maintenant', onclick: () => engine.fetchNow(s.id).then((r) => toast(r.ok ? 'Épisode prêt.' : `Rien trouvé : ${r.error}`)) }, icon('download')) : null,
+      src.watch.enabled ? h('button', { class: 'icon-btn', title: 'Chercher les nouveautés maintenant', onclick: () => engine.watchNow(s.id).then(() => toast('Vérification faite.')) }, icon('refresh')) : null,
+      h('button', { class: 'icon-btn', title: 'Écouter maintenant', onclick: () => player.playByName(s.name) }, icon('play')),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'icon-btn danger', title: 'Supprimer', onclick: () => confirmBox(`Supprimer « ${s.name} » ?`) && engine.deleteShow(s.id) }, icon('trash')),
+    ),
+  );
+}
+
+async function importOpml() {
+  const res = await call('dialog', 'openText', { title: 'Onda — importer des abonnements', extensions: ['opml', 'xml'] });
+  if (!res.ok) return;
+  const r = engine.importOpml(res.text);
+  toast(`${r.added} podcast${r.added > 1 ? 's' : ''} ajouté${r.added > 1 ? 's' : ''} (en pause : choisis leur heure).`);
+  go('shows');
+}
+
+// ── Éditeur ──────────────────────────────────────────────────────────────────
+function openEditor(show = null, url = '', category = 'show') {
+  tab = 'shows';
+  if (show) draft = JSON.parse(JSON.stringify(show));
+  else {
+    const kind = url ? ({ rss: 'rss', stream: 'stream' })[L.classifyUrl(url)] || 'links' : 'links';
+    draft = L.normalizeShow({ name: 'Nouvelle émission', category, source: { kind, urls: [url || 'https://example.com'], mode: category === 'show' ? 'new' : 'random' }, schedule: { days: [1, 2, 3, 4, 5], times: ['08:00'] } });
+    draft.id = '';
+    draft.source.urls = url ? [url] : [''];
+    draft.color = COLORS[state.shows.length % COLORS.length];
+    draft.name = '';
+  }
+  draftPreview = null;
+  renderEditor();
+  root().querySelector('.main')?.scrollTo(0, 0);
+  if (url) runPreview();
+}
+
+function renderEditor() {
+  const main = root().querySelector('.main');
+  const top = main?.scrollTop || 0;
+  render();
+  const m = root().querySelector('.main');
+  if (m) m.scrollTop = top;
+}
+
+const set = (path, value, rerender = false) => {
+  let obj = draft;
+  const keys = path.split('.');
+  for (const k of keys.slice(0, -1)) obj = obj[k];
+  obj[keys.at(-1)] = value;
+  if (rerender) renderEditor();
+};
+
+function step(n, title, sub, ...body) {
+  return h('section', { class: 'step' }, h('header', {}, h('span', { class: 'n' }, n), h('div', {}, h('b', {}, title), sub ? h('small', {}, sub) : null)), ...body);
+}
+
+function editorView() {
+  const s = draft;
+  const src = s.source;
+  const isStream = src.kind === 'stream';
+  let n = 0;
+  const next = () => String((n += 1));
+  return h('div', { class: 'editor' },
+    h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, s.id ? `Modifier « ${s.name} »` : `Nouvelle source · ${L.CATEGORY_LABEL[s.category]}`), h('p', { class: 'lead' }, 'Quoi écouter, comment le choisir, et quand.')),
+    ),
+    step(next(), 'Catégorie, nom et couleur', CATEGORY_HINT[s.category],
+      h('div', { class: 'seg', style: { marginBottom: '14px' } }, L.CATEGORIES.map((c) =>
+        h('button', {
+          class: s.category === c ? 'on' : '',
+          onclick: () => {
+            s.category = c;
+            if (c === 'show') s.scheduled = true;
+            else if (!s.id) s.scheduled = false;
+            if (c !== 'show' && src.mode === 'new' && !s.id) src.mode = 'random';
+            renderEditor();
+          },
+        }, icon(CATEGORY_ICON[c]), L.CATEGORY_LABEL[c]))),
+      h('label', { class: 'field' }, h('span', {}, 'Nom'), h('input', { class: 'input', value: s.name, placeholder: { show: 'Le journal du matin', music: 'Lofi pour travailler', jingle: 'Mes jingles', other: 'Livre audio' }[s.category], oninput: (e) => set('name', e.target.value) })),
+      h('div', { class: 'colors' }, COLORS.map((c) => h('button', { class: s.color === c ? 'on' : '', style: { background: c }, title: c, onclick: () => set('color', c, true) }))),
+    ),
+    step(next(), 'Source', KIND[src.kind].hint,
+      h('div', { class: 'seg', style: { marginBottom: '14px' } }, Object.entries(KIND).map(([k, v]) =>
+        h('button', { class: src.kind === k ? 'on' : '', onclick: () => { src.kind = k; if (k !== 'links') src.urls = src.urls.slice(0, 1); draftPreview = null; renderEditor(); } }, icon(v.icon), v.label))),
+      sourceFields(src),
+      !isStream ? h('div', { class: 'row', style: { marginTop: '10px' } },
+        h('button', { class: 'btn sm', onclick: runPreview, disabled: draftPreview === 'loading' }, icon(draftPreview === 'loading' ? 'loader' : 'eye', draftPreview === 'loading' ? 'spin' : ''), 'Tester la source'),
+        h('span', { class: 'small muted' }, 'Montre ce que la source propose et ce qu’Onda choisirait aujourd’hui.'),
+      ) : null,
+      previewBox(),
+    ),
+    !isStream ? step(next(), 'Quel épisode ?', L.pickSummary(src),
+      h('div', { class: 'options' }, MODES.map(([id, label, hint]) => h('button', { class: `option ${src.mode === id ? 'on' : ''}`, onclick: () => set('source.mode', id, true) }, h('b', {}, label), h('small', {}, hint)))),
+      modeFields(src),
+      h('div', { class: 'cols', style: { marginTop: '14px' } },
+        h('label', { class: 'field' }, h('span', {}, 'Combien à chaque passage'),
+          h('select', { class: 'input', onchange: (e) => set('source.count', Number(e.target.value)) }, [1, 2, 3, 4, 5, 6].map((c) => h('option', { value: c, selected: src.count === c }, c === 1 ? '1 épisode' : `${c} épisodes à la suite`)))),
+        src.mode !== 'date' && src.mode !== 'fixed' ? h('label', { class: 'field' }, h('span', {}, 'Rythme'),
+          h('select', { class: 'input', onchange: (e) => set('source.advance', e.target.value, true) },
+            h('option', { value: 'each', selected: src.advance === 'each' }, 'Un nouveau à chaque passage'),
+            h('option', { value: 'daily', selected: src.advance === 'daily' }, 'Le même toute la journée'),
+            h('option', { value: 'every', selected: src.advance === 'every' }, 'Le même plusieurs passages'))) : null,
+        src.advance === 'every' && src.mode !== 'date' ? h('label', { class: 'field' }, h('span', {}, 'Nombre de passages'), h('input', { class: 'input', type: 'number', min: 2, max: 50, value: src.advanceEvery, onchange: (e) => set('source.advanceEvery', Number(e.target.value)) })) : null,
+        h('label', { class: 'field' }, h('span', {}, 'Si rien ne correspond'),
+          h('select', { class: 'input', onchange: (e) => set('source.missing', e.target.value, true) },
+            h('option', { value: 'skip', selected: src.missing === 'skip' }, 'Ne rien jouer'),
+            h('option', { value: 'newest', selected: src.missing === 'newest' }, 'Prendre le plus récent'),
+            h('option', { value: 'random', selected: src.missing === 'random' }, 'En prendre un au hasard'),
+            h('option', { value: 'fallback', selected: src.missing === 'fallback' }, 'Jouer un lien de secours'))),
+      ),
+      src.missing === 'fallback' ? h('label', { class: 'field' }, h('span', {}, 'Lien de secours'), h('input', { class: 'input mono', value: src.fallbackUrl, placeholder: 'https://…', onchange: (e) => set('source.fallbackUrl', e.target.value) })) : null,
+      h('details', { class: 'more', open: Boolean(src.filters.include || src.filters.exclude || src.filters.maxAgeDays || src.filters.minMinutes || src.filters.maxMinutes) },
+        h('summary', {}, 'Filtres'),
+        h('div', { class: 'cols' },
+          h('label', { class: 'field' }, h('span', {}, 'Doit contenir'), h('input', { class: 'input', value: src.filters.include, placeholder: 'journal, flash', onchange: (e) => set('source.filters.include', e.target.value) }), h('div', { class: 'hint' }, 'Un des mots (séparés par des virgules).')),
+          h('label', { class: 'field' }, h('span', {}, 'Ne doit pas contenir'), h('input', { class: 'input', value: src.filters.exclude, placeholder: 'bande-annonce, extrait', onchange: (e) => set('source.filters.exclude', e.target.value) })),
+          h('label', { class: 'field' }, h('span', {}, 'Chercher dans'), h('select', { class: 'input', onchange: (e) => set('source.filters.searchIn', e.target.value) },
+            h('option', { value: 'title', selected: src.filters.searchIn === 'title' }, 'Le titre'),
+            h('option', { value: 'all', selected: src.filters.searchIn === 'all' }, 'Titre et description'))),
+          h('label', { class: 'field' }, h('span', {}, 'Âge maximum'), h('select', { class: 'input', onchange: (e) => set('source.filters.maxAgeDays', Number(e.target.value)) },
+            [[0, 'Sans limite'], [1, 'Publié aujourd’hui'], [2, 'Depuis hier'], [7, '7 jours'], [30, '30 jours'], [365, '1 an']].map(([v, l]) => h('option', { value: v, selected: src.filters.maxAgeDays === v }, l)))),
+          h('label', { class: 'field' }, h('span', {}, 'Durée minimale (min)'), h('input', { class: 'input', type: 'number', min: 0, value: src.filters.minMinutes || '', placeholder: '—', onchange: (e) => set('source.filters.minMinutes', Number(e.target.value) || 0) })),
+          h('label', { class: 'field' }, h('span', {}, 'Durée maximale (min)'), h('input', { class: 'input', type: 'number', min: 0, value: src.filters.maxMinutes || '', placeholder: '—', onchange: (e) => set('source.filters.maxMinutes', Number(e.target.value) || 0) })),
+          src.kind === 'links' ? h('label', { class: 'field' }, h('span', {}, 'Éléments examinés par lien'), h('input', { class: 'input', type: 'number', min: 3, max: 50, value: src.filters.scan, onchange: (e) => set('source.filters.scan', Number(e.target.value)) })) : null,
+        ),
+      ),
+    ) : null,
+    src.kind === 'links' || src.kind === 'rss' ? step(next(), 'Surveillance', 'Onda regarde la source régulièrement et rapatrie les nouveautés d’elle-même.', watchFields(src.watch)) : null,
+    s.category !== 'show' ? step(next(), 'Horaire', null,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.scheduled, onchange: (e) => set('scheduled', e.target.checked, true) }), h('div', {}, h('b', {}, 'La jouer aussi à heure fixe'), h('small', {}, s.category === 'music' ? 'Sinon, elle sert seulement entre deux émissions.' : s.category === 'jingle' ? 'Sinon, elle sert seulement juste avant une émission.' : 'Sinon, ses épisodes arrivent dans « À écouter » (avec la surveillance).'))),
+    ) : null,
+    !s.scheduled ? null : step(next(), 'Horaire', L.scheduleSummary(L.normalizeShow({ ...s, name: s.name || 'x', source: { ...src, urls: src.urls.filter(Boolean).length ? src.urls : ['https://x.y'], folderId: src.folderId || 'd0000000000' } }) || s), scheduleFields(s.schedule)),
+    !s.scheduled ? null : step(next(), 'Au moment venu', null,
+      h('div', { class: 'options' }, STARTS.map(([id, label, hint]) => h('button', { class: `option ${s.start === id ? 'on' : ''}`, onclick: () => set('start', id, true) }, h('b', {}, label), h('small', {}, hint)))),
+      h('div', { class: 'cols', style: { marginTop: '14px' } },
+        h('label', { class: 'field' }, h('span', {}, isStream ? 'Durée du direct (min)' : 'Durée estimée (min)'), h('input', { class: 'input', type: 'number', min: 1, max: 600, value: s.duration, onchange: (e) => set('duration', Number(e.target.value)) }), h('div', { class: 'hint' }, isStream ? 'La lecture s’arrête en fondu à la fin.' : 'Sert à savoir si deux émissions sont assez proches pour être enchaînées.')),
+      ),
+      isStream ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.record, onchange: (e) => set('record', e.target.checked) }), h('div', {}, h('b', {}, 'Enregistrer le direct au lieu de prévenir'), h('small', {}, 'Le magnétoscope : l’enregistrement t’attend dans « À écouter ».'))) : null,
+    ),
+    h('div', { class: 'savebar' },
+      h('button', { class: 'btn primary', onclick: saveDraft }, icon('check'), 'Enregistrer'),
+      h('button', { class: 'btn ghost', onclick: () => { draft = null; render(); } }, 'Annuler'),
+      h('span', { class: 'err grow', id: 'save-error' }),
+    ),
+  );
+}
+
+function sourceFields(src) {
+  if (src.kind === 'folder') {
+    return h('div', { class: 'row wrap' },
+      h('button', {
+        class: 'btn',
+        onclick: async () => {
+          const res = await call('folders', 'pick', { title: 'Onda — dossier de l’émission' });
+          if (res.ok) {
+            src.folderId = res.id;
+            src.folderName = res.name;
+            if (!draft.name) draft.name = res.name;
+            renderEditor();
+            runPreview();
+          }
+        },
+      }, icon('folder'), src.folderName ? 'Changer de dossier' : 'Choisir un dossier'),
+      src.folderName ? h('span', { class: 'badge info' }, icon('folder'), src.folderName) : h('span', { class: 'small muted' }, 'Aucun dossier choisi.'),
+    );
+  }
+  const max = src.kind === 'links' ? L.MAX_URLS : 1;
+  const urls = src.urls.length ? src.urls : [''];
+  return h('div', { class: 'urls' },
+    urls.map((u, i) => h('div', { class: 'u' },
+      h('input', {
+        class: 'input mono',
+        value: u,
+        placeholder: src.kind === 'rss' ? 'https://…/feed.xml' : src.kind === 'stream' ? 'https://…/live.mp3' : 'https://www.youtube.com/@chaine, https://soundcloud.com/…',
+        onchange: (e) => {
+          src.urls[i] = e.target.value.trim();
+          if (!draft.name && src.urls[i]) draft.name = L.siteOf(src.urls[i]);
+          renderEditor();
+        },
+      }),
+      h('span', { class: 'site small muted ellipsis' }, u ? `${L.siteOf(u)}${src.kind === 'links' ? ` · ${{ media: 'vidéos', rss: 'flux', file: 'fichier', stream: 'direct ✗' }[L.classifyUrl(u)] || ''}` : ''}` : ''),
+      urls.length > 1 ? h('button', { class: 'icon-btn danger', title: 'Retirer', onclick: () => { src.urls.splice(i, 1); renderEditor(); } }, icon('x')) : null,
+    )),
+    src.kind === 'links' && urls.length < max ? h('button', { class: 'btn sm ghost', onclick: () => { src.urls.push(''); renderEditor(); } }, icon('plus'), 'Ajouter un lien') : null,
+  );
+}
+
+function modeFields(src) {
+  if (src.mode === 'date') {
+    return h('div', { class: 'cols', style: { marginTop: '12px' } },
+      h('label', { class: 'field' }, h('span', {}, 'Date cherchée'),
+        h('select', { class: 'input', onchange: (e) => set('source.dateOffset', Number(e.target.value)) },
+          [[0, 'Le jour même'], [-1, 'La veille (rediffusion)'], [-2, 'Il y a 2 jours'], [-7, 'Il y a une semaine'], [1, 'Le lendemain']].map(([v, l]) => h('option', { value: v, selected: src.dateOffset === v }, l))),
+        h('div', { class: 'hint' }, 'Onda reconnaît 2026-12-04, 04/12/2026, 04122026, « 4 décembre 2026 »… dans les titres et noms de fichiers, sinon la date de publication. Si l’épisode n’est pas encore là, il réessaie jusqu’à l’heure.')),
+    );
+  }
+  if (src.mode === 'sequence' || src.mode === 'alpha' || src.mode === 'random') {
+    const mem = draft.id ? state.memory[draft.id] : null;
+    return h('div', { style: { marginTop: '10px' } },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: src.loop, onchange: (e) => set('source.loop', e.target.checked) }), h('div', {}, h('b', {}, 'Recommencer à la fin'), h('small', {}, 'Sinon, plus rien une fois tout écouté.'))),
+      mem && (mem.cursor || mem.played?.length) ? h('button', { class: 'btn sm ghost', onclick: () => { engine.resetMemory(draft.id); toast('Repart du début.'); } }, icon('refresh'), 'Repartir du début') : null,
+    );
+  }
+  if (src.mode === 'fixed') {
+    const items = Array.isArray(draftPreview?.items) ? draftPreview.items : [];
+    return h('label', { class: 'field', style: { marginTop: '12px' } }, h('span', {}, 'Épisode'),
+      items.length
+        ? h('select', { class: 'input', onchange: (e) => set('source.fixedKey', e.target.value) }, items.map((i) => h('option', { value: i.key, selected: src.fixedKey === i.key }, i.title)))
+        : h('div', { class: 'hint' }, 'Teste la source pour choisir l’épisode (sinon : le premier de la liste).'));
+  }
+  return null;
+}
+
+function watchFields(w) {
+  const every = [[0, `Réglage général (${Math.round(state.settings.watchMinutes / 60) || 1} h)`], [30, '30 min'], [60, '1 h'], [180, '3 h'], [360, '6 h'], [720, '12 h'], [1440, '1 jour'], [10080, '1 semaine']];
+  return h('div', {},
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: w.enabled, onchange: (e) => { w.enabled = e.target.checked; renderEditor(); } }), h('div', {}, h('b', {}, 'Surveiller cette source'), h('small', {}, 'Les nouveautés arrivent dans « À écouter », même sans passage prévu.'))),
+    w.enabled ? h('div', {},
+      h('div', { class: 'cols' },
+        h('label', { class: 'field' }, h('span', {}, 'Vérifier toutes les'), h('select', { class: 'input', onchange: (e) => { w.everyMinutes = Number(e.target.value); } }, every.map(([v, l]) => h('option', { value: v, selected: w.everyMinutes === v }, l)))),
+        h('label', { class: 'field' }, h('span', {}, 'Entre'), h('div', { class: 'row' }, h('input', { class: 'input', type: 'time', value: w.from, onchange: (e) => { w.from = e.target.value; } }), 'et', h('input', { class: 'input', type: 'time', value: w.until, onchange: (e) => { w.until = e.target.value; } }))),
+        h('label', { class: 'field' }, h('span', {}, 'Nouveautés par vérification'), h('input', { class: 'input', type: 'number', min: 1, max: 10, value: w.max, onchange: (e) => { w.max = Number(e.target.value); } })),
+      ),
+      h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours de vérification (aucun = tous)'), dayChips(w.days, (d) => { w.days = d; renderEditor(); })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: w.onePerDay, onchange: (e) => { w.onePerDay = e.target.checked; } }), h('div', {}, h('b', {}, 'Une seule publication par jour'), h('small', {}, 'Dès qu’elle est là, plus de vérification avant demain.'))),
+    ) : null,
+  );
+}
+
+function dayChips(days, onChange) {
+  return h('div', { class: 'chips', style: { marginTop: '6px' } }, DAY_ORDER.map((d) =>
+    h('span', { class: `chip ${days.includes(d) ? 'on' : ''}`, onclick: () => onChange(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort()) }, DAYS[d])));
+}
+
+function timeChips(times, onChange) {
+  let input;
+  return h('div', { class: 'chips', style: { alignItems: 'center' } },
+    times.map((t) => h('span', { class: 'chip on' }, t, h('span', { class: 'x', title: 'Retirer', onclick: () => onChange(times.filter((x) => x !== t)) }, '×'))),
+    (input = h('input', { class: 'input short', type: 'time', style: { width: '110px' } })),
+    h('button', { class: 'btn sm', onclick: () => { const v = L.toHm(input.value); if (v && !times.includes(v)) onChange([...times, v].sort()); } }, icon('plus'), 'Heure'),
+  );
+}
+
+function scheduleFields(sc) {
+  const perDay = Object.keys(sc.dayTimes || {}).length > 0 || sc._perDay;
+  let dateInput;
+  return h('div', {},
+    h('div', { class: 'seg', style: { marginBottom: '12px' } },
+      h('button', { class: perDay ? '' : 'on', onclick: () => { sc.dayTimes = {}; sc._perDay = false; renderEditor(); } }, 'Mêmes heures chaque jour'),
+      h('button', { class: perDay ? 'on' : '', onclick: () => { sc._perDay = true; if (!Object.keys(sc.dayTimes).length) for (const d of sc.days) sc.dayTimes[d] = [...sc.times]; renderEditor(); } }, 'Heures selon le jour'),
+    ),
+    perDay
+      ? h('div', { class: 'daytimes' }, DAY_ORDER.map((d) => h('div', { class: 'r' }, h('b', {}, DAYS[d]), timeChips(sc.dayTimes[d] || [], (t) => { if (t.length) sc.dayTimes[d] = t; else delete sc.dayTimes[d]; renderEditor(); }))))
+      : h('div', {},
+        h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours'), dayChips(sc.days, (d) => { sc.days = d; renderEditor(); })),
+        h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Heures'), timeChips(sc.times, (t) => { sc.times = t; renderEditor(); })),
+      ),
+    h('details', { class: 'more', open: Boolean(sc.dates.length || sc.from || sc.until) },
+      h('summary', {}, 'Dates précises et période de validité'),
+      h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'En plus (ou à la place) des jours : des dates précises'),
+        h('div', { class: 'chips', style: { alignItems: 'center' } },
+          sc.dates.map((d) => h('span', { class: 'chip on' }, new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }), h('span', { class: 'x', onclick: () => { sc.dates = sc.dates.filter((x) => x !== d); renderEditor(); } }, '×'))),
+          (dateInput = h('input', { class: 'input short', type: 'date', style: { width: '160px' } })),
+          h('button', { class: 'btn sm', onclick: () => { if (dateInput.value && !sc.dates.includes(dateInput.value)) { sc.dates = [...sc.dates, dateInput.value].sort(); renderEditor(); } } }, icon('plus'), 'Date'),
+        )),
+      h('div', { class: 'cols' },
+        h('label', { class: 'field' }, h('span', {}, 'À partir du'), h('input', { class: 'input', type: 'date', value: sc.from, onchange: (e) => { sc.from = e.target.value; } })),
+        h('label', { class: 'field' }, h('span', {}, 'Jusqu’au'), h('input', { class: 'input', type: 'date', value: sc.until, onchange: (e) => { sc.until = e.target.value; } })),
+      ),
+    ),
+  );
+}
+
+async function runPreview() {
+  if (!draft) return;
+  draftPreview = 'loading';
+  renderEditor();
+  const res = await engine.preview({ ...draft.source, urls: draft.source.urls.filter(Boolean) });
+  if (!draft) return;
+  draftPreview = res;
+  if (res.ok && res.title && !draft.name) draft.name = res.title;
+  renderEditor();
+}
+
+function previewBox() {
+  const p = draftPreview;
+  if (!p || p === 'loading') return null;
+  if (!p.ok) return h('div', { class: 'preview err' }, p.error);
+  const picked = new Set((p.picks || []).map((i) => i.key));
+  return h('div', { class: 'preview' },
+    h('div', { class: 'row wrap' },
+      h('b', {}, p.total ? `${p.total} élément${p.total > 1 ? 's' : ''} trouvé${p.total > 1 ? 's' : ''}` : 'Rien trouvé'),
+      p.items.length !== p.total ? h('span', { class: 'muted' }, `· ${p.items.length} après filtres`) : null,
+      p.picks?.length ? h('span', { class: 'badge ok' }, icon('check'), `Aujourd’hui : ${p.picks.map((i) => i.title).join(' · ')}`) : h('span', { class: 'badge warn' }, icon('alert'), draft.source.mode === 'date' ? 'Aucun épisode daté d’aujourd’hui' : 'Rien ne correspond'),
+    ),
+    p.errors?.length ? h('div', { class: 'err', style: { marginTop: '6px' } }, p.errors.map((e) => `${L.siteOf(e.url) || e.url} : ${e.error}`).join(' — ')) : null,
+    p.items.length ? h('ol', {}, p.items.slice(0, 10).map((i) => h('li', { class: picked.has(i.key) ? 'picked' : '' }, i.title, i.published ? h('span', { class: 'muted' }, ` — ${new Date(i.published).toLocaleDateString('fr-FR')}`) : null))) : null,
+  );
+}
+
+function saveDraft() {
+  const raw = { ...draft, source: { ...draft.source, urls: draft.source.urls.filter(Boolean) } };
+  if (!raw.name.trim()) raw.name = raw.source.kind === 'folder' ? raw.source.folderName : L.siteOf(raw.source.urls[0]) || '';
+  if (raw.schedule._perDay === false) raw.schedule.dayTimes = {};
+  delete raw.schedule._perDay;
+  const res = engine.saveShow(raw);
+  if (!res.ok) {
+    const el = document.getElementById('save-error');
+    if (el) el.textContent = res.error;
+    return;
+  }
+  draft = null;
+  toast(`« ${res.show.name} » enregistrée.`);
+  go('shows');
+}
+
+// ── À écouter ────────────────────────────────────────────────────────────────
+function queueView() {
+  const eps = state.episodes;
+  const downloading = eps.filter((e) => e.status === 'downloading');
+  const ready = eps.filter((e) => e.status === 'ready' && !e.listenedAt && e.origin !== 'pool');
+  const pool = eps.filter((e) => e.status === 'ready' && e.origin === 'pool');
+  const listened = eps.filter((e) => e.status === 'ready' && e.listenedAt).slice(0, 15);
+  const errors = eps.filter((e) => e.status === 'error');
+  let url = '';
+  const add = async () => {
+    if (!url.trim()) return;
+    const res = await engine.addLink(url.trim());
+    toast(res.ok ? 'Ajouté : l’audio est en cours de récupération.' : res.error);
+    if (res.ok) render();
+  };
+  return h('div', {},
+    h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'À écouter'), h('p', { class: 'lead' }, 'Ce qui est prêt, ce qui arrive, et la suite de la lecture.'))),
+    h('div', { class: 'addline' },
+      h('input', { class: 'input', placeholder: 'Écouter plus tard : colle un lien (vidéo, podcast, fichier audio…)', oninput: (e) => { url = e.target.value; }, onkeydown: (e) => e.key === 'Enter' && add() }),
+      h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Ajouter'),
+    ),
+    player.ps.queue.length ? [h('h2', {}, 'À suivre'), h('div', { class: 'list' }, player.ps.queue.map((q, i) =>
+      h('div', { class: 'item' }, h('span', { class: 'bar' }), h('div', { class: 'grow' }, h('div', { class: 't ellipsis' }, q.title), h('div', { class: 'small muted' }, q.kind === 'filler' ? 'Musique' : q.kind === 'occurrence' ? 'Émission' : 'Épisode')),
+        h('div', { class: 'acts' }, h('button', { class: 'icon-btn', title: 'Retirer', onclick: () => { player.removeFromQueue(i); render(); } }, icon('x'))))))] : null,
+    downloading.length ? [h('h2', {}, 'En cours de récupération'), h('div', { class: 'list' }, downloading.map(episodeRow))] : null,
+    h('h2', {}, 'Prêts', h('span', { class: 'sub' }, ready.length ? String(ready.length) : '')),
+    ready.length ? h('div', { class: 'list' }, ready.map(episodeRow)) : h('p', { class: 'muted' }, 'Rien en attente. Les épisodes de tes émissions arrivent ici avant l’heure.'),
+    pool.length ? [h('h2', {}, 'Réserve musique et jingles', h('span', { class: 'sub' }, `${pool.length} · renouvelée d’elle-même`)), h('details', { class: 'more' }, h('summary', {}, 'Voir la réserve'), h('div', { class: 'list' }, pool.map(episodeRow)))] : null,
+    errors.length ? [h('h2', {}, 'Échecs'), h('div', { class: 'list' }, errors.map(episodeRow))] : null,
+    listened.length ? [h('h2', {}, 'Écoutés récemment', h('span', { class: 'sub' }, retentionLabel())), h('div', { class: 'list' }, listened.map(episodeRow))] : null,
+  );
+}
+
+const retentionLabel = () => ({ listened: 'supprimés une heure après l’écoute', '1d': 'gardés 1 jour', '3d': 'gardés 3 jours', '7d': 'gardés 7 jours', '30d': 'gardés 30 jours' })[state.settings.retention];
+
+function episodeRow(e) {
+  const show = engine.showById(e.showId);
+  const [originLabel, originCls] = ORIGIN[e.origin] || ['', ''];
+  const sub = [show?.name, e.duration ? L.clock(e.duration) : '', e.src?.type === 'folder' ? 'dossier' : e.size ? L.megabytes(e.size) : '', new Date(e.addedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ');
+  return h('div', { class: 'item', vars: { '--c': show?.color || 'rgb(var(--border-light))' } },
+    h('span', { class: 'bar' }),
+    h('div', { class: 'grow' },
+      h('div', { class: 'row' }, h('span', { class: 't ellipsis' }, e.title), originLabel ? h('span', { class: `badge ${originCls}` }, originLabel) : null, e.pinned ? h('span', { class: 'badge' }, icon('pin'), 'Gardé') : null),
+      h('div', { class: 'small muted ellipsis' }, e.status === 'error' ? h('span', { class: 'err' }, e.error) : sub),
+      e.status === 'downloading' ? h('div', { class: 'progress-thin', style: { marginTop: '6px' } }, h('i', { style: { width: `${Math.round((e.progress || 0) * 100)}%` } })) : null,
+    ),
+    h('div', { class: 'acts' },
+      e.status === 'ready' ? [
+        h('button', { class: 'icon-btn', title: 'Ajouter à la suite', onclick: () => { player.enqueueEpisode(e.id); render(); } }, icon('queue')),
+        h('button', { class: 'icon-btn', title: e.pinned ? 'Ne plus garder' : 'Garder (jamais supprimé automatiquement)', onclick: () => { e.pinned = !e.pinned; changed(); } }, icon('pin')),
+        h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), 'Écouter'),
+      ] : null,
+      e.status === 'error' && e.url ? h('button', { class: 'btn sm', onclick: () => engine.retry(e.id) }, icon('refresh'), 'Réessayer') : null,
+      h('button', { class: 'icon-btn danger', title: 'Supprimer', onclick: () => engine.removeEpisode(e.id) }, icon('trash')),
+    ),
+  );
+}
+
+// Sources d'une catégorie, avec un raccourci pour en ajouter une.
+function sourceList(category, emptyText) {
+  const list = state.shows.filter((x) => x.category === category);
+  return h('div', { class: 'field' },
+    h('div', { class: 'chips', style: { alignItems: 'center' } },
+      list.length ? list.map((x) => h('span', { class: `chip ${x.enabled ? 'on' : ''}`, title: 'Modifier', onclick: () => { tab = 'shows'; openEditor(x); } }, icon(KIND[x.source.kind].icon), x.name)) : h('span', { class: 'small muted' }, emptyText),
+      h('button', { class: 'btn sm', onclick: () => { tab = 'shows'; openEditor(null, '', category); } }, icon('plus'), category === 'music' ? 'Source de musique' : 'Source de jingles'),
+    ),
+  );
+}
+
+// ── Réglages ─────────────────────────────────────────────────────────────────
+function settingsView() {
+  const s = state.settings;
+  const save = (patch) => {
+    engine.saveSettings(patch);
+    render();
+  };
+  const toggle = (key, title, hint) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: (e) => save({ [key]: e.target.checked }) }), h('div', {}, h('b', {}, title), hint ? h('small', {}, hint) : null));
+  const m = s.matinale;
+  const setM = (patch) => save({ matinale: { ...m, ...patch } });
+  return h('div', {},
+    h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Réglages'), h('p', { class: 'lead' }, 'Tout ce qui ne dépend pas d’une émission en particulier.'))),
+    h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', marginTop: '16px' } },
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('sun'), 'Toi'),
+        h('label', { class: 'field' }, h('span', {}, 'Ton prénom'), h('input', { class: 'input', value: s.userName, placeholder: 'Pour l’accueil et Ma matinale', onchange: (e) => save({ userName: e.target.value }) }), h('div', { class: 'hint' }, '« Bonsoir Léa » à l’accueil, et dit par la voix d’Orbit dans Ma matinale.')),
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('clock'), 'Horloge'),
+        h('label', { class: 'field' }, h('span', {}, 'Préparer les épisodes'), h('select', { class: 'input', onchange: (e) => save({ prefetchMinutes: Number(e.target.value) }) },
+          [[15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant'], [180, '3 h avant'], [720, '12 h avant'], [1440, 'la veille']].map(([v, l]) => h('option', { value: v, selected: s.prefetchMinutes === v }, l)))),
+        h('label', { class: 'field' }, h('span', {}, 'Surveillance des liens (par défaut)'), h('select', { class: 'input', onchange: (e) => save({ watchMinutes: Number(e.target.value) }) },
+          [[30, 'toutes les 30 min'], [60, 'toutes les heures'], [180, 'toutes les 3 h'], [360, 'toutes les 6 h'], [1440, 'une fois par jour']].map(([v, l]) => h('option', { value: v, selected: s.watchMinutes === v }, l)))),
+        h('label', { class: 'field' }, h('span', {}, 'Vérifier le lendemain chaque soir à'), h('input', { class: 'input', type: 'time', value: s.checkAt, onchange: (e) => save({ checkAt: e.target.value }) }), h('div', { class: 'hint' }, 'Une notification si une émission de demain n’a rien à jouer. Vide : jamais.')),
+        toggle('notify', 'Notifications', '« C’est l’heure », nouveautés, enregistrements prêts.'),
+        toggle('missed', 'Émissions manquées', 'Proposer ce qui est passé pendant qu’Orbit était fermé.'),
+        toggle('respectFocus', 'Attendre la fin d’un Boost Air Focus', 'Sauf pour les émissions qui se lancent toutes seules.'),
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('play'), 'Lecture'),
+        h('label', { class: 'field' }, h('span', {}, 'Vitesse'), h('select', { class: 'input', onchange: (e) => player.setSpeed(Number(e.target.value)) }, [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => h('option', { value: v, selected: s.speed === v }, `${v}×`)))),
+        toggle('skipSilence', 'Sauter les silences', engine.hasFfmpeg() ? 'Les blancs de plus d’une seconde sont passés.' : 'Demande ffmpeg (Paramètres d’Orbit → Téléchargements).'),
+        toggle('normalize', 'Volume égalisé', 'Les épisodes trop forts sont baissés au niveau des autres.'),
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('music'), 'Entre deux émissions'),
+        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Quand deux émissions sont proches, Onda peut mettre de la musique d’ici là. Ce n’est jamais obligatoire.'),
+        h('label', { class: 'field' }, h('span', {}, 'Écart maximum'), h('select', { class: 'input', onchange: (e) => save({ gapMinutes: Number(e.target.value) }) },
+          [[0, 'jamais'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min'], [60, '1 h']].map(([v, l]) => h('option', { value: v, selected: s.gapMinutes === v }, l)))),
+        h('label', { class: 'field' }, h('span', {}, 'Musique'), h('select', { class: 'input', onchange: (e) => save({ filler: e.target.value }) },
+          [['ask', 'Me demander à chaque fois'], ['music', 'Mes sources « Musique »'], ['generated', 'Composée par Onda'], ['stream', 'Une webradio'], ['none', 'Rien (silence)']].map(([v, l]) => h('option', { value: v, selected: s.filler === v }, l)))),
+        sourceList('music', 'Aucune source « Musique » : la musique sera composée par Onda.'),
+        s.filler === 'stream' ? h('label', { class: 'field' }, h('span', {}, 'Webradio'), h('input', { class: 'input mono', value: s.fillerStream, placeholder: 'https://…', onchange: (e) => save({ fillerStream: e.target.value }) })) : null,
+        toggle('autoChain', 'Lancer l’émission suivante à l’heure', 'Après la musique, sans rien demander.'),
+        h('div', { style: { borderTop: '1px solid rgb(var(--border))', margin: '8px 0', paddingTop: '4px' } },
+          toggle('jingleBefore', 'Un jingle avant chaque émission', 'Pris au hasard dans tes sources « Jingle ».'),
+          s.jingleBefore ? sourceList('jingle', 'Aucune source « Jingle » pour l’instant.') : null,
+        ),
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('trash'), 'Conservation'),
+        h('label', { class: 'field' }, h('span', {}, 'Garder les épisodes'), h('select', { class: 'input', onchange: (e) => save({ retention: e.target.value }) },
+          [['listened', 'jusqu’à l’écoute (+1 h)'], ['1d', '1 jour'], ['3d', '3 jours'], ['7d', '7 jours'], ['30d', '30 jours']].map(([v, l]) => h('option', { value: v, selected: s.retention === v }, l)))),
+        h('label', { class: 'field' }, h('span', {}, 'Place maximum'), h('select', { class: 'input', onchange: (e) => save({ maxDiskMb: Number(e.target.value) }) },
+          [[500, '500 Mo'], [1000, '1 Go'], [2000, '2 Go'], [5000, '5 Go'], [10000, '10 Go'], [20000, '20 Go']].map(([v, l]) => h('option', { value: v, selected: s.maxDiskMb === v }, l)))),
+        h('p', { class: 'small muted' }, 'Les épisodes « gardés » (épingle) et les fichiers de tes dossiers ne sont jamais supprimés.'),
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('sun'), 'Ma matinale'),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.enabled, onchange: (e) => setM({ enabled: e.target.checked }) }), h('div', {}, h('b', {}, 'Activer Ma matinale'), h('small', {}, 'La date, la météo, puis tes émissions — lues par la voix d’Orbit.'))),
+        m.enabled ? h('div', {},
+          h('div', { class: 'cols' },
+            h('label', { class: 'field' }, h('span', {}, 'Heure'), h('input', { class: 'input', type: 'time', value: m.at, onchange: (e) => setM({ at: e.target.value }) })),
+            h('label', { class: 'field' }, h('span', {}, 'Ville (météo)'), h('input', {
+              class: 'input',
+              value: m.city,
+              placeholder: 'Antananarivo',
+              onchange: async (e) => {
+                const r = await engine.geocode(e.target.value);
+                if (r.ok) setM({ city: r.city, lat: r.lat, lon: r.lon });
+                else {
+                  toast(r.error || 'Ville introuvable');
+                  setM({ city: e.target.value, lat: null, lon: null });
+                }
+              },
+            })),
+            h('label', { class: 'field' }, h('span', {}, 'Musique ensuite'), h('select', { class: 'input', onchange: (e) => setM({ musicMinutes: Number(e.target.value) }) }, [[0, 'aucune'], [10, '10 min'], [20, '20 min'], [30, '30 min']].map(([v, l]) => h('option', { value: v, selected: m.musicMinutes === v }, l)))),
+          ),
+          h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours'), dayChips(m.days, (d) => setM({ days: d }))),
+          h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Émissions de la matinale (8 au plus)'),
+            h('div', { class: 'chips', style: { marginTop: '6px' } }, state.shows.map((sh) => h('span', { class: `chip ${m.showIds.includes(sh.id) ? 'on' : ''}`, onclick: () => setM({ showIds: m.showIds.includes(sh.id) ? m.showIds.filter((x) => x !== sh.id) : [...m.showIds, sh.id] }) }, sh.name)))),
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.autoplay, onchange: (e) => setM({ autoplay: e.target.checked }) }), h('div', {}, h('b', {}, 'Mode réveil'), h('small', {}, 'Se lance toute seule, en fondu.'))),
+          h('button', { class: 'btn sm', onclick: () => player.playMatinale() }, icon('play'), 'Écouter maintenant'),
+        ) : null,
+      ),
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('rss'), 'Abonnements'),
+        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Reprendre tes podcasts depuis une autre application, ou les emporter ailleurs.'),
+        h('div', { class: 'row wrap' },
+          h('button', { class: 'btn sm', onclick: importOpml }, icon('upload'), 'Importer (OPML)'),
+          h('button', { class: 'btn sm', onclick: () => call('dialog', 'saveText', { title: 'Onda — exporter les podcasts', name: 'onda-podcasts.opml', text: engine.exportOpml(), extensions: ['opml'] }).then((r) => r.ok && toast('Exporté.')) }, icon('download'), 'Exporter (OPML)'),
+        ),
+        h('p', { class: 'small muted' }, `Outils : yt-dlp ✓ · ffmpeg ${engine.hasFfmpeg() ? '✓' : '✗ (pas de saut des silences, pas de directs HLS)'}`),
+      ),
+    ),
+  );
+}
+
+const views = { today: todayView, week: weekView, shows: showsView, queue: queueView, settings: settingsView };
+
+// ── Lecteur ──────────────────────────────────────────────────────────────────
+let playerEl = null;
+function playerBar() {
+  const p = player.ps;
+  const item = p.item;
+  const show = item ? engine.showById(item.showId) : null;
+  const isEp = item?.kind === 'episode';
+  const s = state.settings;
+  const sub = !item ? '' : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? 'En direct' : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
+  const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
+  const pos = h('span', {}, L.clock(p.position));
+  playerEl = { seek, pos };
+  return h('footer', { class: `player ${item || p.error ? '' : 'hidden'}` },
+    h('div', { class: 'now' },
+      item?.kind === 'filler' ? cover({ color: '#8b5cf6', icon: 'music' }, 48) : item?.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 48) : showCover(show || { name: item?.title, color: '#0ea5e9' }, 48),
+      h('div', { class: 'grow' },
+        h('div', { class: 'ellipsis', style: { fontWeight: 600 }, title: item?.title || '' }, item?.title || ''),
+        h('div', { class: 'small muted ellipsis' }, p.error ? h('span', { class: 'msg' }, p.error) : `${sub}${p.queue.length ? ` · ensuite : ${p.queue[0].title}` : ''}`),
+      ),
+    ),
+    h('div', { class: 'controls' },
+      h('div', { class: 'buttons' },
+        h('button', { class: 'icon-btn', title: 'Reculer de 15 s', disabled: !isEp, onclick: () => player.seekBy(-15) }, icon('back15')),
+        h('button', { class: 'play', title: p.playing ? 'Pause' : 'Lecture', onclick: () => player.togglePause() }, icon(p.playing ? 'pause' : 'play')),
+        h('button', { class: 'icon-btn', title: 'Avancer de 30 s', disabled: !isEp, onclick: () => player.seekBy(30) }, icon('fwd30')),
+        h('button', { class: 'icon-btn', title: 'Suivant', onclick: () => player.next() }, icon('next')),
+      ),
+      isEp ? h('div', { class: 'seek' }, pos, seek, h('span', {}, L.clock(p.duration))) : null,
+    ),
+    h('div', { class: 'side' },
+      h('select', { class: 'input', title: 'Vitesse', onchange: (e) => player.setSpeed(Number(e.target.value)) }, [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => h('option', { value: v, selected: s.speed === v }, `${v}×`))),
+      h('select', {
+        class: 'input',
+        title: 'Minuterie de sommeil',
+        onchange: (e) => player.setSleep(e.target.value === 'end' ? 'end' : Number(e.target.value)),
+      },
+      h('option', { value: 0 }, p.sleepUntil ? `Sommeil ${L.hm(p.sleepUntil)}` : p.sleepAtEnd ? 'Sommeil : fin' : 'Sommeil'),
+      [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], ['end', 'Fin de l’épisode'], [0, 'Désactivée']].map(([v, l]) => h('option', { value: v }, l))),
+      icon('volume'),
+      h('input', { type: 'range', class: 'vol', min: 0, max: 100, value: Math.round(s.volume * 100), oninput: (e) => player.setVolume(Number(e.target.value) / 100) }),
+      h('button', { class: 'icon-btn', title: 'Arrêter', onclick: () => player.stop() }, icon('stop')),
+    ),
+  );
+}
+
+// La position avance sans tout redessiner.
+function updatePosition() {
+  if (!playerEl) return;
+  if (document.activeElement !== playerEl.seek) playerEl.seek.value = Math.round(player.ps.position || 0);
+  playerEl.pos.textContent = L.clock(player.ps.position);
+}
+
+// ── Commandes d'Orbit (palette, clic droit, automatisations, assistant) ──────
+async function onCommand(ev) {
+  const { command, args = {}, origin, context } = ev;
+  let result;
+  try {
+    result = await runCommand(command, args, origin, context);
+  } catch (err) {
+    result = { ok: false, error: String(err?.message || err) };
+  }
+  call('app', 'reply', { replyId: ev.replyId, result });
+}
+
+async function runCommand(command, args, origin, context) {
+  if (origin === 'prompt') {
+    player.answerPrompt(args.prompt, command);
+    return { ok: true };
+  }
+  switch (command) {
+    case 'later': {
+      const res = await engine.addLink(context?.url || args.url, context?.title || '', { origin });
+      call('notify', 'show', {
+        title: res.ok ? 'Onda — ajouté à « À écouter »' : 'Onda — ajout impossible',
+        body: res.ok ? 'L’audio est récupéré ; il t’attend dans Onda.' : res.error,
+        silent: true,
+        tag: 'queue',
+      });
+      return res;
+    }
+    case 'matinale':
+      await player.playMatinale();
+      return { ok: true };
+    case 'toggle':
+      player.togglePause();
+      return { ok: true };
+    case 'next':
+      player.next();
+      return { ok: true };
+    case 'stop':
+      player.stop();
+      return { ok: true };
+    case 'checkWeek':
+      go('week');
+      await engine.checkWeek(7);
+      return { ok: true };
+    case 'onda':
+      return assistantTool(args, origin);
+    default:
+      return { ok: false, error: `commande inconnue : ${command}` };
+  }
+}
+
+// Outil de l'assistant d'Orbit (déclaré dans le manifeste).
+async function assistantTool({ action, name, url, at, days, record, minutes }, origin) {
+  if (action === 'list') {
+    const v = engine.view();
+    return {
+      ok: true,
+      result: {
+        upcoming: v.upcoming.filter((o) => o.at > v.now).slice(0, 15).map((o) => ({ show: engine.showById(o.showId)?.name, at: new Date(o.at).toISOString(), ready: o.episodes.length > 0 })),
+        ready: state.episodes.filter((e) => e.status === 'ready' && !e.listenedAt).slice(0, 15).map((e) => e.title),
+        shows: state.shows.map((s) => ({ name: s.name, kind: s.source.kind, schedule: L.scheduleSummary(s), rule: s.source.kind === 'stream' ? 'live' : L.pickSummary(s.source) })),
+      },
+    };
+  }
+  if ((action === 'schedule' || action === 'listen_later') && url && origin === 'assistant' && L.isLocalAddress(url)) {
+    return { ok: false, error: 'local network addresses are not allowed from the assistant; the user can add them in Onda' };
+  }
+  if (action === 'schedule') {
+    if (!name || !url || !L.toHm(at)) return { ok: false, error: 'schedule needs name, url and at (HH:MM)' };
+    const kind = { rss: 'rss', stream: 'stream' }[L.classifyUrl(url)] || 'links';
+    const res = engine.saveShow({
+      name,
+      source: { kind, urls: [url], mode: 'new' },
+      schedule: { days: Array.isArray(days) && days.length ? days : [0, 1, 2, 3, 4, 5, 6], times: [at] },
+      record: record === true,
+      duration: minutes || (kind === 'stream' ? 60 : 30),
+    });
+    return res.ok ? { ok: true, result: `show scheduled: ${res.show.name}, ${L.scheduleSummary(res.show)} (${res.show.source.kind})` } : { ok: false, error: res.error };
+  }
+  if (action === 'listen_later') {
+    if (!url) return { ok: false, error: 'listen_later needs url' };
+    const res = await engine.addLink(url, '', { origin });
+    return res.ok ? { ok: true, result: 'added to the Onda queue; the audio is being fetched' } : res;
+  }
+  if (action === 'play') {
+    const res = await player.playByName(name);
+    return res.ok ? { ok: true, result: `playing ${res.title}` } : res;
+  }
+  if (action === 'stop') {
+    player.stop();
+    return { ok: true, result: 'stopped' };
+  }
+  return { ok: false, error: 'unknown action' };
+}
+
+// ── Démarrage ────────────────────────────────────────────────────────────────
+async function boot() {
+  if (!inOrbit) {
+    root().replaceChildren(h('div', { class: 'empty', style: { margin: '40px' } }, h('div', { class: 'big' }, '📻'), h('p', {}, 'Onda est une app d’Orbit : ouvre-la depuis Orbit.')));
+    return;
+  }
+  on((ev) => {
+    if (!ev) return;
+    if (ev.type === 'command') onCommand(ev);
+    else if (ev.type === 'notification') {
+      const tag = String(ev.tag || '');
+      if (tag.startsWith('occ:')) {
+        const key = tag.slice(4);
+        const occ = engine.view().upcoming.find((o) => o.key === key);
+        if (occ && !player.ps.item) player.playOccurrence(occ);
+      } else if (tag.startsWith('episode:')) player.playEpisode(tag.slice(8));
+      else if (tag === 'missed') go('today');
+      else if (tag === 'week') go('week');
+      else if (tag === 'queue') go('queue');
+    } else if (ev.type === 'visibility' && ev.visible) schedule();
+    else engine.onHostEvent(ev);
+  });
+  call('app', 'hello');
+  await load();
+  engine.setPlayer(player);
+  subscribe(schedule);
+  player.onPlayer(() => {
+    // Position seule : mise à jour sur place ; le reste, un rendu complet.
+    const sig = `${player.ps.item?.title}|${player.ps.playing}|${player.ps.queue.length}|${player.ps.error}|${player.ps.duration}|${player.ps.sleepUntil}|${player.ps.sleepAtEnd}`;
+    if (sig !== lastSig) {
+      lastSig = sig;
+      if (!draft) schedule();
+      else {
+        // L'éditeur ne se redessine pas : seul le lecteur change.
+        const old = root().querySelector('.player');
+        if (old) old.replaceWith(playerBar());
+      }
+    } else updatePosition();
+  });
+  render();
+  await engine.start();
+  // « Aujourd'hui » suit l'heure qui avance.
+  setInterval(schedule, 30_000);
+  // Fermeture : la position de lecture est gardée.
+  addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea, select')) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      player.togglePause();
+    } else if (e.key === 'Escape' && draft) {
+      draft = null;
+      render();
+    }
+  });
+}
+let lastSig = '';
+
+boot();

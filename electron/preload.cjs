@@ -461,13 +461,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     idleSeconds: () => ipcRenderer.invoke('air-focus:idle'),
     legacyData: () => ipcRenderer.invoke('air-focus:legacyData'),
   },
-  // Onda — émissions à l'heure (electron/onda.js).
-  onda: {
-    call: (action, payload) => ipcRenderer.invoke('onda:call', { action, payload }),
+  // Apps d'extension (electron/extension-apps.js) : leur code est dans leur
+  // ZIP ; l'interface les affiche et leur transmet des commandes.
+  extApps: {
+    list: () => ipcRenderer.invoke('extapps:list'),
+    command: (appId, command, { args, origin, context } = {}) =>
+      ipcRenderer.invoke('extapps:command', { appId, command, args, origin, context }),
     onEvent: (callback) => {
-      const listener = (_event, ev) => callback(ev);
-      ipcRenderer.on('onda:event', listener);
-      return () => ipcRenderer.removeListener('onda:event', listener);
+      const channels = ['extapps:open', 'extapps:close', 'extapps:status', 'extapps:prompt', 'extapps:mount'];
+      const listeners = channels.map((channel) => {
+        const listener = (_event, payload) => callback({ type: channel.slice(8), ...(payload || {}) });
+        ipcRenderer.on(channel, listener);
+        return [channel, listener];
+      });
+      return () => listeners.forEach(([channel, listener]) => ipcRenderer.removeListener(channel, listener));
     },
   },
   orbitTools: {

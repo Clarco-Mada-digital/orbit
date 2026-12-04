@@ -5,6 +5,7 @@ import {
   Sunrise, Sunset, Target, Coffee, Moon, Sun, RefreshCw, MemoryStick, Wifi, Rocket, BellRing, LayoutGrid,
 } from 'lucide-react';
 import { useStore } from '../stores/useStore';
+import { useExtensionApps } from '../lib/extensionAppsStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useT } from '../lib/i18n';
 import { validateRule, describeRule, LINK_ACTIONS } from '../lib/rules';
@@ -55,9 +56,20 @@ function defaultAction(type, ctx) {
     case 'setThemeMode': return { type, mode: 'dark' };
     case 'setDnd': return { type, on: true };
     case 'notify': return { type, title: '', body: '' };
+    case 'appCommand': {
+      const first = appCommandChoices()[0];
+      return { type, appId: first?.appId || '', command: first?.command || '' };
+    }
     case 'wait': return { type, seconds: 5 };
     default: return { type };
   }
+}
+
+// Commandes d'automatisation déclarées par les apps d'extension installées.
+function appCommandChoices() {
+  return useExtensionApps.getState().apps.flatMap((app) =>
+    app.commands.filter((c) => c.automation).map((c) => ({ appId: app.id, command: c.id, label: c.title })),
+  );
 }
 
 // Ancienne règle horaire → forme « actions » le temps de l'édition.
@@ -441,6 +453,8 @@ function describeAction(a, t, names) {
     case 'setThemeMode': return t('auto.do.setThemeMode', { mode: t(`auto.theme.${a.mode}`) });
     case 'setDnd': return t(a.on ? 'auto.do.dndOn' : 'auto.do.dndOff');
     case 'notify': return t('auto.do.notify', { title: a.title || '' });
+    case 'appCommand':
+      return appCommandChoices().find((c) => c.appId === a.appId && c.command === a.command)?.label || `${a.appId} · ${a.command}`;
     case 'wait': return t('auto.do.wait', { s: a.seconds });
     default: return t(`auto.action.${a.type}`);
   }
@@ -653,6 +667,25 @@ function AutomationEditor({ initial, ctx, t, onCancel, onSave }) {
 // Champs propres à chaque type d'action.
 function ActionParams({ action, ctx, t, appSelect, profileSelect, onChange }) {
   switch (action.type) {
+    case 'appCommand': {
+      const choices = appCommandChoices();
+      if (!choices.length) return <span className="text-xs text-text-muted">{t('auto.appCommand.none')}</span>;
+      return (
+        <select
+          value={`${action.appId || ''}:${action.command || ''}`}
+          onChange={(e) => {
+            const [appId, command] = e.target.value.split(':');
+            onChange({ appId, command });
+          }}
+          className="input min-w-[14rem]"
+        >
+          {!choices.some((c) => c.appId === action.appId && c.command === action.command) ? <option value=":">—</option> : null}
+          {choices.map((c) => (
+            <option key={`${c.appId}:${c.command}`} value={`${c.appId}:${c.command}`}>{c.label}</option>
+          ))}
+        </select>
+      );
+    }
     case 'switchProfile':
       return profileSelect(action.profileId, (v) => onChange({ profileId: v }));
     case 'openApp':

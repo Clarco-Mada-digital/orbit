@@ -20,8 +20,7 @@ const AppStore = lazy(() => import('./components/AppStore'));
 const PhoneOverlay = lazy(() => import('./components/PhoneOverlay'));
 const DevToolsOverlay = lazy(() => import('./components/DevToolsOverlay'));
 const NotesOverlay = lazy(() => import('./components/notes/NotesOverlay'));
-const OndaOverlay = lazy(() => import('./components/onda/OndaOverlay'));
-const OndaHost = lazy(() => import('./components/onda/OndaHost'));
+import ExtensionAppsHost, { ExtensionAppPages } from './components/ExtensionApps';
 import ProfileTransition from './components/ProfileTransition';
 const PhoneFloatingAccess = lazy(() => import('./components/PhoneFloatingAccess'));
 // Même raison pour ces quatre-là, et une de plus pour la visionneuse : elle
@@ -67,7 +66,8 @@ import { appViewKey, appPartition, resolveProxy } from './lib/session';
 import { matchShortcut, normalizeAssistantChatShortcutKey } from './lib/shortcuts';
 import { useDevToolsStore } from './lib/devToolsStore';
 import { useNotesStore } from './lib/notesStore';
-import { useOndaStore } from './lib/ondaStore';
+import { useExtensionApps, runAppCommand } from './lib/extensionAppsStore';
+import { startExtensionAutoUpdate } from './lib/extensionAutoUpdate';
 import { openNativeApp } from './lib/nativeApps';
 import { createAutomationRunner } from './lib/automationRunner';
 import { useAutomationLog, setActiveRunner } from './lib/automationLog';
@@ -215,13 +215,12 @@ export default function App() {
   // Espaces de travail natifs ouverts par-dessus la page (Notes, Base de
   // données, API) : comme le Téléphone, ils couvrent le contenu.
   const notesOpen = useNotesStore((s) => s.open);
-  const ondaOpen = useOndaStore((s) => s.open);
+  // App d'extension affichée (Onda…) : sa page couvre le contenu.
+  const extAppOpen = useExtensionApps((s) => Boolean(s.open));
   const devToolOpen = useDevToolsStore((s) => Boolean(s.open));
   const phoneEnabled = useStore((s) => s.nativeApps.includes('phone'));
   // Bibliothèque de notes : son code n'est même pas demandé sans l'extension.
   const notesEnabled = useStore((s) => s.nativeApps.includes('notes'));
-  // Onda (émissions à l'heure) : rien n'est chargé sans l'extension.
-  const ondaEnabled = useStore((s) => s.nativeApps.includes('onda'));
   const [showSettings, setShowSettings] = useState(false);
   const [showProfileManager, setShowProfileManager] = useState(false);
   const [showAppStore, setShowAppStore] = useState(false);
@@ -451,6 +450,11 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
           st.updateSettings({ themeSkin: skin, themeMode: mode });
         },
         isPlaying: (id) => Boolean(useMediaStore.getState().media?.[id]?.playing),
+        // Commande d'une app d'extension (Onda…), exécutée par sa page.
+        appCommand: (appId, command) => {
+          if (!useExtensionApps.getState().apps.some((a) => a.id === appId)) return { ok: false, error: 'app-not-installed' };
+          return runAppCommand(appId, command, { origin: 'automation' });
+        },
       },
       {
         onLog: (entry) => {
@@ -1005,6 +1009,25 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
     };
   }, []);
 
+  // Extensions du catalogue : une version publiée (push sur `master`) arrive
+  // d'elle-même, sans ouvrir la page Extensions ni attendre une version d'Orbit.
+  useEffect(
+    () =>
+      startExtensionAutoUpdate({
+        onUpdated: (done) => {
+          try {
+            new Notification('Extensions mises à jour', {
+              body: done.map((d) => `${d.name} ${d.version}`).join(', '),
+              silent: true,
+            });
+          } catch {
+            /* notifications indisponibles */
+          }
+        },
+      }),
+    [],
+  );
+
   // Synchroniser les extensions Chrome avec le main process (chargées par session)
   useEffect(() => {
     const pending = window.electronAPI?.syncExtensions?.(extensions);
@@ -1014,6 +1037,8 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
         // Les apps natives (`orbit.nativeApp`) suivent l'état RÉEL des
         // extensions : installées → l'app apparaît, sinon elle disparaît.
         if (res?.nativeApps) useStore.getState().syncNativeApps(res.nativeApps);
+        // Apps portées par les extensions (`orbit.app`).
+        if (Array.isArray(res?.apps)) useExtensionApps.getState().setApps(res.apps);
         // Air Focus v2 : le panneau d'Orbit apparaît ou disparaît avec l'extension.
         if (res?.airFocus) setAirFocusPanel(res.airFocus).catch(() => {});
         // Dossier disparu (nettoyage d'un ancien dossier temporaire,
@@ -1630,6 +1655,15 @@ const openEditUrl = useCallback((id) => {
       if (target) setAa(target.id);
       return;
     }
+    // Une app d'extension (Onda…) est affichée : le zoom est le sien.
+    const extApp = useExtensionApps.getState().open;
+    if (extApp && /^zoom-/.test(action)) {
+      const st = useExtensionApps.getState();
+      if (action === 'zoom-in') st.adjustZoom(extApp, 0.1);
+      else if (action === 'zoom-out') st.adjustZoom(extApp, -0.1);
+      else st.setZoom(extApp, 1);
+      return;
+    }
     // Un outil natif (Base de données, API) est affiché par-dessus l'app :
     // le zoom s'applique à lui, pas à la page cachée dessous.
     const devTool = useDevToolsStore.getState().open;
@@ -1774,7 +1808,7 @@ const openEditUrl = useCallback((id) => {
       // Un espace de travail natif ouvert sur l'accueil (Notes, Téléphone,
       // Base de données…) se comporte comme une app : le décor du thème se
       // replie sur les barres au lieu de passer par-dessus le texte.
-      data-decor={showHome && !phoneOpen && !notesOpen && !ondaOpen && !devToolOpen ? 'full' : 'chrome'}
+      data-decor={showHome && !phoneOpen && !notesOpen && !extAppOpen && !devToolOpen ? 'full' : 'chrome'}
       style={{
         borderRadius: isFullscreen ? 0 : '12px',
         // Zone réservée au contenu : le décor s'y découpe pour laisser la page
@@ -1929,7 +1963,7 @@ const openEditUrl = useCallback((id) => {
               // le fond d'écran derrière la palette de recherche. Les webviews
               // montées mais inactives se masquent déjà elles-mêmes (voir
               // WebView.jsx).
-              visibility: (overlayOpen || phoneOpen || notesOpen || ondaOpen) && !showHome ? 'hidden' : 'visible',
+              visibility: (overlayOpen || phoneOpen || notesOpen || extAppOpen) && !showHome ? 'hidden' : 'visible',
               ...(splitLayout
                 ? {
                     gridTemplateColumns: gridCols.map((f) => `${f}fr`).join(' '),
@@ -2153,12 +2187,9 @@ const openEditUrl = useCallback((id) => {
               <NotesOverlay />
             </Suspense>
           )}
-          {ondaEnabled && (
-            <Suspense fallback={null}>
-              <OndaOverlay />
-              <OndaHost />
-            </Suspense>
-          )}
+          {/* Apps d'extension : leur code est dans leur ZIP, pas dans Orbit. */}
+          <ExtensionAppPages />
+          <ExtensionAppsHost />
         </div>
       </div>
 

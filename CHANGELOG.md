@@ -8,6 +8,51 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.0] — 2026-12-04
+
+### Ajouté
+- **Apps d'extension** : une extension peut maintenant porter une app
+  complète (interface, logique, lecteur) dans son ZIP. Orbit l'affiche et lui
+  prête des outils génériques selon son manifeste (réseau, yt-dlp, fichiers,
+  dossiers choisis, notifications, voix, Air Focus), plus palette, clic droit,
+  automatisations, assistant, mini-lecteur et cartes. Corriger une app ne
+  demande plus de nouvelle version d'Orbit, et sans l'extension rien n'en
+  reste.
+- **Mise à jour automatique des extensions** : une version publiée au
+  catalogue s'installe d'elle-même (au démarrage puis toutes les six heures),
+  après les mêmes contrôles de taille et d'empreinte. Désactivable dans
+  Réglages → Extensions.
+- **Onda 2** (extension) : plusieurs liens par émission, choix de l'épisode
+  comme Ondaria (par date avec décalage, dans l'ordre, au hasard sans
+  répétition, plus ancien, alphabétique, toujours le même, nouveau), rythme,
+  repli si rien ne correspond, filtres, surveillance des liens, dossiers de
+  l'ordinateur, plusieurs heures et heures selon le jour, dates précises,
+  période de validité, départ (demander, automatique, après ce qui joue, en
+  file), vérification de la semaine et du lendemain, nouvelle présentation.
+  **Catégories** comme dans Ondaria (Émission, Musique, Jingle, Autre) : une
+  source Musique (dossier, liens, playlists…) n'a pas besoin d'horaire et sert
+  entre deux émissions, une source Jingle peut passer avant chaque émission.
+  Nouvelle présentation : pochettes (podcast, miniature YouTube, ou pochette
+  aux couleurs de l'émission), accueil à ton prénom selon le moment de la
+  journée, menu actif bien marqué, « En écoute » dans la barre latérale.
+- La barre d'Orbit affiche le nom et l'icône de l'app d'extension ouverte.
+- **Zoom des apps d'extension** : Ctrl +/−/0, Ctrl + molette et les boutons de
+  zoom de la barre règlent l'app affichée (retenu par app).
+
+### Modifié
+- Onda n'est plus intégrée à Orbit : tout son code est dans son extension.
+  Les données d'Onda 1 sont reprises au premier lancement.
+- Automatisations : l'action « Commande d'une app d'extension » remplace les
+  actions propres à Onda (les anciennes restent exécutées).
+- Assistant : outils `list_extension_apps` et `extension_app` à la place de
+  l'outil `onda`.
+
+### Sécurité
+- Le pont des apps d'extension n'est servi qu'au cadre principal de leur page
+  (origine vérifiée à chaque appel), outil par outil selon le manifeste ; les
+  dossiers de l'utilisateur ne sont lisibles qu'après son choix, en lecture
+  seule, et les fichiers sont servis par des adresses à jeton.
+
 ## [1.24.0] — 2026-12-04
 
 ### Ajouté

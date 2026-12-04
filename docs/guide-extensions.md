@@ -70,7 +70,8 @@ un fichier inerte jusqu'à ce que l'utilisateur clique sur « Installer ».
 | `icons` | La vraie icône de l'extension est affichée dans la liste et dans la barre. Sans elle, un pictogramme générique. |
 | `options_ui.page` / `options_page` | Fait apparaître le bouton de réglages de l'extension dans Orbit. |
 | `permissions`, `optional_permissions` | Servent aussi à produire les avertissements ci-dessous. |
-| `orbit.nativeApp` | **Propre à Orbit.** Voir §5. |
+| `orbit.app`, `orbit.permissions`, `orbit.contributes` | **Propre à Orbit** : une app complète dans le ZIP. Voir §5. |
+| `orbit.nativeApp` | **Ancien**, propre à Orbit. Voir §5. |
 | `orbit.minOrbitVersion` | Version minimale d'Orbit. Le magasin la respecte : sur une version plus ancienne, l'extension est affichée avec « Nécessite Orbit X.Y.Z » et ne s'installe pas. |
 | `orbit.launcher` | **Propre à Orbit.** Identifiant d'action (lettres, chiffres, `-`, `_`, 64 caractères max). Pour une extension SANS panneau (`default_popup`) : un clic sur son icône dans la barre d'Orbit envoie cette action à la page affichée (voir §3, « Parler avec Orbit »). C'est ce qui remplace un bouton flottant posé sur chaque site. |
 | `orbit.sharedSettings` | **Propre à Orbit.** `true` : les réglages enregistrés par la page d'options (`chrome.storage.local`) sont recopiés dans **toutes** les sessions (chaque app a la sienne). Sans ça, un réglage fait depuis une app ne vaudrait que pour elle. |
@@ -180,29 +181,70 @@ ce qui est testé.
 
 ---
 
-## 5. Extensions qui activent une app intégrée
+## 5. Apps d’extension : une app complète dans le ZIP
 
-Cas particulier d'Orbit : une extension peut ne contenir **aucun code** et
-servir uniquement d'interrupteur pour une fonctionnalité déjà présente dans
-l'application. C'est ce que fait « Téléphone Orbit » : son archive ne contient
-qu'un manifeste et une icône.
+Une extension peut porter une **app entière** — interface, logique, lecteur —
+qu’Orbit affiche dans sa zone de contenu. Tout le code voyage dans le ZIP :
+corriger ou enrichir l’app ne demande qu’une nouvelle version de l’extension,
+qui arrive d’elle-même chez les utilisateurs (mise à jour automatique depuis
+le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet :
+`electron/extensions/onda/`.
 
 ```json
 {
-  "manifest_version": 2,
-  "name": "Téléphone Orbit",
-  "version": "1.4.0",
-  "description": "Pilotage du téléphone Android (adb + scrcpy).",
+  "manifest_version": 3,
+  "name": "Onda",
+  "version": "2.0.0",
   "icons": { "128": "icon128.png" },
-  "orbit": { "nativeApp": "phone", "minOrbitVersion": "1.14.0" }
+  "orbit": {
+    "minOrbitVersion": "1.25.0",
+    "app": { "id": "onda", "page": "app.html", "title": "Onda", "background": true, "color": "#0ea5e9" },
+    "permissions": ["net", "media", "files", "folders", "dialog", "notify", "tts", "focus"],
+    "contributes": {
+      "commands": [
+        { "id": "later", "title": "Onda — écouter plus tard", "palette": "page", "context": ["link", "page"] },
+        { "id": "matinale", "title": "Onda — Ma matinale", "palette": true, "automation": true }
+      ],
+      "tools": [{ "name": "onda", "description": "…", "parameters": { "type": "object", "properties": {} } }]
+    }
+  }
 }
 ```
 
-Tant qu'aucune extension active ne déclare `orbit.nativeApp: "phone"`, l'app
-Téléphone n'existe pas dans l'interface. C'est le mécanisme qui permet de
-livrer une capacité lourde ou de niche sans l'imposer à tout le monde — mais il
-suppose que le code correspondant soit **déjà dans Orbit** : vous ne pouvez pas
-créer une nouvelle app native depuis une extension tierce.
+- **`app.page`** : la page affichée (un `<webview>` sur la session par défaut).
+  `background: true` la garde en vie quand elle est cachée — horloge, lecture.
+- **`window.orbit`** dans la page : `orbit.call(cap, action, payload)` et
+  `orbit.on(listener)`. Orbit vérifie l’origine de chaque appel (le cadre
+  principal de *votre* page) et n’accorde un outil que s’il est listé dans
+  `permissions`. `app` et `data` sont toujours accordés.
+
+| Outil | Actions |
+|---|---|
+| `app` | `hello`, `open`, `close`, `setStatus` (mini-lecteur d’Orbit), `prompt` / `clearPrompt` (carte avec boutons), `reply` |
+| `data` | `read`, `write` — un JSON (8 Mo) dans `<userData>/extension-data/<id>/` |
+| `net` | `fetch` (texte, 5 Mo, sans CORS), `probe` (type de contenu) |
+| `media` | `list` (entrées d’une chaîne/playlist via yt-dlp), `title`, `tools` |
+| `files` | `download` (direct ou yt-dlp, audio seul), `record` (direct), `analyse` (ffmpeg), `url` (adresse à jeton pour `<audio>`), `list`, `remove`, `cancel` |
+| `folders` | `pick` (choix explicite de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule |
+| `dialog` | `openText`, `saveText` |
+| `notify` | `show` — un clic ouvre l’app et lui renvoie `{ type: 'notification', tag }` |
+| `tts` | `speak` (voix d’Orbit, attend la fin), `stop` |
+| `focus` | `state`, `stop` (Boost Air Focus) ; événement `{ type: 'focus' }` |
+
+Événements reçus par `orbit.on` : `command` (palette, clic droit,
+automatisation, assistant, boutons du mini-lecteur et des cartes — répondre
+par `app.reply`), `theme` (couleurs d’Orbit), `visibility`, `notification`,
+`job` (progression d’un téléchargement), `focus`, `resume` (sortie de veille).
+
+Une nouvelle version d’Orbit n’est nécessaire que pour **un nouvel outil
+générique** : le reste vit dans l’extension.
+
+### Ancien mécanisme : `orbit.nativeApp`
+
+Téléphone, Base de données, API et Notes sont encore des extensions
+« interrupteurs » : leur archive ne contient qu’un manifeste
+(`"orbit": { "nativeApp": "phone" }`) et le code est dans Orbit. Elles
+passeront au modèle ci-dessus ; n’en créez pas de nouvelle sur ce modèle.
 
 ---
 

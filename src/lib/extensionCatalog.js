@@ -203,3 +203,29 @@ export function catalogIsStale(fetchedAt, now = Date.now()) {
   if (!Number.isFinite(at) || at <= 0) return true;
   return now - at > CATALOG_TTL_MS;
 }
+
+// ---------------------------------------------------------------------------
+// Mise à jour automatique
+// ---------------------------------------------------------------------------
+// Une extension publiée sur le catalogue doit arriver chez l'utilisateur sans
+// qu'il ait à ouvrir la page Extensions : c'est tout l'intérêt de publier les
+// ZIP à part (un push sur `master` suffit). Orbit relit donc le catalogue de
+// lui-même et installe par-dessus les versions plus récentes.
+//
+// Ne sont mises à jour que les extensions installées DEPUIS le catalogue (même
+// nom), compatibles avec cette version d'Orbit. `busy` : noms à laisser de côté
+// pour cette fois (une app d'extension qui joue — la recharger couperait le son).
+export const AUTO_UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+
+export function planExtensionUpdates(catalogEntries, installed, orbitVersion, busy = []) {
+  const skip = new Set(busy);
+  const out = [];
+  for (const entry of Array.isArray(catalogEntries) ? catalogEntries : []) {
+    if (!entry?.file || skip.has(entry.name)) continue;
+    const { state } = bundledInstallState(entry, installed);
+    if (state !== 'update') continue;
+    if (!isCompatibleWithOrbit(entry, orbitVersion)) continue;
+    out.push(entry);
+  }
+  return out;
+}

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Orbit — guide utilisateur</title>
 <meta name="author" content="Clarco RAHERINANDRASANA" />
-<meta name="description" content="Guide utilisateur complet d'Orbit — 1.23.0" />
+<meta name="description" content="Guide utilisateur complet d'Orbit — 1.24.0" />
 <!-- Fichier GÉNÉRÉ par scripts/build-docs.js à partir de docs/guide-utilisateur.md.
      Toute modification faite ici serait perdue à la prochaine génération. -->
 <style>
@@ -191,7 +191,7 @@
   <div class="cover-rule" aria-hidden="true"></div>
   <dl class="cover-meta">
     <div><dt>Auteur</dt><dd>Clarco RAHERINANDRASANA</dd></div>
-    <div><dt>Version</dt><dd>Orbit 1.23.0</dd></div>
+    <div><dt>Version</dt><dd>Orbit 1.24.0</dd></div>
     <div><dt>Édition</dt><dd>décembre 2026</dd></div>
   </dl>
 </section>
@@ -686,14 +686,17 @@ Supprimer met à la <strong>corbeille</strong>, d’où l’on restaure au même
 profil Orbit (bouton ↗ dans la bibliothèque pour l’ouvrir) : elles se
 sauvegardent avec le reste et s’ouvrent avec n’importe quel éditeur.</p>
 <h3 id="onda-vos-emissions-a-l-heure-extension">Onda — vos émissions, à l’heure (extension)</h3>
-<p>L’extension <strong>Onda</strong> (Réglages → Extensions, puis <strong>Ouvrir</strong> ; ou <strong>Alt+K</strong> →
-« Onda ») n’est pas une radio qui tourne en continu : vous choisissez ce que
-vous voulez écouter et quand, Onda le <strong>récupère à l’avance</strong> et vous
-<strong>prévient à l’heure</strong> — un clic sur la notification lance la lecture.</p>
-<ul><li><strong>Émissions</strong> : un podcast (flux RSS), une chaîne ou playlist YouTube, une page Facebook, une radio en direct (<code>.m3u</code>, <code>.pls</code>, flux), un fichier audio. Bouton <strong>Tester</strong> pour vérifier la source ; <strong>Importer OPML</strong> reprend les abonnements d’une autre app de podcasts (en pause, à vous de choisir l’heure). Jours de la semaine ou date unique, heure, et quel épisode : <em>le plus récent</em>, <em>celui du jour</em> ou <em>seulement un nouveau</em>.</li><li><strong>Enchaîner</strong> : deux émissions à moins de 20 min d’écart (réglable) ? À la fin de la première, Onda propose de <strong>mettre de la musique</strong> jusqu’à la suivante (Oui, Non, Toujours, Jamais pour ces deux) — musique générée, votre dossier de musique ou une webradio ; la suivante démarre seule à l’heure.</li><li><strong>Ma matinale</strong> : bonjour, date et météo (Open-Meteo, votre ville) lus par la voix d’Orbit, puis vos émissions du matin, puis un peu de musique.</li><li><strong>Mode réveil</strong> (par émission ou pour la matinale) : lecture automatique, le volume monte doucement.</li><li><strong>Magnétoscope</strong> : un direct peut être <strong>enregistré</strong> pendant sa durée au lieu d’être annoncé, pour l’écouter plus tard.</li><li><strong>Écouter plus tard</strong> : clic droit sur un lien ou une page → « Onda — écouter plus tard », ou <strong>Alt+K</strong> → « Écouter cette page plus tard ».</li><li><strong>Lecture</strong> : reprise à la seconde près, vitesse 0,8× à 2×, saut des silences et volume égalisé (si ffmpeg est installé), touches média, mini-lecteur quand Onda est fermée, <strong>minuterie de sommeil</strong> (15 à 90 min ou fin de l’épisode).</li><li><strong>Manquées</strong> : Orbit était fermé à l’heure prévue ? L’onglet Aujourd’hui les propose à l’ouverture. Pendant un Boost <strong>Air Focus</strong>, la notification attend la fin du Boost.</li><li><strong>Conservation</strong> : ce n’est pas une radio, rien n’est gardé longtemps — supprimé après écoute ou au bout de 1 à 30 jours, avec un plafond de place. Un épisode <strong>épinglé</strong> n’est jamais supprimé.</li></ul>
+<p>L’extension <strong>Onda</strong> (Réglages → Extensions, puis <strong>Ouvrir</strong> ; un clic sur son
+icône dans la barre ; ou <strong>Alt+K</strong> → « Onda ») n’est pas une radio qui tourne
+en continu : vous choisissez ce que vous voulez écouter et quand, Onda le
+<strong>récupère à l’avance</strong> et vous <strong>prévient à l’heure</strong> — ou le lance tout seul.
+Tout son code est dans l’extension : elle se met à jour d’elle-même, sans
+attendre une version d’Orbit, et la désinstaller efface ses fichiers.</p>
+<ul><li><strong>Sources</strong> : <em>Liens en ligne</em> (plusieurs par émission : chaînes, playlists ou vidéos YouTube, Facebook, SoundCloud, Mixcloud, Vimeo… — plus de mille sites via yt-dlp —, fichiers audio, flux RSS), <em>Podcast</em>, <em>Dossier</em> de l’ordinateur (lu sur place, jamais copié ni supprimé) ou <em>Radio en direct</em>. <strong>Tester la source</strong> montre ce qu’elle propose et ce qu’Onda choisirait aujourd’hui.</li><li><strong>Catégories</strong> (comme dans Ondaria) : <em>Émission</em> (à heure fixe), <em>Musique</em> (une réserve jouée entre deux émissions — dossier, chaînes, playlists…, sans horaire obligatoire), <em>Jingle</em> (avant chaque émission, si activé dans les Réglages) ou <em>Autre</em>. L’onglet <strong>Émissions</strong> filtre par catégorie.</li><li><strong>Quel épisode</strong> : <em>le nouveau</em> (jamais pris), <em>le plus récent</em>, <em>par date</em> (dans le titre ou le nom du fichier — 04/12/2026, 04122026, « 4 décembre 2026 »… —, avec décalage pour une rediffusion de la veille), <em>dans l’ordre</em> (épisode 1, 2, 3…, position mémorisée), <em>au hasard sans répétition</em>, <em>le plus ancien</em>, <em>alphabétique</em> ou <em>toujours le même</em>. Plusieurs épisodes à la suite, le même toute la journée ou plusieurs passages, et une solution si rien ne correspond (ne rien jouer, le plus récent, au hasard, lien de secours). <strong>Filtres</strong> : mots à trouver ou à exclure, âge maximum, durée.</li><li><strong>Surveillance</strong> : Onda regarde la source régulièrement (toutes les 30 min à une fois par semaine, certains jours, entre deux heures, une publication par jour) et rapatrie les nouveautés dans <strong>À écouter</strong>.</li><li><strong>Horaire</strong> : jours et une ou plusieurs heures, <strong>heures selon le jour</strong>, dates précises, période de validité.</li><li><strong>Au moment venu</strong> : <em>me demander</em> (carte « C’est l’heure » dans Orbit et notification), <em>lancer tout seul</em> (en fondu, comme un réveil), <em>après ce qui joue</em>, ou <em>dans la file</em>.</li><li><strong>Semaine</strong> : les 7 prochains jours, avec pour chaque passage ce qui sera joué — et ce qui <strong>manque</strong>. Chaque soir (20 h par défaut), Onda vérifie le lendemain et vous prévient si une émission n’a rien à jouer.</li><li><strong>Enchaîner</strong> (jamais obligatoire) : deux émissions proches ? À la fin de la première, Onda propose de la musique jusqu’à la suivante (Oui, Non, Toujours, Jamais pour ces deux) — vos sources <em>Musique</em>, une musique composée par Onda ou une webradio.</li><li><strong>Ma matinale</strong> : bonjour, date et météo (Open-Meteo) lus par la voix d’Orbit, puis vos émissions du matin, puis un peu de musique.</li><li><strong>Magnétoscope</strong> : un direct peut être <strong>enregistré</strong> au lieu d’être annoncé.</li><li><strong>Écouter plus tard</strong> : clic droit sur un lien ou une page, <strong>Alt+K</strong>, ou le champ en haut de « À écouter ».</li><li><strong>Lecture</strong> : reprise à la seconde, vitesse, saut des silences et volume égalisé (avec ffmpeg), touches média, <strong>minuterie de sommeil</strong>, zoom d’Orbit (Ctrl +/−, Ctrl + molette, boutons de la barre), et un mini-lecteur dans Orbit quand Onda est fermée — la lecture continue.</li><li><strong>Conservation</strong> : rien n’est gardé longtemps — après écoute ou 1 à 30 jours, avec un plafond de place. Un épisode <strong>gardé</strong> (épingle) ne part jamais.</li></ul>
 <p>L’assistant connaît Onda (« programme ce podcast à 7 h en semaine », « ajoute
-cette vidéo à Onda »), et deux actions d’automatisation existent : <strong>Onda :
-lancer Ma matinale</strong> et <strong>Onda : arrêter la lecture</strong>.</p>
+cette vidéo à Onda »). Dans les automatisations, l’action <strong>Commande d’une app
+d’extension</strong> propose <em>Ma matinale</em>, <em>lecture / pause</em>, <em>suivant</em>, <em>arrêter</em> et
+<em>vérifier la semaine</em>.</p>
 <h2 id="9-confidentialite-et-securite">9. Confidentialité et sécurité</h2>
 <h3 id="mode-panique">Mode panique</h3>
 <p>Réglages → Sécurité → <strong>Mode panique</strong>. Un raccourci global — <code>Ctrl+Alt+H</code>
@@ -789,7 +792,7 @@ joignez pas de mots de passe, cookies ou données privées.</p>
 <ul><li><a href="https://github.com/Clarco-Mada-digital/orbit/releases/latest">Télécharger Orbit</a></li><li><a href="https://github.com/Clarco-Mada-digital/orbit">Code source</a></li><li><a href="./guide-utilisateur.pdf">Guide PDF</a></li><li><a href="./guide-developpeur.md">Guide développeur</a></li><li><a href="./index.html">Page de présentation</a></li></ul>
 <hr />
 <p><strong>Orbit</strong> · Développé par <strong>Clarco RAHERINANDRASANA</strong> · Licence MIT.</p>
-<p class="built">Orbit 1.23.0 · Clarco RAHERINANDRASANA · document généré le 2026-12-04 à partir de
+<p class="built">Orbit 1.24.0 · Clarco RAHERINANDRASANA · document généré le 2026-12-04 à partir de
 <code>docs/guide-utilisateur.md</code> (<code>npm run docs</code>).</p>
 </main>
 </body>

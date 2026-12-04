@@ -163,25 +163,26 @@ export const ORBIT_TOOLS = [
     },
   },
   {
-    name: 'onda',
+    name: 'list_extension_apps',
+    scope: 'read',
+    description:
+      'List the apps provided by installed Orbit extensions (for example Onda: the user’s shows, podcasts and radios played at a set time), ' +
+      'with the tools each app offers and the arguments they take. Call it before extension_app.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'extension_app',
     scope: 'modify',
     description:
-      'Onda (needs the Onda extension): the user’s shows played at a set time. ' +
-      'list = upcoming shows and episodes ready; schedule = add a show (podcast RSS, YouTube channel/playlist, ' +
-      'live radio stream or audio file) at a time on given days; listen_later = fetch the audio of a link into the queue; ' +
-      'play = play now the next occurrence of the show named in name (or Ma matinale with name "matinale").',
+      'Run a tool of an app provided by an installed Orbit extension (see list_extension_apps for the apps, their tools and arguments).',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'schedule', 'listen_later', 'play'] },
-        name: str('Show name.', { maxLength: 80 }),
-        url: str('https:// address of the source (schedule, listen_later).', { maxLength: 2000 }),
-        at: str('Time HH:MM (schedule).', { maxLength: 5 }),
-        days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, description: '0 = Sunday … 6 = Saturday; omit for every day.' },
-        record: { type: 'boolean', description: 'Live stream only: record it instead of notifying.' },
-        minutes: { type: 'integer', minimum: 1, maximum: 600, description: 'Live stream duration.' },
+        app: str('App id from list_extension_apps.', { maxLength: 40 }),
+        tool: str('Tool name from list_extension_apps.', { maxLength: 40 }),
+        args: { type: 'object', description: 'Arguments of the tool, as described by list_extension_apps.' },
       },
-      required: ['action'],
+      required: ['app', 'tool'],
       additionalProperties: false,
     },
   },
@@ -290,7 +291,7 @@ export function toolsForScopes(scopes) {
 // modèle invente parfois des champs ou des types, et c'est ici qu'on l'arrête
 // avant qu'il n'atteigne le store. Renvoie { ok, args } ou { ok:false, error }.
 
-function checkValue(schema, value, path) {
+export function checkValue(schema, value, path) {
   if (schema.type === 'string') {
     if (typeof value !== 'string') return `${path}: string expected`;
     if (schema.maxLength && value.length > schema.maxLength) return `${path}: too long`;
@@ -422,11 +423,10 @@ export function describeToolCall(name, args = {}, names = {}) {
       return { key: 'tools.describe.add_read_later', vars: { title: String(args.title || args.url || '') } };
     case 'create_note':
       return { key: 'tools.describe.create_note', vars: { title: String(args.title || '') } };
-    case 'onda':
-      if (args.action === 'schedule') return { key: 'tools.describe.onda_schedule', vars: { name: String(args.name || ''), at: String(args.at || '') } };
-      if (args.action === 'listen_later') return { key: 'tools.describe.onda_later', vars: { url: String(args.url || '') } };
-      if (args.action === 'play') return { key: 'tools.describe.onda_play', vars: { name: String(args.name || '') } };
-      return { key: 'tools.describe.onda_list', vars: {} };
+    case 'list_extension_apps':
+      return { key: 'tools.describe.list_extension_apps', vars: {} };
+    case 'extension_app':
+      return { key: 'tools.describe.extension_app', vars: { app: String(args.app || ''), tool: String(args.tool || ''), args: JSON.stringify(args.args || {}).slice(0, 160) } };
     case 'focus_boost':
       if (args.action === 'stop') return { key: 'tools.describe.focus_boost_stop', vars: {} };
       return args.minutes

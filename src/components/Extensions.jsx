@@ -7,8 +7,9 @@ import { appPartition } from '../lib/session';
 import { reloadUrlFor } from '../lib/urls';
 import { useT } from '../lib/i18n';
 import { loadExtensionInfo, clearExtensionInfoCache } from '../lib/extensionInfo';
-import { bundledInstallState, isCompatibleWithOrbit } from '../lib/extensionCatalog';
-import { NATIVE_APP_KINDS, openNativeApp } from '../lib/nativeApps';
+import { bundledInstallState, isCompatibleWithOrbit, compareExtensionVersions } from '../lib/extensionCatalog';
+import { NATIVE_APP_KINDS, openNativeApp, openExtensionApp } from '../lib/nativeApps';
+import { useExtensionApps } from '../lib/extensionAppsStore';
 
 // Recharge toutes les apps ouvertes : indispensable après un changement
 // d'extensions, car les content scripts ne s'injectent que sur une navigation
@@ -61,24 +62,27 @@ function ExtIcon({ ext, enabled }) {
 // sinon il faut la chercher dans la barre latérale.
 function NativeAppLauncher({ ext, enabled, onOpened }) {
   const [kind, setKind] = useState(null);
+  const [appId, setAppId] = useState(null);
   useEffect(() => {
     let alive = true;
     loadExtensionInfo(ext).then((info) => {
-      if (alive) setKind(info?.nativeApp || null);
+      if (!alive) return;
+      setKind(info?.nativeApp || null);
+      setAppId(info?.app || null);
     });
     return () => {
       alive = false;
     };
   }, [ext.id, ext.path]);
 
-  if (!NATIVE_APP_KINDS.includes(kind) || !enabled) return null;
+  if ((!NATIVE_APP_KINDS.includes(kind) && !appId) || !enabled) return null;
   return (
     <button
       type="button"
       onClick={() => {
         // L'app s'ouvre dans la zone de contenu, SOUS les Réglages : on les
         // referme, sinon le clic semble ne rien faire.
-        if (openNativeApp(kind)) onOpened?.();
+        if (appId ? openExtensionApp(appId) : openNativeApp(kind)) onOpened?.();
       }}
       className="btn btn-primary flex-shrink-0 text-xs"
       title="Ouvrir l'app fournie par cette extension"
@@ -112,9 +116,9 @@ function ExtWarnings({ ext }) {
     <div className="mt-1.5 space-y-1">
       {/* Une extension « native » ne contient pas de code : elle active une app
           intégrée d'Orbit. Le badge évite de la croire inutile. */}
-      {info.nativeApp ? (
+      {info.nativeApp || info.app ? (
         <span className="mr-1 inline-flex items-center rounded bg-accent-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent-primary">
-          App native
+          {info.app ? 'App' : 'App native'}
         </span>
       ) : null}
       {/* Badge de version du manifeste : purement informatif. Il était JAUNE
@@ -304,10 +308,15 @@ export default function Extensions({ onClose }) {
   // Le catalogue est fait pour grossir : sans filtre, une centaine
   // d'extensions deviendrait une liste qu'on parcourt à la molette.
   const [storeQuery, setStoreQuery] = useState('');
+  // Une archive locale PLUS RÉCENTE que celle du catalogue l'emporte : c'est
+  // le cas en développement, avant le push qui publie la nouvelle version
+  // (sans ça, `dev:fresh` installait l'ancienne version en ligne).
+  const newerLocal = (remote) =>
+    bundled.find((item) => item.name === remote.name && compareExtensionVersions(item.version, remote.version) > 0);
   const allStoreItems = [
-    ...catalog.extensions.map((item) => ({ ...item, source: 'catalog' })),
+    ...catalog.extensions.filter((item) => !newerLocal(item)).map((item) => ({ ...item, source: 'catalog' })),
     ...bundled
-      .filter((item) => !catalog.extensions.some((remote) => remote.name === item.name))
+      .filter((item) => !catalog.extensions.some((remote) => remote.name === item.name) || catalog.extensions.some((remote) => newerLocal(remote) === item))
       .map((item) => ({ ...item, source: 'bundled' })),
   ];
   const storeNeedle = storeQuery.trim().toLowerCase();
@@ -520,6 +529,7 @@ export default function Extensions({ onClose }) {
       // Apps natives (`orbit.nativeApp`) : présentes seulement si l'extension
       // qui les déclare est active — installation ET désinstallation passent ici.
       if (res?.nativeApps) useStore.getState().syncNativeApps(res.nativeApps);
+      if (Array.isArray(res?.apps)) useExtensionApps.getState().setApps(res.apps);
       // Dossier d'installation disparu : la garder « installée » bloquerait le
       // bouton du catalogue. On la retire pour pouvoir la réinstaller.
       if (res?.missing?.length) {
@@ -737,10 +747,18 @@ export default function Extensions({ onClose }) {
               <RotateCw size={13} /> Actualiser
             </button>
           </div>
-          <p className="text-sm text-text-muted mb-3">
+          <p className="text-sm text-text-muted mb-2">
             Téléchargées à la demande : rien n'est embarqué dans Orbit, et une extension n'est
             active qu'une fois installée.
           </p>
+          <label className="mb-3 flex items-center gap-2 text-xs text-text-secondary">
+            <input
+              type="checkbox"
+              checked={settings.extensionsAutoUpdate !== false}
+              onChange={(e) => updateSettings({ extensionsAutoUpdate: e.target.checked })}
+            />
+            Mettre à jour automatiquement les extensions installées (dès qu'une version est publiée)
+          </label>
 
           {allStoreItems.length > 6 ? (
             <div className="relative mb-3">
@@ -805,7 +823,8 @@ export default function Extensions({ onClose }) {
               // Extension qui attend une version d'Orbit plus récente : on la
               // montre (elle donne envie de mettre à jour) sans laisser
               // installer quelque chose qui ne marcherait pas.
-              const compatible = isCompatibleWithOrbit(item, orbitVersion);
+              // Orbit lancé depuis les sources a déjà le code de la PROCHAINE version.
+              const compatible = import.meta.env.DEV || isCompatibleWithOrbit(item, orbitVersion);
               return (
                 <div
                   key={item.file}
