@@ -14,7 +14,6 @@ import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { useHistoryStore } from '../lib/historyStore';
 import { useMediaStore } from '../lib/mediaStore';
 import { pickTip, recordOpen, pruneOpens, trackActivity } from '../lib/usageCoach';
-import { getWebview } from '../lib/webviewRegistry';
 import { noteSidebarSwitch, usageCounters } from '../lib/usageTracker';
 import { useT } from '../lib/i18n';
 

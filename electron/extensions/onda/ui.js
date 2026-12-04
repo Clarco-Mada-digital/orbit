@@ -89,6 +89,5 @@ export function toast(message) {
 }
 
 export function confirmBox(message) {
-  // eslint-disable-next-line no-alert
   return window.confirm(message);
 }

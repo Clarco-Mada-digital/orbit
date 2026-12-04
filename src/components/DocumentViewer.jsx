@@ -16,7 +16,6 @@ import {
 import { appPartition } from '../lib/session';
 import { KIND, languageLabel } from '../lib/fileTypes';
 import { formatBytes, hasBinaryContent, parseDelimited, textStats } from '../lib/documents';
-import { useStore } from '../stores/useStore';
 import { openFileInExtensionApp } from '../lib/nativeApps';
 import { useExtensionApps } from '../lib/extensionAppsStore';
 import { appForFile } from '../lib/extensionApps';

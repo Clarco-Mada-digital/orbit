@@ -53,7 +53,6 @@ import * as themeStore from './theme-store.js';
 import { createNotesLibrary } from './notes-library.js';
 import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
 import { pathToFileURL } from 'node:url';
-import { Readable } from 'node:stream';
 import { pickVoiceFor, baseLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
 import * as tts from './tts.js';
@@ -4545,32 +4544,6 @@ function writeExtensionStorage(ses, id, page, data) {
       // `close()` et non `destroy()` : détruire brutalement une page
       // d'extension faisait échouer (ERR_FAILED) le chargement suivant dans la
       // même session — constaté sous Electron 45.
-      if (!win.isDestroyed()) {
-        await new Promise((resolve) => {
-          win.once('closed', resolve);
-          win.close();
-        });
-      }
-    }
-  });
-  sharedWriteChain = job.catch(() => {});
-  return job;
-}
-
-function readExtensionStorage(ses, id, page, keys) {
-  const job = sharedWriteChain.then(async () => {
-    const win = new BrowserWindow({
-      show: false,
-      width: 320,
-      height: 240,
-      webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    try {
-      await win.loadURL(`chrome-extension://${id}/${page}`);
-      return await win.webContents.executeJavaScript(
-        `new Promise((resolve) => chrome.storage.local.get(${JSON.stringify(keys)}, (res) => resolve(res || {})))`
-      );
-    } finally {
       if (!win.isDestroyed()) {
         await new Promise((resolve) => {
           win.once('closed', resolve);

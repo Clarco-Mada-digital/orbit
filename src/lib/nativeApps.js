@@ -15,7 +15,7 @@ export const NATIVE_APP_KINDS = [];
 
 function closeBuiltins() {}
 
-export function openNativeApp(kind) {
+export function openNativeApp(_kind) {
   useExtensionApps.getState().setOpen(null);
   return false;
 }

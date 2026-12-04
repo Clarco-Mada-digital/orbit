@@ -43,7 +43,7 @@ export async function writeNow() {
   const limit = Date.now() - 3 * 86400000;
   for (const [k, at] of Object.entries(state.notified)) if (at < limit) delete state.notified[k];
   for (const [k, c] of Object.entries(state.checks)) if ((c.at || 0) < limit) delete state.checks[k];
-  const { week, ...persisted } = state;
+  const { week: _week, ...persisted } = state;
   await call('data', 'write', { data: { version: 2, ...persisted } });
 }
 

@@ -41,7 +41,6 @@ import { BookOpen,
   FilePlus2,
   FileText,
   FolderOpen,
-  NotebookPen,
   Puzzle,
   History as HistoryIcon,
 } from 'lucide-react';
@@ -59,9 +58,8 @@ import { searchVaultEntries } from '../lib/vaultSearch';
 import { navigateApp, getWebview } from '../lib/webviewRegistry';
 import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { readDrafts, newDraftId } from '../lib/drafts';
-import { openNativeApp, openExtensionApp } from '../lib/nativeApps';
+import { openExtensionApp } from '../lib/nativeApps';
 import { normalizeSearchItems } from '../lib/extensionApps';
-import { fold } from '../lib/textFold';
 
 // Icône + couleur de chaque type de résultat instantané (calcul, conversion…)
 const EMPTY_LIST = [];

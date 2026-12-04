@@ -58,7 +58,7 @@ import { appViewKey, appPartition, resolveProxy } from './lib/session';
 import { matchShortcut, normalizeAssistantChatShortcutKey } from './lib/shortcuts';
 import { useExtensionApps, runAppCommand } from './lib/extensionAppsStore';
 import { startExtensionAutoUpdate } from './lib/extensionAutoUpdate';
-import { openNativeApp, extensionAppForFile, openFileInExtensionApp, closeExtensionApp, openExtensionApp } from './lib/nativeApps';
+import { extensionAppForFile, openFileInExtensionApp, closeExtensionApp, openExtensionApp } from './lib/nativeApps';
 import { createAutomationRunner } from './lib/automationRunner';
 import { useAutomationLog, setActiveRunner } from './lib/automationLog';
 import { layoutFor, areaLetter, parseTracks } from './lib/splitLayouts';

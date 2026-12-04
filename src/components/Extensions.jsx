@@ -42,7 +42,7 @@ function ExtIcon({ ext, enabled }) {
     return () => {
       alive = false;
     };
-  }, [ext.id, ext.path]);
+  }, [ext]);
 
   if (icon) {
     return (
@@ -73,7 +73,7 @@ function NativeAppLauncher({ ext, enabled, onOpened }) {
     return () => {
       alive = false;
     };
-  }, [ext.id, ext.path]);
+  }, [ext]);
 
   if ((!NATIVE_APP_KINDS.includes(kind) && !appId) || !enabled) return null;
   return (
@@ -106,7 +106,7 @@ function ExtWarnings({ ext }) {
     return () => {
       mounted = false;
     };
-  }, [ext.id, ext.path]);
+  }, [ext]);
 
   if (!info) return null;
   const isV3 = info.manifestVersion === 3;

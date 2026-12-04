@@ -215,7 +215,7 @@ function ExtensionIcon({ ext, onAction, onOpenMenu }) {
     return () => {
       mounted = false;
     };
-  }, [ext.id, ext.path]);
+  }, [ext]);
 
   return (
     <button
@@ -264,7 +264,7 @@ function ExtPopoverIcon({ ext }) {
     return () => {
       mounted = false;
     };
-  }, [ext.id, ext.path]);
+  }, [ext]);
 
   return (
     <div className="w-6 h-6 rounded-md bg-bg-elevated border border-border flex items-center justify-center flex-shrink-0 overflow-hidden">
@@ -298,7 +298,6 @@ export function useTopbarModules({ onOpenQuickSwitcher, onOpenVault, placement =
     apps,
     flyPages,
     extensions,
-    nativeApps,
     updateExtensions,
     updateApp,
     setActiveApp,
@@ -318,7 +317,7 @@ export function useTopbarModules({ onOpenQuickSwitcher, onOpenVault, placement =
     updateWorkspace,
     deleteWorkspace,
   } = useStore(
-    useShallow((s) => ({ activeApp: s.activeApp, activeProfile: s.activeProfile, apps: s.apps, flyPages: s.flyPages, extensions: s.extensions, nativeApps: s.nativeApps, updateExtensions: s.updateExtensions, updateApp: s.updateApp, setActiveApp: s.setActiveApp, setActiveProfile: s.setActiveProfile, markAllRead: s.markAllRead, settings: s.settings, updateSettings: s.updateSettings, adjustAppZoom: s.adjustAppZoom, resetAppZoom: s.resetAppZoom, splitView: s.splitView, setSplitView: s.setSplitView, clearSplitView: s.clearSplitView, toggleSplitDirection: s.toggleSplitDirection, workspaces: s.workspaces, saveWorkspace: s.saveWorkspace, applyWorkspace: s.applyWorkspace, updateWorkspace: s.updateWorkspace, deleteWorkspace: s.deleteWorkspace })),
+    useShallow((s) => ({ activeApp: s.activeApp, activeProfile: s.activeProfile, apps: s.apps, flyPages: s.flyPages, extensions: s.extensions, updateExtensions: s.updateExtensions, updateApp: s.updateApp, setActiveApp: s.setActiveApp, setActiveProfile: s.setActiveProfile, markAllRead: s.markAllRead, settings: s.settings, updateSettings: s.updateSettings, adjustAppZoom: s.adjustAppZoom, resetAppZoom: s.resetAppZoom, splitView: s.splitView, setSplitView: s.setSplitView, clearSplitView: s.clearSplitView, toggleSplitDirection: s.toggleSplitDirection, workspaces: s.workspaces, saveWorkspace: s.saveWorkspace, applyWorkspace: s.applyWorkspace, updateWorkspace: s.updateWorkspace, deleteWorkspace: s.deleteWorkspace })),
   );
   const t = useT();
   // App d'extension affichée et son zoom (les boutons de zoom la suivent).

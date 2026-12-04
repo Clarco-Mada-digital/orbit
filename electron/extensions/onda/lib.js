@@ -672,7 +672,7 @@ export function pickItems(items, source, memoryIn, day, { rand = Math.random, fi
 
   for (const p of picks) played.add(p.key);
   return {
-    picks: picks.map(({ order, ...i }) => i),
+    picks: picks.map(({ order: _order, ...i }) => i),
     memory: {
       played: [...picks.map((p) => p.key), ...[...played].filter((k) => !picks.some((p) => p.key === k))].slice(0, 500),
       cursor,
@@ -691,7 +691,7 @@ export function pickItems(items, source, memoryIn, day, { rand = Math.random, fi
       pick = { key: `fallback:${source.fallbackUrl}`, title: 'Remplacement', url: source.fallbackUrl, via: classifyUrl(source.fallbackUrl) === 'media' ? 'media' : 'direct' };
     }
     if (!pick) return { picks: [], memory, reason };
-    const { order, ...clean } = pick;
+    const { order: _order, ...clean } = pick;
     return { picks: [clean], memory, reason: 'fallback' };
   }
 }
