@@ -24,12 +24,18 @@
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
+const { spawnSync } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'electron/extensions');
+// Apps écrites en React : sources dans extension-apps/<nom>/, construites dans
+// electron/extensions/<nom>/app/ (non versionné) au moment de l'export.
+const APP_SRC = path.join(ROOT, 'extension-apps');
+const isBuiltApp = (name) => fs.existsSync(path.join(APP_SRC, name, 'index.html'));
+const BUILT_DIR = 'app/';
 const OUT = path.join(ROOT, 'extensions-dist');
 const FIXED_TIME = new Date('2023-01-01T00:00:00Z');
 const IGNORED = new Set(['.DS_Store', 'Thumbs.db', '.git', 'node_modules']);
@@ -60,6 +66,11 @@ function exportOne(name) {
   }
   if (!manifest.name || !manifest.version) {
     throw new Error(`${name} : name/version obligatoires`);
+  }
+
+  if (isBuiltApp(name)) {
+    const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-extension-apps.mjs'), name], { stdio: 'inherit' });
+    if (res.status !== 0) throw new Error(`${name} : construction de l'app impossible`);
   }
 
   const zip = new AdmZip();
@@ -167,7 +178,10 @@ function checkSources() {
         .filter((e) => !e.isDirectory)
         .map((e) => [e.entryName, e.getData()])
     );
-    const sources = walk(path.join(SRC, name));
+    // Code construit (app/) : généré, non versionné — on compare les sources.
+    const built = isBuiltApp(name);
+    if (built) for (const key of [...inZip.keys()]) if (key.startsWith(BUILT_DIR)) inZip.delete(key);
+    const sources = walk(path.join(SRC, name)).filter((f) => !(built && f.rel.startsWith(BUILT_DIR)));
     const diffs = [];
     for (const file of sources) {
       const current = fs.readFileSync(file.full);

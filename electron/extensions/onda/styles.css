@@ -1064,18 +1064,6 @@ details.more summary {
   gap: 12px;
   min-width: 0;
 }
-.player .art {
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  color: #fff;
-  font-size: 18px;
-  flex-shrink: 0;
-  background: linear-gradient(135deg, var(--c, #0ea5e9), color-mix(in srgb, var(--c, #0ea5e9) 45%, #000));
-}
 .player .controls {
   display: flex;
   flex-direction: column;
@@ -1200,12 +1188,14 @@ input[type='range']::-webkit-slider-thumb {
 .art-gen {
   position: absolute;
   inset: 0;
+  /* Repli sombre sous le dégradé : le texte blanc reste lisible. */
+  background-color: #1e293b;
   display: grid;
   place-items: center;
   color: #fff;
   font-weight: 800;
   letter-spacing: -0.02em;
-  background: linear-gradient(140deg, color-mix(in srgb, var(--c) 92%, #fff), color-mix(in srgb, var(--c) 55%, #000));
+  background-image: linear-gradient(140deg, var(--c), color-mix(in srgb, var(--c) 55%, #000));
 }
 .art-gen svg:first-child {
   position: absolute;

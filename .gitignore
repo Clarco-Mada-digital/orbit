@@ -76,3 +76,8 @@ coverage
 # du déploiement (extensions-dist/ -> docs/extensions/). La commiter
 # dupliquerait les archives dans le dépôt.
 docs/extensions/
+
+# Apps d'extension CONSTRUITES (scripts/build-extension-apps.mjs) : du code
+# généré, reconstruit par l'export à partir de extension-apps/. Placé après
+# les « ! » ci-dessus, qui sinon les réincluraient.
+electron/extensions/*/app/

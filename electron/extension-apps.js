@@ -257,15 +257,17 @@ export function createExtensionApps({
   }
 
   // ── Fichiers servis à la page ──────────────────────────────────────────────
-  function tokenFor(file) {
-    for (const [t, p] of tokens) if (p === file) return t;
+  // Jeton → { file, origin } : seule la page de l'app propriétaire peut lire
+  // le fichier par fetch() (en-tête CORS restreint à son origine).
+  function tokenFor(file, extId) {
+    for (const [t, v] of tokens) if (v.file === file && v.extId === extId) return t;
     const t = crypto.randomBytes(16).toString('hex');
-    tokens.set(t, file);
+    tokens.set(t, { file, extId });
     if (tokens.size > MAX_TOKENS) tokens.delete(tokens.keys().next().value);
     return t;
   }
 
-  const fileUrl = (file) => `${APP_FILE_SCHEME}://${tokenFor(file)}/${encodeURIComponent(path.basename(file))}`;
+  const fileUrl = (file, extId) => `${APP_FILE_SCHEME}://${tokenFor(file, extId)}/${encodeURIComponent(path.basename(file))}`;
 
   async function serveFile(request) {
     let url;
@@ -274,8 +276,9 @@ export function createExtensionApps({
     } catch {
       return new Response('bad request', { status: 400 });
     }
-    const file = tokens.get(url.hostname);
-    if (!file) return new Response('not found', { status: 404 });
+    const entry = tokens.get(url.hostname);
+    if (!entry) return new Response('not found', { status: 404 });
+    const { file, extId } = entry;
     let stat;
     try {
       stat = await fs.promises.stat(file);
@@ -287,7 +290,8 @@ export function createExtensionApps({
       'Content-Type': AUDIO_TYPES[ext] || 'application/octet-stream',
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': `chrome-extension://${extId}`,
+      Vary: 'Origin',
     };
     const range = parseRange(request.headers.get('range'), stat.size);
     if (range === 'invalid') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
@@ -718,7 +722,7 @@ export function createExtensionApps({
       url(entry, { file } = {}) {
         const full = ownFile(entry.app.id, file);
         if (!fs.existsSync(full)) return { ok: false, error: 'not-found' };
-        return { ok: true, url: fileUrl(full) };
+        return { ok: true, url: fileUrl(full, entry.extId) };
       },
     },
 
@@ -749,7 +753,7 @@ export function createExtensionApps({
       url(entry, { id, rel } = {}) {
         const full = grantedPath(entry.app.id, id, rel);
         if (!AUDIO_FILE.test(full) || !fs.existsSync(full)) return { ok: false, error: 'not-found' };
-        return { ok: true, url: fileUrl(full) };
+        return { ok: true, url: fileUrl(full, entry.extId) };
       },
     },
 

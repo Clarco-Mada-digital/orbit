@@ -64,10 +64,19 @@ const PATHS = {
   wand: '<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72M14 7l3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/>',
 };
 
+// Tracés statiques (PATHS), analysés comme du SVG : aucune donnée extérieure.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function svg(markup) {
+  const doc = new DOMParser().parseFromString(`<svg xmlns="${SVG_NS}">${markup}</svg>`, 'image/svg+xml');
+  return document.importNode(doc.documentElement, true);
+}
+
 export function icon(name, cls = '') {
-  const span = document.createElement('span');
-  span.innerHTML = `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
-  return span.firstChild;
+  const el = svg(PATHS[name] || '');
+  el.setAttribute('class', `i ${cls}`.trim());
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  return el;
 }
 
 let toastTimer = null;

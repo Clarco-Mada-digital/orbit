@@ -8,7 +8,7 @@ import { state, load, subscribe, changed } from './store.js';
 import * as L from './lib.js';
 import * as engine from './engine.js';
 import * as player from './player.js';
-import { h, icon, toast, confirmBox } from './ui.js';
+import { h, icon, svg, toast, confirmBox } from './ui.js';
 
 const DAYS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -51,8 +51,11 @@ const ORIGIN = { pool: ['Réserve', 'violet'], watch: ['Surveillance', 'info'], 
 const initials = (name) => String(name || 'O').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'O';
 function generatedArt(color, name, size) {
   const el = h('div', { class: 'art-gen', vars: { '--c': color || '#0ea5e9' } });
-  el.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70 Q 25 55 50 70 T 100 70 V100 H0Z" fill="rgba(255,255,255,.10)"/><path d="M0 80 Q 25 68 50 80 T 100 80 V100 H0Z" fill="rgba(255,255,255,.08)"/><circle cx="82" cy="18" r="26" fill="rgba(255,255,255,.08)"/></svg>`;
-  el.append(h('span', { style: { fontSize: `${Math.round(size * 0.36)}px` } }, initials(name)));
+  const waves = svg('<path d="M0 70 Q 25 55 50 70 T 100 70 V100 H0Z" fill="rgba(255,255,255,.10)"/><path d="M0 80 Q 25 68 50 80 T 100 80 V100 H0Z" fill="rgba(255,255,255,.08)"/><circle cx="82" cy="18" r="26" fill="rgba(255,255,255,.08)"/>');
+  waves.setAttribute('viewBox', '0 0 100 100');
+  waves.setAttribute('preserveAspectRatio', 'none');
+  waves.setAttribute('aria-hidden', 'true');
+  el.append(waves, h('span', { style: { fontSize: `${Math.round(size * 0.36)}px` } }, initials(name)));
   return el;
 }
 function cover({ image, color, name, icon: ic } = {}, size = 48, extra = '') {
