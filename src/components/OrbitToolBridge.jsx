@@ -15,7 +15,6 @@ import { useHistoryStore } from '../lib/historyStore';
 import { getWebview } from '../lib/webviewRegistry';
 import { splitForDrop } from '../lib/splitDrop';
 import { migrateThemeSetting } from '../lib/themes';
-import { notesCall } from '../lib/notesStore';
 import { resolveProxy } from '../lib/session';
 import { networkOfRule } from '../lib/privateNetwork';
 import { createOrbitToolExecutor } from '../lib/orbitToolExecutor';
@@ -23,7 +22,6 @@ import { registerToolExecutor } from '../lib/orbitToolHost';
 import { describeToolCall } from '../lib/orbitTools';
 import { useT } from '../lib/i18n';
 import { useSecurityStore } from '../lib/securityStore';
-import { startFocusBoost, stopFocusBoost, listFocusBoosts } from '../lib/airFocusHost';
 import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 
 export function createAppToolExecutor() {
@@ -41,17 +39,11 @@ export function createAppToolExecutor() {
       return id;
     },
     historyEntries: () => useHistoryStore.getState().entries || [],
-    createNote: ({ title, text }) => notesCall('create', { title, text, kind: 'markdown' }),
     // Apps d'extension : la page de l'app exécute ; « assistant » lui dit
     // d'où vient la demande (Onda refuse alors les adresses du réseau local).
     extensionApps: {
       list: () => useExtensionApps.getState().apps,
       call: (appId, tool, args) => runAppCommand(appId, tool, { args, origin: 'assistant' }),
-    },
-    focusBoost: {
-      start: (args) => startFocusBoost(args),
-      stop: () => stopFocusBoost(),
-      list: () => listFocusBoosts(),
     },
     setThemeMode: (mode) => {
       const st = useStore.getState();

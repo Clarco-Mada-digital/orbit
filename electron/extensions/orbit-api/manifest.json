@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Orbit API",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Client API façon Postman et REST Client : requêtes en formulaire ou fichiers .http exécutables d'un clic, collections, environnements et variables, import cURL / OpenAPI / Postman, historique. Les requêtes partent d'Orbit : pas de blocage CORS.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
@@ -9,7 +9,43 @@
     "128": "icon128.png"
   },
   "orbit": {
-    "nativeApp": "api",
-    "minOrbitVersion": "1.21.0"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "api",
+      "page": "app/index.html",
+      "title": "API",
+      "color": "#6366f1"
+    },
+    "permissions": [
+      "api"
+    ],
+    "contributes": {
+      "files": [
+        {
+          "extensions": [
+            "http",
+            "rest"
+          ],
+          "kind": "http"
+        }
+      ],
+      "commands": [
+        {
+          "id": "open",
+          "title": "Client API",
+          "subtitle": "Requêtes HTTP, collections, fichiers .http",
+          "keywords": [
+            "api",
+            "http",
+            "rest",
+            "postman",
+            "requête",
+            "curl"
+          ],
+          "palette": true,
+          "open": true
+        }
+      ]
+    }
   }
 }

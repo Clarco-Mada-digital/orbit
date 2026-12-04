@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import { useStore } from '../stores/useStore';
+import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { useHistoryStore } from '../lib/historyStore';
 import { useMediaStore } from '../lib/mediaStore';
 import { pickTip, recordOpen, pruneOpens, trackActivity } from '../lib/usageCoach';
@@ -42,6 +43,15 @@ function saveMemory(memory) {
   }
 }
 
+// Commande d'app d'extension qui propose une pause (`provides: "break"`).
+function breakCommand() {
+  for (const app of useExtensionApps.getState().apps) {
+    const cmd = app.commands.find((c) => c.provides === 'break');
+    if (cmd) return { appId: app.id, command: cmd.id };
+  }
+  return null;
+}
+
 export default function UsageCoach({ onOpenHelp, onOpenPalette }) {
   const t = useT();
   const enabled = useStore((s) => s.settings?.usageTipsEnabled !== false);
@@ -52,7 +62,6 @@ export default function UsageCoach({ onOpenHelp, onOpenPalette }) {
   const transitionsRef = useRef([]);
   const sidebarClickRef = useRef(0);
   const activityRef = useRef(null);
-  const airFocusRef = useRef(false);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -65,12 +74,6 @@ export default function UsageCoach({ onOpenHelp, onOpenPalette }) {
       if (event.target?.closest?.('aside')) sidebarClickRef.current = Date.now();
     };
     window.addEventListener('pointerdown', onPointer, { passive: true, capture: true });
-    // Air Focus installé ? (sa respiration guidée devient l'action proposée)
-    window.electronAPI?.airFocus?.info?.()
-      .then((res) => {
-        airFocusRef.current = res?.enabled === true;
-      })
-      .catch(() => {});
 
     const unsubscribe = useStore.subscribe((state, prev) => {
       if (!state.activeApp || state.activeApp === prev.activeApp) return;
@@ -116,7 +119,8 @@ export default function UsageCoach({ onOpenHelp, onOpenPalette }) {
           rules: st.rules || [],
           mac: window.electronAPI?.platform === 'darwin',
           activity: activityRef.current,
-          airFocus: airFocusRef.current,
+          // Une app d'extension propose une pause (Air Focus : respirer).
+          breakAvailable: Boolean(breakCommand()),
         },
         { ...memory, dismissed: st.settings?.usageTipsDismissed || [] }
       );
@@ -190,13 +194,10 @@ export default function UsageCoach({ onOpenHelp, onOpenPalette }) {
         });
         break;
       case 'breathe': {
-        // Respiration guidée d'Air Focus, dans la page affichée.
+        // La pause proposée par une app d'extension (Air Focus : respirer).
         activityRef.current = null;
-        getWebview(st.activeApp)
-          ?.executeJavaScript?.(
-            "document.documentElement.dispatchEvent(new CustomEvent('orbit:ctx-action', { detail: { id: 'airFocusBreathe' } }))"
-          )
-          ?.catch?.(() => {});
+        const cmd = breakCommand();
+        if (cmd) runAppCommand(cmd.appId, cmd.command, { origin: 'orbit' });
         break;
       }
       case 'rest':

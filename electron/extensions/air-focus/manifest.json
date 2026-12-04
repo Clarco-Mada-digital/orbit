@@ -1,21 +1,125 @@
 {
   "manifest_version": 3,
   "name": "Air Focus",
-  "version": "2.0.0",
-  "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musiques locales, respiration, méditations, étirements, jauge d'énergie et statistiques locales.",
+  "version": "3.0.0",
+  "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musique de ton dossier, respiration, méditations, étirements, jauge d'énergie et statistiques locales. Tout son code est dans l'extension.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": [
-    "storage"
-  ],
-  "host_permissions": [],
   "orbit": {
-    "launcher": "airFocus",
-    "panel": "orbit",
-    "minOrbitVersion": "1.23.0"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "airfocus",
+      "overlay": "overlay.html",
+      "title": "Air Focus",
+      "background": true,
+      "launch": "command",
+      "color": "#14b8a6"
+    },
+    "permissions": [
+      "focus",
+      "tts",
+      "dnd",
+      "folders",
+      "overlay"
+    ],
+    "contributes": {
+      "commands": [
+        {
+          "id": "toggle",
+          "title": "Air Focus : ouvrir le panneau",
+          "subtitle": "Boosts, pauses guidées, jauge d’énergie et statistiques",
+          "keywords": [
+            "air focus",
+            "boost",
+            "pause",
+            "énergie",
+            "concentration",
+            "focus"
+          ],
+          "palette": true,
+          "key": "a"
+        },
+        {
+          "id": "start",
+          "title": "Air Focus : lancer un Boost",
+          "subtitle": "Reprend le dernier Boost",
+          "keywords": [
+            "air focus",
+            "boost",
+            "lancer",
+            "musique",
+            "concentration",
+            "binaural"
+          ],
+          "palette": true,
+          "automation": true
+        },
+        {
+          "id": "stop",
+          "title": "Air Focus : arrêter le Boost",
+          "subtitle": "Fondu de sortie, « Ne pas déranger » rétabli",
+          "keywords": [
+            "air focus",
+            "boost",
+            "arrêter",
+            "stop"
+          ],
+          "palette": true,
+          "automation": true
+        },
+        {
+          "id": "breathe",
+          "title": "Air Focus : respirer 1 min",
+          "subtitle": "Cohérence cardiaque guidée",
+          "keywords": [
+            "air focus",
+            "respirer",
+            "respiration",
+            "pause",
+            "calme"
+          ],
+          "palette": true,
+          "provides": "break"
+        }
+      ],
+      "tools": [
+        {
+          "name": "focus_boost",
+          "description": "Start, stop or list Air Focus Boosts (focus sounds: binaural beats, ambience, generated music). Boost ids include focused-calm, beta-focus, deep-work, energized-focus, creativity, deep-relaxation. Without boostId, replays the last Boost.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "stop",
+                  "list"
+                ]
+              },
+              "boostId": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Boost id, e.g. \"deep-work\"."
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 240,
+                "description": "Duration; omit for no timer."
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
   }
 }

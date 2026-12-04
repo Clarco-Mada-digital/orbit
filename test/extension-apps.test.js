@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseAppManifest, hasPermission, safeFileName, safeRelPath, parseRange, normalizeStatus, normalizePrompt, audioExtFrom,
-  parseAudioAnalysis, firstPlaylistUrl,
+  parseAudioAnalysis, firstPlaylistUrl, appForFile, allowedChannel, IPC_PERMISSIONS, LEGACY_STORAGE, normalizeSearchItems,
 } from '../src/lib/extensionApps.js';
 import { planExtensionUpdates } from '../src/lib/extensionCatalog.js';
-import { validateAction, ACTION_TYPES, LEGACY_ACTIONS } from '../src/lib/automations.js';
+import { validateAction, ACTION_TYPES } from '../src/lib/automations.js';
 import { validateToolCall } from '../src/lib/orbitTools.js';
 
 // Apps d'extension : le code est dans le ZIP, Orbit prête des outils
@@ -95,13 +95,11 @@ test('mise à jour automatique : seulement les extensions installées, plus réc
   assert.deepEqual(planExtensionUpdates(catalog, installed, '1.25.0', ['Onda']), []);
 });
 
-test('automatisations : commande d’app, anciennes actions d’Onda encore valides', () => {
+test('automatisations : commande d’app', () => {
   assert.equal(validateAction({ type: 'appCommand', appId: 'onda', command: 'matinale' }), null);
   assert.equal(validateAction({ type: 'appCommand', appId: '', command: 'x' }), 'auto.err.appCommand');
-  assert.equal(validateAction({ type: 'ondaMatinale' }), null);
   assert.ok(ACTION_TYPES.includes('appCommand'));
-  assert.ok(!ACTION_TYPES.includes('ondaMatinale'));
-  assert.deepEqual(LEGACY_ACTIONS.ondaStop, ['onda', 'stop']);
+  assert.ok(!ACTION_TYPES.some((t) => t.startsWith('onda')));
 });
 
 test('assistant : outils génériques des apps d’extension', () => {
@@ -109,4 +107,41 @@ test('assistant : outils génériques des apps d’extension', () => {
   assert.ok(validateToolCall('extension_app', { app: 'onda', tool: 'onda', args: { action: 'list' } }).ok);
   assert.ok(!validateToolCall('extension_app', { tool: 'onda' }).ok);
   assert.ok(!validateToolCall('onda', { action: 'list' }).ok);
+});
+
+test('fichiers ouverts dans Orbit : aiguillés vers l’app qui les déclare', () => {
+  const api = parseAppManifest(manifest({ app: { id: 'api', page: 'app/index.html' }, contributes: { files: [{ extensions: ['http', 'REST'], kind: 'http' }] } }));
+  const db = parseAppManifest(manifest({ app: { id: 'database', page: 'app/index.html' }, contributes: { files: [{ extensions: ['sql'], kind: 'sql' }, { extensions: ['sqlite3'], kind: 'sqlite', text: false }] } }));
+  assert.equal(appForFile([api, db], '/x/a.http').app.id, 'api');
+  assert.equal(appForFile([api, db], '/x/a.rest').kind, 'http');
+  assert.equal(appForFile([api, db], '/x/init.sql').app.id, 'database');
+  assert.equal(appForFile([api, db], '/x/b.sqlite3').text, false);
+  assert.equal(appForFile([api, db], '/x/readme.md'), null);
+  assert.equal(appForFile([], '/x/a.http'), null);
+});
+
+test('canaux d’Orbit : seulement ceux que la permission ouvre, nommément', () => {
+  const notes = { permissions: ['notes'] };
+  assert.ok(allowedChannel(notes, 'notes:call'));
+  assert.ok(!allowedChannel(notes, 'db:query'));
+  assert.ok(!allowedChannel(notes, 'vault:list'));
+  assert.ok(!allowedChannel({ permissions: [] }, 'notes:call'));
+  // Aucune permission n'ouvre les canaux sensibles d'Orbit.
+  const all = Object.values(IPC_PERMISSIONS).flatMap((p) => [...p.invoke, ...p.events]);
+  for (const ch of all) assert.ok(!/^(vault|keepass|credentials|backup|extensions|settings|secure|security):/.test(ch), ch);
+  assert.deepEqual(Object.keys(LEGACY_STORAGE).sort(), ['airfocus', 'api', 'database']);
+  assert.equal(normalizeSearchItems([{ id: 'n1', title: 'Courses' }, { id: 'bad id!', title: 'x' }, { id: 'n2' }]).length, 1);
+});
+
+test('surface flottante : permission explicite, zones raisonnables', async () => {
+  const { hitsAllowed } = await import('../src/lib/extensionApps.js');
+  const without = parseAppManifest(manifest({ app: { id: 'demo', page: 'a.html', overlay: 'o.html' }, permissions: [] }));
+  assert.equal(without.overlay, null);
+  const onlyOverlay = parseAppManifest(manifest({ app: { id: 'demo', overlay: 'o.html' }, permissions: [] }));
+  assert.equal(onlyOverlay, null);
+  const ok = parseAppManifest(manifest({ app: { id: 'demo', overlay: 'o.html' }, permissions: ['overlay'] }));
+  assert.equal(ok.overlay, 'o.html');
+  assert.equal(ok.launch, 'command');
+  assert.ok(hitsAllowed([{ x: 0, y: 0, w: 300, h: 400 }], 1600, 900));
+  assert.ok(!hitsAllowed([{ x: 0, y: 0, w: 1600, h: 900 }], 1600, 900));
 });

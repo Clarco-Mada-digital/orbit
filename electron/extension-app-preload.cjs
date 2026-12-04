@@ -10,7 +10,7 @@
 // navigué ailleurs, ou si un iframe tente sa chance, la réponse est
 // « forbidden ». Ici, on n'expose même pas le pont hors d'une page d'extension.
 // ---------------------------------------------------------------------------
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 if (location.protocol === 'chrome-extension:' && window.top === window.self) {
   const listeners = new Set();
@@ -36,7 +36,26 @@ if (location.protocol === 'chrome-extension:' && window.top === window.self) {
     { passive: false, capture: true },
   );
 
+  // Fichiers lâchés dans la page : leur chemin sur le disque n'est lisible
+  // qu'ici (webUtils). On garde ceux du DERNIER dépôt — un geste de
+  // l'utilisateur —, que la page demande juste après (`droppedPaths`).
+  let lastDrop = [];
+  window.addEventListener(
+    'drop',
+    (e) => {
+      lastDrop = [...(e.dataTransfer?.files || [])].slice(0, 500).map((f) => {
+        try {
+          return { name: f.name, size: f.size, path: webUtils.getPathForFile(f) || '' };
+        } catch {
+          return { name: f.name, size: f.size, path: '' };
+        }
+      });
+    },
+    true,
+  );
+
   contextBridge.exposeInMainWorld('orbit', {
+    droppedPaths: () => lastDrop.map((f) => ({ ...f })),
     call: (cap, action, payload) =>
       ipcRenderer.invoke('orbit-app:call', { cap: String(cap || ''), action: String(action || ''), payload: payload ?? {} }),
     on: (fn) => {

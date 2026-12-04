@@ -1305,16 +1305,16 @@
   height: 100%;
 }
 
-/* Air Focus — mode concentration (src/lib/airFocusHost.js) : pendant un
-   Boost, les autres apps de la barre latérale s'effacent. Le survol les
-   rend lisibles : rien n'est bloqué, seulement moins tentant. */
-html[data-air-focus='dim'] [data-app-id]:not([data-active='true']) {
+/* Mode concentration demandé par une app d'extension (outil `dnd.dim`, Air
+   Focus pendant un Boost) : les autres apps de la barre latérale s'effacent.
+   Le survol les rend lisibles : rien n'est bloqué, seulement moins tentant. */
+html[data-focus-dim='on'] [data-app-id]:not([data-active='true']) {
   opacity: 0.28;
   filter: grayscale(1);
   transition: opacity 0.4s ease, filter 0.4s ease;
 }
-html[data-air-focus='dim'] [data-app-id]:not([data-active='true']):hover,
-html[data-air-focus='dim'] [data-app-id]:not([data-active='true']):focus-visible {
+html[data-focus-dim='on'] [data-app-id]:not([data-active='true']):hover,
+html[data-focus-dim='on'] [data-app-id]:not([data-active='true']):focus-visible {
   opacity: 1;
   filter: none;
 }

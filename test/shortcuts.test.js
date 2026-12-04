@@ -18,7 +18,7 @@ test('Alt+Maj+S → options de capture d’écran', () =>
 test('Alt+Maj+A → ouvrir la discussion avec l’assistant IA', () =>
   assert.equal(alt('a', { shift: true }), 'assistant-chat'));
 test('Alt+A → panneau Air Focus (Alt+Maj+A reste à l’assistant)', () => {
-  assert.equal(alt('a'), 'air-focus');
+  assert.equal(alt('a'), 'app-key:a');
   assert.equal(matchShortcutInput({ type: 'keyDown', alt: true, shift: true, key: 'a' }, 'j'), null);
 });
 test('la touche de discussion peut être changée et la combinaison précédente redevient disponible', () => {

@@ -30,6 +30,10 @@ export const useExtensionApps = create((set) => ({
   mounted: [], // ids des apps dont la page tourne
   status: {}, // id → { title, subtitle, playing, actions }
   prompts: {}, // id → [{ id, title, body, actions }]
+  badges: {}, // id → nombre (pastille du bouton de l'app)
+  feeds: {}, // id → { title, items, clear, more, empty } (cloche d'Orbit)
+  setFeed: (id, feed) => set((s) => ({ feeds: { ...s.feeds, [id]: feed || null } })),
+  setBadge: (id, count) => set((s) => ({ badges: { ...s.badges, [id]: count } })),
   zoom: typeof localStorage === 'undefined' ? {} : readZoom(), // id → facteur
   adjustZoom: (id, delta) =>
     set((s) => {
@@ -55,6 +59,8 @@ export const useExtensionApps = create((set) => ({
         mounted: [...new Set([...s.mounted.filter((id) => ids.has(id)), ...list.filter((a) => a.background).map((a) => a.id)])],
         status: keep(s.status),
         prompts: keep(s.prompts),
+        badges: keep(s.badges),
+        feeds: keep(s.feeds),
       };
     }),
   mount: (id) => set((s) => (s.mounted.includes(id) ? {} : { mounted: [...s.mounted, id] })),

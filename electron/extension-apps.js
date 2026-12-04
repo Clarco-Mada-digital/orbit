@@ -42,6 +42,10 @@ import {
   firstPlaylistUrl,
   normalizeStatus,
   normalizePrompt,
+  allowedChannel,
+  LEGACY_STORAGE,
+  normalizeHits,
+  normalizeFeed,
 } from '../src/lib/extensionApps.js';
 
 export const APP_FILE_SCHEME = 'orbit-app-file';
@@ -68,6 +72,16 @@ export function createExtensionApps({
   focusState = () => ({ playing: false }),
   stopFocus = () => {},
   locale = () => 'fr',
+  // Canal → handler (event, ...args) des canaux d'Orbit, pour `ipc.invoke`.
+  uiHandlers = new Map(),
+  // Lit une clé du stockage de l'interface d'Orbit (reprise des anciennes données).
+  readUiStorage = async () => null,
+  toggleFullscreen = () => {},
+  // « Ne pas déranger » d'Orbit : lecture (async) ; changements → interface.
+  getDnd = async () => false,
+  idleSeconds = () => 0,
+  // État de concentration publié par une app (Air Focus) : Onda & co l'attendent.
+  onFocusState = () => {},
   log = () => {},
 }) {
   const root = path.join(userData, 'extension-data');
@@ -78,6 +92,7 @@ export function createExtensionApps({
   const pending = new Map(); // replyId → { resolve, timer }
   const waiters = new Map(); // appId → [resolve] (page pas encore prête)
   let seq = 0;
+  let focusProvider = null;
 
   const dataDir = (appId) => path.join(root, appId);
   const filesDir = (appId) => path.join(dataDir(appId), 'files');
@@ -118,10 +133,14 @@ export function createExtensionApps({
       title: app.title,
       color: app.color,
       background: app.background,
-      url: `chrome-extension://${extId}/${app.page}`,
+      url: app.page ? `chrome-extension://${extId}/${app.page}` : null,
+      launch: app.launch,
+      overlayUrl: app.overlay ? `chrome-extension://${extId}/${app.overlay}` : null,
       icon,
       commands: app.commands,
       tools: app.tools,
+      search: app.search,
+      files: app.files,
     }));
   }
 
@@ -156,7 +175,8 @@ export function createExtensionApps({
     if (url.protocol !== 'chrome-extension:') return null;
     const entry = byExtId(url.hostname);
     if (!entry) return null;
-    if (url.pathname.replace(/^\//, '') !== entry.app.page) return null;
+    const page = url.pathname.replace(/^\//, '');
+    if (page !== entry.app.page && page !== entry.app.overlay) return null;
     return entry;
   }
 
@@ -334,6 +354,14 @@ export function createExtensionApps({
     if (!safe) throw new Error('chemin invalide');
     const full = path.resolve(grant.path, safe);
     if (!full.startsWith(path.resolve(grant.path) + path.sep)) throw new Error('chemin invalide');
+    // Lien symbolique qui sortirait du dossier choisi : refusé.
+    try {
+      const real = fs.realpathSync(full);
+      const base = fs.realpathSync(grant.path);
+      if (!real.startsWith(base + path.sep)) throw new Error('chemin invalide');
+    } catch (err) {
+      if (err.message === 'chemin invalide') throw err;
+    }
     return full;
   }
 
@@ -523,6 +551,38 @@ export function createExtensionApps({
         const clean = normalizePrompt(prompt);
         if (!clean) return { ok: false, error: 'invalid-prompt' };
         sendToUi(getMainWindow(), 'extapps:prompt', { appId: entry.app.id, prompt: clean });
+        return { ok: true };
+      },
+      // Anciennes données de l'app, gardées par l'interface d'Orbit avant
+      // qu'elle ne devienne une app d'extension. Clés autorisées par app.
+      async legacyStorage(entry, { keys } = {}) {
+        const allowed = LEGACY_STORAGE[entry.app.id] || [];
+        const out = {};
+        for (const key of (Array.isArray(keys) ? keys : []).filter((k) => allowed.includes(k))) {
+          const value = await readUiStorage(key);
+          if (typeof value === 'string' && value.length < MAX_DATA) out[key] = value;
+        }
+        return { ok: true, values: out };
+      },
+      // Pastille sur le bouton de l'app (notifications du téléphone…).
+      setBadge(entry, { count } = {}) {
+        const n = Math.max(0, Math.min(9999, Math.round(Number(count) || 0)));
+        sendToUi(getMainWindow(), 'extapps:badge', { appId: entry.app.id, count: n });
+        return { ok: true };
+      },
+      // Flux de notifications dans la cloche d'Orbit (null = rien à montrer).
+      setFeed(entry, { feed } = {}) {
+        sendToUi(getMainWindow(), 'extapps:feed', { appId: entry.app.id, feed: normalizeFeed(feed) });
+        return { ok: true };
+      },
+      // Zones cliquables de la surface flottante (coordonnées de la fenêtre).
+      overlayHits(entry, { hits, hover } = {}) {
+        sendToUi(getMainWindow(), 'extapps:overlay', { appId: entry.app.id, hits: normalizeHits(hits), hover: hover === true });
+        return { ok: true };
+      },
+      idleSeconds: () => ({ ok: true, seconds: Number(idleSeconds()) || 0 }),
+      toggleFullscreen() {
+        toggleFullscreen();
         return { ok: true };
       },
       clearPrompt(entry, { id } = {}) {
@@ -766,10 +826,45 @@ export function createExtensionApps({
       },
     },
 
+    // Canaux existants d'Orbit, ouverts un par un par les permissions
+    // (IPC_PERMISSIONS) : l'app reçoit exactement la réponse qu'aurait eue
+    // l'interface d'Orbit.
+    ipc: {
+      async invoke(entry, { channel, args } = {}, event) {
+        if (!allowedChannel(entry.app, channel, 'invoke')) return { ok: false, error: `canal « ${String(channel).slice(0, 60)} » non autorisé` };
+        const fn = uiHandlers.get(channel);
+        if (!fn) return { ok: false, error: 'canal inconnu' };
+        const value = await fn({ sender: event.sender, senderFrame: event.senderFrame, orbitApp: entry.app.id }, ...(Array.isArray(args) ? args : []));
+        return { ok: true, value: value === undefined ? null : value };
+      },
+    },
+
+    dnd: {
+      get: async () => ({ ok: true, on: (await getDnd()) === true }),
+      set(entry, { on } = {}) {
+        sendToUi(getMainWindow(), 'extapps:dnd', { appId: entry.app.id, on: on === true });
+        return { ok: true };
+      },
+      // Mode concentration : les autres apps de la barre latérale s'estompent.
+      dim(entry, { on } = {}) {
+        sendToUi(getMainWindow(), 'extapps:dim', { appId: entry.app.id, on: on === true });
+        return { ok: true };
+      },
+    },
+
     focus: {
       state: () => ({ ok: true, ...focusState() }),
+      // Une app fournit l'état de concentration (Air Focus) ; `stop` lui
+      // revient en commande.
+      publish(entry, { state } = {}) {
+        focusProvider = entry.app.id;
+        onFocusState(state && typeof state === 'object' ? state : { playing: false });
+        return { ok: true };
+      },
       stop(_entry, { fade } = {}) {
-        stopFocus(Math.min(10, Math.max(0, Number(fade) || 1.5)));
+        const f = Math.min(10, Math.max(0, Number(fade) || 1.5));
+        if (focusProvider && apps.has(focusProvider)) runCommand(focusProvider, { command: 'stop', args: { fade: f }, origin: 'orbit' });
+        else stopFocus(f);
         return { ok: true };
       },
     },
@@ -805,8 +900,34 @@ export function createExtensionApps({
     }
   }
 
+  // Message envoyé par Orbit à son interface : relayé aux apps qui y ont droit.
+  function forward(channel, payload) {
+    for (const { app } of apps.values()) {
+      if (allowedChannel(app, channel, 'events')) {
+        let safe;
+        try {
+          safe = JSON.parse(JSON.stringify(payload ?? null));
+        } catch {
+          continue;
+        }
+        emit(app.id, { type: 'ipc', channel, payload: safe });
+      }
+    }
+  }
+
   return {
     sync,
+    forward,
+    notify: (appId, ev) => emit(appId, ev),
+    focusProvider: () => focusProvider,
+    // Raccourci Alt+<lettre> réclamé par une app : { appId, command } ou null.
+    commandForKey(key) {
+      for (const { app } of apps.values()) {
+        const cmd = app.commands.find((c) => c.key === key);
+        if (cmd) return { appId: app.id, command: cmd.id };
+      }
+      return null;
+    },
     list: list_,
     has: (appId) => apps.has(appId),
     isAppPage(url) {

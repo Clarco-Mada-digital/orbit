@@ -244,7 +244,8 @@ export function candidateTips(snapshot) {
     });
   }
 
-  // 8. Longue séance sans pause → respirer une minute (Air Focus).
+  // 8. Longue séance sans pause → une pause proposée par une app d'extension
+  //    (commande `provides: "break"`, Air Focus : respirer une minute).
   const streak = s.activity;
   if (streak && streak.lastActive - streak.since >= LONG_SESSION_MS && now - streak.lastActive < BREAK_MS) {
     tips.unshift({
@@ -252,7 +253,7 @@ export function candidateTips(snapshot) {
       type: 'long-session',
       key: 'coach.longSession',
       vars: { minutes: Math.round((streak.lastActive - streak.since) / 60000) },
-      actions: s.airFocus
+      actions: s.breakAvailable
         ? [{ id: 'breathe', labelKey: 'coach.action.breathe', run: { type: 'breathe' } }]
         : [{ id: 'rest', labelKey: 'coach.action.rest', run: { type: 'rest' } }],
     });

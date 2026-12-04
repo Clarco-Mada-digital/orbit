@@ -9,7 +9,7 @@ test('sélection par défaut : l’espace de travail toujours, l’historique au
   const sel = defaultSelection();
   assert.equal(sel.workspace, true);
   assert.equal(sel.history, false);
-  assert.deepEqual(mainFilesFor(sel).sort(), ['dbConnections', 'permissions', 'shields']);
+  assert.deepEqual(mainFilesFor(sel).sort(), ['appApi', 'appDatabase', 'dbConnections', 'permissions', 'shields']);
   assert.deepEqual(mainFilesFor({ workspace: true }), []);
   assert.ok(BACKUP_CATEGORIES.every((c) => c.label && c.detail));
 });
@@ -43,4 +43,13 @@ test('autorisations : fusion site par site, origines invalides écartées', () =
   assert.deepEqual(m.sites['https://a.io'], { media: 'allow', notifications: 'allow' });
   assert.ok(!m.sites['javascript:x']);
   assert.ok(m.sites['https://b.io']);
+});
+
+test('ancienne sauvegarde : l’état des apps API et Base de données rangé au format des apps', async () => {
+  const { legacyAppFiles } = await import('../src/lib/backupCategories.js');
+  const files = legacyAppFiles({ api: { collections: [1] }, dbUi: { favorites: {} } });
+  assert.deepEqual(JSON.parse(files.appApi.storage['orbit-api-client']).state.collections, [1]);
+  assert.ok(files.appDatabase.storage['orbit-db-ui']);
+  assert.deepEqual(legacyAppFiles({ mainFiles: { appApi: {} }, api: {} }), {});
+  assert.equal(describeCategory('api', { mainFiles: { appApi: { storage: { 'orbit-api-client': JSON.stringify({ state: { collections: [1, 2], environments: [] } }) } } } }), '2 collection(s), 0 environnement(s)');
 });

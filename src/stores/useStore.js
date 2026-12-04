@@ -5,7 +5,8 @@ import { flyPageTarget, outsideFallbackFor } from '../lib/urls.js';
 import { DEFAULT_TOPBAR, DEFAULT_BOTTOMBAR } from '../lib/topbarLayout.js';
 
 // Apps natives qu'une extension peut activer (`orbit.nativeApp`).
-const NATIVE_APP_KINDS = new Set(['phone', 'database', 'api', 'notes']);
+// Anciennes apps « interrupteurs » : toutes devenues des apps d'extension.
+const NATIVE_APP_KINDS = new Set([]);
 import { stampSync, NO_STAMP } from '../lib/syncStamp.js';
 import { reconcileLocal } from '../lib/syncMerge.js';
 import {

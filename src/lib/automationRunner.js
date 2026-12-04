@@ -30,7 +30,6 @@ import {
   rulesForEvent,
   dueTimeRules,
   dueIntervalRules,
-  LEGACY_ACTIONS,
 } from './automations.js';
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -144,10 +143,8 @@ export function createAutomationRunner(api, { cooldownMs = 3000, onLog = () => {
       case 'setDnd':
         st.updateSettings({ dnd: Boolean(action.on) });
         return null;
-      case 'ondaMatinale':
-      case 'ondaStop':
       case 'appCommand': {
-        const [appId, command] = LEGACY_ACTIONS[action.type] || [action.appId, action.command];
+        const { appId, command } = action;
         if (!api.appCommand) return 'auto.err.appOff';
         const res = await api.appCommand(appId, command);
         if (res?.error === 'app-not-installed') return 'auto.err.appOff';

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Notes",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
   "icons": {
     "16": "icons/icon16.png",
@@ -32,7 +32,63 @@
   "orbit": {
     "launcher": "stickyNotes",
     "sharedSettings": true,
-    "minOrbitVersion": "1.21.5",
-    "nativeApp": "notes"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "notes",
+      "page": "app/index.html",
+      "title": "Notes",
+      "color": "#f59e0b"
+    },
+    "permissions": [
+      "notes",
+      "documents"
+    ],
+    "contributes": {
+      "search": true,
+      "commands": [
+        {
+          "id": "new",
+          "title": "Nouvelle note",
+          "subtitle": "Une note Markdown dans la bibliothèque",
+          "keywords": [
+            "nouvelle",
+            "note",
+            "notes",
+            "new",
+            "memo",
+            "mémo",
+            "idée",
+            "idee"
+          ],
+          "palette": true,
+          "open": true
+        }
+      ],
+      "tools": [
+        {
+          "name": "create_note",
+          "description": "Create a note in the user’s Orbit notes library (Markdown).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Note title."
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 100000,
+                "description": "Note body (Markdown)."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
   }
 }

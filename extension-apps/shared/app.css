@@ -1,0 +1,20 @@
+/* Le thème et Tailwind d'Orbit, pour qu'une app d'extension lui ressemble.
+   Les classes utilisées par les composants partagés (src/) sont détectées. */
+@import "../../src/index.css";
+@source "../../src";
+@source "..";
+
+html,
+body,
+#root {
+  height: 100%;
+  border-radius: 0;
+}
+
+/* Surface flottante : transparente, seules ses pastilles se voient. */
+html.orbit-overlay,
+html.orbit-overlay body,
+html.orbit-overlay #root {
+  background: transparent !important;
+  overflow: hidden;
+}

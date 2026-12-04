@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, Play, X, Columns2, Rows2, Wifi, KeyRound, Plus, Copy, ExternalLink, Globe, EyeOff, Boxes } from 'lucide-react';
 import Sidebar from './components/Sidebar';
-import { basenameOf, isViewerKind, toolForFile } from './lib/fileTypes';
+import { basenameOf, isViewerKind } from './lib/fileTypes';
 import Topbar from './components/Topbar';
 import Bottombar from './components/Bottombar';
 import { useAutoHide, RevealStrip, REVEALED_BAR_Z, useAutoHideStore } from './lib/autoHide';
@@ -15,14 +15,8 @@ const Settings = lazy(() => import('./components/Settings'));
 const DownloadsPage = lazy(() => import('./components/DownloadsPage'));
 const ProfileManager = lazy(() => import('./components/ProfileManager'));
 const AppStore = lazy(() => import('./components/AppStore'));
-// L'espace Téléphone vient d'une extension : bureau, aperçu et réglages ne
-// sont chargés qu'à la première ouverture, si l'extension est installée.
-const PhoneOverlay = lazy(() => import('./components/PhoneOverlay'));
-const DevToolsOverlay = lazy(() => import('./components/DevToolsOverlay'));
-const NotesOverlay = lazy(() => import('./components/notes/NotesOverlay'));
-import ExtensionAppsHost, { ExtensionAppPages } from './components/ExtensionApps';
+import ExtensionAppsHost, { ExtensionAppPages, ExtensionAppOverlays } from './components/ExtensionApps';
 import ProfileTransition from './components/ProfileTransition';
-const PhoneFloatingAccess = lazy(() => import('./components/PhoneFloatingAccess'));
 // Même raison pour ces quatre-là, et une de plus pour la visionneuse : elle
 // embarque KaTeX (~280 Ko) pour les formules des documents. Statique, elle le
 // faisait charger et analyser à CHAQUE lancement, pour un rendu de formule
@@ -57,18 +51,14 @@ import { splitForDrop } from './lib/splitDrop';
 const isPrivatePeek = (peek) => String(peek?.partition || '').startsWith('priv:');
 import { useStore, appVisibleIn } from './stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
-import { usePhoneStore } from './lib/phoneStore';
-import { describeCallState } from './lib/phone';
 import { useSecurityStore } from './lib/securityStore';
 import { useMediaStore } from './lib/mediaStore';
 import { mediaToggle, mediaPrev, mediaNext, mediaSeek, pickNowPlaying } from './lib/mediaControls';
 import { appViewKey, appPartition, resolveProxy } from './lib/session';
 import { matchShortcut, normalizeAssistantChatShortcutKey } from './lib/shortcuts';
-import { useDevToolsStore } from './lib/devToolsStore';
-import { useNotesStore } from './lib/notesStore';
 import { useExtensionApps, runAppCommand } from './lib/extensionAppsStore';
 import { startExtensionAutoUpdate } from './lib/extensionAutoUpdate';
-import { openNativeApp } from './lib/nativeApps';
+import { openNativeApp, extensionAppForFile, openFileInExtensionApp, closeExtensionApp, openExtensionApp } from './lib/nativeApps';
 import { createAutomationRunner } from './lib/automationRunner';
 import { useAutomationLog, setActiveRunner } from './lib/automationLog';
 import { layoutFor, areaLetter, parseTracks } from './lib/splitLayouts';
@@ -86,8 +76,6 @@ import { attachTtsPlayer, setVolume as setTtsVolume } from './lib/ttsPlayer';
 import { useDownloadsStore } from './lib/downloadsStore';
 import { restoreNetwork as restoreOrbitVpnNetwork } from './lib/orbitVpn';
 import OrbitToolBridge from './components/OrbitToolBridge';
-import AirFocusHost from './components/AirFocusHost';
-import { setAirFocusPanel, toggleAirFocusPanel } from './lib/airFocusPanel';
 import UsageCoach from './components/UsageCoach';
 import { noteShortcut } from './lib/usageTracker';
 
@@ -211,16 +199,10 @@ export default function App() {
   // Studio d'enregistrement (écran + caméra). Monté seulement à l'ouverture :
   // il tient des flux média, il n'a rien à faire en mémoire le reste du temps.
   const [showStudio, setShowStudio] = useState(false);
-  const phoneOpen = usePhoneStore((s) => s.open);
   // Espaces de travail natifs ouverts par-dessus la page (Notes, Base de
   // données, API) : comme le Téléphone, ils couvrent le contenu.
-  const notesOpen = useNotesStore((s) => s.open);
   // App d'extension affichée (Onda…) : sa page couvre le contenu.
   const extAppOpen = useExtensionApps((s) => Boolean(s.open));
-  const devToolOpen = useDevToolsStore((s) => Boolean(s.open));
-  const phoneEnabled = useStore((s) => s.nativeApps.includes('phone'));
-  // Bibliothèque de notes : son code n'est même pas demandé sans l'extension.
-  const notesEnabled = useStore((s) => s.nativeApps.includes('notes'));
   const [showSettings, setShowSettings] = useState(false);
   const [showProfileManager, setShowProfileManager] = useState(false);
   const [showAppStore, setShowAppStore] = useState(false);
@@ -405,16 +387,15 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
       // Un fichier qu'un outil d'Orbit sait EXÉCUTER s'ouvre directement
       // dedans (.http → API, .sql / .sqlite → Base de données), si son
       // extension est installée. Sinon : la visionneuse, qui le propose.
-      const tool = filePath ? toolForFile(filePath, useStore.getState().nativeApps) : null;
-      if (tool) {
+      const hit = filePath ? extensionAppForFile(filePath) : null;
+      if (hit) {
         let text = null;
-        if (tool.kind !== 'sqlite') {
+        if (hit.text) {
           const res = await window.electronAPI?.documents?.read({ path: filePath });
           if (res?.ok) text = res.text;
         }
-        if (tool.kind === 'sqlite' || text !== null) {
-          useDevToolsStore.getState().openFile({ kind: tool.kind, path: filePath, name: basenameOf(filePath), text });
-          openNativeApp(tool.app);
+        if (!hit.text || text !== null) {
+          openFileInExtensionApp(hit, { path: filePath, name: basenameOf(filePath), text });
           return;
         }
       }
@@ -953,61 +934,6 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
     window.electronAPI?.setBadgeCount?.(total);
   }, [apps]);
 
-  // Notifications du téléphone : le processus principal sonde l'appareil et
-  // pousse la liste ; l'interface la garde hors du store persisté. Abonnement
-  // unique, même si l'extension n'est pas installée (aucun événement alors).
-  useEffect(() => {
-    const api = window.electronAPI?.phone;
-    // Un appel se reconnaît à son ÉTAT, pas à sa seule catégorie : un appel
-    // décroché, un appel sortant et un appel manqué portent `category=call`
-    // comme un appel qui sonne. Seuls ceux qui vivent encore méritent un
-    // bandeau — et le bandeau lit l'état à chaque poussée, pour passer de
-    // « Décrocher » à « Terminer » quand la conversation s'établit.
-    const applyNotifications = (payload) => {
-      const state = usePhoneStore.getState();
-      const items = Array.isArray(payload?.items) ? payload.items : [];
-      const call = items.find((item) => {
-        if (item.category !== 'call') return false;
-        const phase = describeCallState(item);
-        return phase === 'ringing' || phase === 'ongoing' || phase === 'outgoing';
-      }) || null;
-      state.setNotifications(payload);
-      const previous = state.activeCall;
-      // Même appel, notification réécrite : on garde le décrochage local (sinon
-      // le bandeau redemanderait de décrocher une conversation en cours).
-      const answeredAt =
-        call && previous?.notification?.key === call.key ? previous.answeredAt : null;
-      // Reverrouiller un bandeau fermé à la main toutes les douze secondes
-      // serait une brimade : la clé de l'appel fermé est respectée.
-      if (call && call.key !== state.dismissedCallKey) {
-        state.setActiveCall({ serial: payload.serial, notification: call, answeredAt });
-      } else if (!call) {
-        if (previous) state.setActiveCall(null);
-        if (state.dismissedCallKey) state.clearDismissedCall();
-      }
-    };
-    const off = api?.onNotifications?.(applyNotifications);
-    const pending = api?.notifications?.();
-    if (pending?.then) {
-      // Premier chargement : un appel déjà en cours au démarrage mérite son
-      // bandeau (au bon état), comme s'il venait d'arriver.
-      pending
-        .then((res) => {
-          if (res?.success) applyNotifications(res);
-        })
-        .catch(() => {});
-    }
-    // Clic sur une alerte système : Orbit s'ouvre sur le téléphone et lance
-    // l'application concernée.
-    const offOpen = api?.onOpenRequest?.(({ package: pkg } = {}) => {
-      // L'espace Téléphone ouvre l'app dans une fenêtre scrcpy native dédiée.
-      usePhoneStore.getState().requestOpen(pkg || null);
-    });
-    return () => {
-      if (typeof off === 'function') off();
-      if (typeof offOpen === 'function') offOpen();
-    };
-  }, []);
 
   // Extensions du catalogue : une version publiée (push sur `master`) arrive
   // d'elle-même, sans ouvrir la page Extensions ni attendre une version d'Orbit.
@@ -1039,8 +965,6 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
         if (res?.nativeApps) useStore.getState().syncNativeApps(res.nativeApps);
         // Apps portées par les extensions (`orbit.app`).
         if (Array.isArray(res?.apps)) useExtensionApps.getState().setApps(res.apps);
-        // Air Focus v2 : le panneau d'Orbit apparaît ou disparaît avec l'extension.
-        if (res?.airFocus) setAirFocusPanel(res.airFocus).catch(() => {});
         // Dossier disparu (nettoyage d'un ancien dossier temporaire,
         // suppression à la main…) : la ligne « installée » serait un mensonge,
         // et son bouton d'installation resterait désactivé pour toujours. On
@@ -1160,7 +1084,7 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
     const anchor = st.activeApp;
     const dropped = appId || (url ? st.openFlyPage(url) : null);
     if (!dropped) return;
-    usePhoneStore.getState().setOpen(false);
+    closeExtensionApp();
     const split = useStore.getState().splitView;
     // Centre, en écran partagé : l'app déposée prend la place du panneau actif.
     if (zone === 'center' && split?.appIds?.includes(anchor) && anchor !== dropped) {
@@ -1257,7 +1181,7 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
   ]);
 
   const handleSetActiveApp = useCallback((appId) => {
-    usePhoneStore.getState().setOpen(false);
+    closeExtensionApp();
     setActiveApp(appId);
   }, [setActiveApp]);
 
@@ -1466,9 +1390,17 @@ const openEditUrl = useCallback((id) => {
   // Exécute une action de raccourci (nom centralisé dans lib/shortcuts.js)
   const runShortcut = useCallback((action, payload) => {
     noteShortcut(action);
-    // Air Focus : un seul panneau pour tout Orbit, quelle que soit la page.
-    if (action === 'air-focus') {
-      toggleAirFocusPanel();
+    // Alt+<lettre> réclamé par une app d'extension (Air Focus : Alt+A).
+    if (action.startsWith('app-key:')) {
+      const key = action.slice(8);
+      for (const app of useExtensionApps.getState().apps) {
+        const cmd = app.commands.find((c) => c.key === key);
+        if (cmd) {
+          if (cmd.open) openExtensionApp(app.id);
+          runAppCommand(app.id, cmd.id, { origin: 'orbit' });
+          break;
+        }
+      }
       return;
     }
     if (action === 'screenshot') {
@@ -1664,13 +1596,6 @@ const openEditUrl = useCallback((id) => {
       else st.setZoom(extApp, 1);
       return;
     }
-    // Un outil natif (Base de données, API) est affiché par-dessus l'app :
-    // le zoom s'applique à lui, pas à la page cachée dessous.
-    const devTool = useDevToolsStore.getState().open;
-    if (devTool && /^zoom-/.test(action)) {
-      useDevToolsStore.getState().setZoom(devTool, action);
-      return;
-    }
     const { activeApp, adjustAppZoom, resetAppZoom } = useStore.getState();
     if (!activeApp) return;
     if (action === 'zoom-in') adjustAppZoom(activeApp, 0.1);
@@ -1808,7 +1733,7 @@ const openEditUrl = useCallback((id) => {
       // Un espace de travail natif ouvert sur l'accueil (Notes, Téléphone,
       // Base de données…) se comporte comme une app : le décor du thème se
       // replie sur les barres au lieu de passer par-dessus le texte.
-      data-decor={showHome && !phoneOpen && !notesOpen && !extAppOpen && !devToolOpen ? 'full' : 'chrome'}
+      data-decor={showHome && !extAppOpen ? 'full' : 'chrome'}
       style={{
         borderRadius: isFullscreen ? 0 : '12px',
         // Zone réservée au contenu : le décor s'y découpe pour laisser la page
@@ -1963,7 +1888,7 @@ const openEditUrl = useCallback((id) => {
               // le fond d'écran derrière la palette de recherche. Les webviews
               // montées mais inactives se masquent déjà elles-mêmes (voir
               // WebView.jsx).
-              visibility: (overlayOpen || phoneOpen || notesOpen || extAppOpen) && !showHome ? 'hidden' : 'visible',
+              visibility: (overlayOpen || extAppOpen) && !showHome ? 'hidden' : 'visible',
               ...(splitLayout
                 ? {
                     gridTemplateColumns: gridCols.map((f) => `${f}fr`).join(' '),
@@ -2176,17 +2101,6 @@ const openEditUrl = useCallback((id) => {
               />
             )}
           </div>
-          <Suspense fallback={null}>
-            <PhoneOverlay />
-          </Suspense>
-          <Suspense fallback={null}>
-            <DevToolsOverlay />
-          </Suspense>
-          {notesEnabled && (
-            <Suspense fallback={null}>
-              <NotesOverlay />
-            </Suspense>
-          )}
           {/* Apps d'extension : leur code est dans leur ZIP, pas dans Orbit. */}
           <ExtensionAppPages />
           <ExtensionAppsHost />
@@ -2255,11 +2169,8 @@ const openEditUrl = useCallback((id) => {
       )}
       {/* Menu contextuel des apps embarquées (remplace le menu natif) */}
       <GuestContextMenu />
-      {phoneEnabled && (
-        <Suspense fallback={null}>
-          <PhoneFloatingAccess />
-        </Suspense>
-      )}
+      {/* Surfaces flottantes des apps d'extension (dock du Téléphone…). */}
+      <ExtensionAppOverlays />
       <ScreenshotPreview />
       <Suspense fallback={null}>
         {showStudio && (
@@ -2279,7 +2190,6 @@ const openEditUrl = useCallback((id) => {
       <AssistantHost />
       {/* Outils d'Orbit pour l'assistant et les agents MCP (confirmations). */}
       <OrbitToolBridge />
-      <AirFocusHost />
       {/* Conseils d'utilisation, calculés localement. */}
       <UsageCoach onOpenHelp={() => runShortcut('help')} onOpenPalette={() => runShortcut('search')} />
 
@@ -2431,12 +2341,12 @@ const openEditUrl = useCallback((id) => {
           // jamais la session d'une page normale.
           onOpenInOrbit={(url) => {
             setLinkPeek(null);
-            usePhoneStore.getState().setOpen(false);
+            closeExtensionApp();
             useStore.getState().openFlyPage(url, { private: isPrivatePeek(linkPeek) });
           }}
           onOpenSplit={(url) => {
             setLinkPeek(null);
-            usePhoneStore.getState().setOpen(false);
+            closeExtensionApp();
             openBesideActive(url, { private: isPrivatePeek(linkPeek) });
           }}
         />

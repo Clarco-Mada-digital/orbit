@@ -6,9 +6,8 @@ import {
 import { useStore, defaultSettings } from '../stores/useStore';
 import { useT } from '../lib/i18n';
 import { loadSyncConfig, saveSyncConfig, runSync, loadPassphrase, savePassphrase } from '../lib/syncClient';
-import { BACKUP_CATEGORIES, categoriesIn, defaultSelection, describeCategory, mainFilesFor } from '../lib/backupCategories';
+import { BACKUP_CATEGORIES, categoriesIn, defaultSelection, describeCategory, mainFilesFor, legacyAppFiles } from '../lib/backupCategories';
 import { useHistoryStore } from '../lib/historyStore';
-import { useApiStore, useDbUiStore } from '../lib/devToolsStore';
 
 // Contenu d'une sauvegarde, catégorie par catégorie (voir
 // lib/backupCategories.js) : l'utilisateur choisit ce qu'il emporte, et ce
@@ -37,14 +36,8 @@ function buildPayload(selection) {
   take('extensions', () => (out.extensions = s.extensions));
   take('assistant', () => (out.assistantSessions = s.assistantSessions));
   take('history', () => (out.history = useHistoryStore.getState()));
-  take('api', () => {
-    const a = useApiStore.getState();
-    out.api = { collections: a.collections, environments: a.environments, activeEnvId: a.activeEnvId, history: a.history };
-  });
-  take('database', () => {
-    const d = useDbUiStore.getState();
-    out.dbUi = { favorites: d.favorites, history: d.history, layouts: d.layouts };
-  });
+  // API et Base de données : leurs données vivent dans le dossier de leur
+  // app d'extension, emportées comme fichiers du processus principal.
   // Fonctions (actions des stores) : jamais dans un fichier.
   return JSON.parse(JSON.stringify(out));
 }
@@ -75,23 +68,14 @@ async function applyPayload(data, selection, t) {
     const { entries, items } = data.history;
     useHistoryStore.setState({ ...(entries ? { entries } : {}), ...(items ? { items } : {}) });
   }
-  if (want('api') && data.api) {
-    useApiStore.setState({
-      collections: Array.isArray(data.api.collections) ? data.api.collections : [],
-      environments: Array.isArray(data.api.environments) ? data.api.environments : [],
-      activeEnvId: data.api.activeEnvId || null,
-      history: Array.isArray(data.api.history) ? data.api.history : [],
-    });
-  }
-  if (want('database') && data.dbUi) {
-    useDbUiStore.setState({ favorites: data.dbUi.favorites || {}, history: data.dbUi.history || {}, layouts: data.dbUi.layouts || {} });
-  }
   // Fichiers du processus principal : seulement les catégories cochées.
   const mainFiles = {};
-  for (const id of ['database', 'sites']) {
+  const legacy = legacyAppFiles(data);
+  for (const id of ['api', 'database', 'sites']) {
     if (!want(id)) continue;
     for (const name of BACKUP_CATEGORIES.find((c) => c.id === id).main || []) {
       if (data.mainFiles?.[name]) mainFiles[name] = data.mainFiles[name];
+      else if (legacy[name]) mainFiles[name] = legacy[name];
     }
   }
   if (Object.keys(mainFiles).length) {

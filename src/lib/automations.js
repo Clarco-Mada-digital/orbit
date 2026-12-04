@@ -56,14 +56,9 @@ export const ACTION_SPECS = {
   // Commande déclarée par une app d'extension (`orbit.contributes.commands`,
   // `automation: true`) : Onda « lancer Ma matinale »…
   appCommand: { appId: 'extApp', command: 'text' },
-  // Anciennes actions d'Onda, d'avant son passage en app d'extension : encore
-  // valides (exécutées comme appCommand), plus proposées.
-  ondaMatinale: {},
-  ondaStop: {},
   wait: { seconds: 'seconds' },
 };
-export const LEGACY_ACTIONS = { ondaMatinale: ['onda', 'matinale'], ondaStop: ['onda', 'stop'] };
-export const ACTION_TYPES = Object.keys(ACTION_SPECS).filter((type) => !LEGACY_ACTIONS[type]);
+export const ACTION_TYPES = Object.keys(ACTION_SPECS);
 
 export const ACTIVE_APP = '@active';
 export const MAX_ACTIONS = 20;

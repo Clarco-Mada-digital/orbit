@@ -308,15 +308,16 @@ function pngHeader(width, height) {
   return buf;
 }
 
-test('manifeste orbit-phone : déclare l\'app native et rien d\'autre', () => {
-  // Les sources vivent dans `electron/extensions/` (voir scripts/export-extensions.cjs).
+test('manifeste orbit-phone : une app d\'extension, sans script dans les pages', () => {
+  // Tout le code du Téléphone est dans l'extension (extension-apps/orbit-phone,
+  // construit dans app/) ; Orbit ne prête que son pont adb (permission « phone »).
   const manifest = JSON.parse(
     fs.readFileSync(new URL('../electron/extensions/orbit-phone/manifest.json', import.meta.url), 'utf8')
   );
-  assert.equal(manifest.orbit.nativeApp, 'phone');
+  assert.equal(manifest.orbit.nativeApp, undefined);
+  assert.equal(manifest.orbit.app.id, 'phone');
+  assert.deepEqual(manifest.orbit.permissions, ['phone', 'overlay']);
   assert.equal(manifest.name, 'Téléphone Orbit');
-  // Aucun content script : l'extension est un paquet d'activation, pas un
-  // script injecté dans les pages web.
   assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.background, undefined);
 });

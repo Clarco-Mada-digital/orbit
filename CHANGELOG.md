@@ -39,15 +39,37 @@ La plus récente en premier.
 - **Zoom des apps d'extension** : Ctrl +/−/0, Ctrl + molette et les boutons de
   zoom de la barre règlent l'app affichée (retenu par app).
 
+- **Toutes les apps sortent d'Orbit** : Notes, Base de données, API,
+  Téléphone et Air Focus portent maintenant tout leur code dans leur
+  extension (Notes, Base de données, API et Téléphone gardent leur interface
+  React, construite dans le ZIP). Sans ces extensions, Orbit n'en contient
+  plus une ligne ; installées, elles se mettent à jour d'un push.
+- Outils génériques pour toutes les extensions : surface flottante (dock du
+  Téléphone, panneau d'Air Focus), pastille et notifications dans la cloche,
+  recherche dans la palette, ouverture des fichiers (.http, .sql, .sqlite…),
+  raccourci Alt+lettre, « Ne pas déranger » et mode concentration, canaux
+  d'Orbit ouverts nommément par permission.
+
 ### Modifié
 - Onda n'est plus intégrée à Orbit : tout son code est dans son extension.
   Les données d'Onda 1 sont reprises au premier lancement.
+- Les données d'API (collections, environnements, historique), de Base de
+  données (favoris, historique, diagrammes) et d'Air Focus (réglages,
+  statistiques) passent dans le dossier de leur app ; reprises
+  automatiquement, et toujours incluses dans la sauvegarde.
+- Air Focus : « Ma musique » devient un dossier choisi (au lieu de fichiers).
+- Sélectionner une app de la barre latérale referme l'app d'extension
+  affichée.
 - Automatisations : l'action « Commande d'une app d'extension » remplace les
   actions propres à Onda (les anciennes restent exécutées).
 - Assistant : outils `list_extension_apps` et `extension_app` à la place de
   l'outil `onda`.
 
 ### Sécurité
+- Une surface flottante exige la permission `overlay` et ne peut réclamer plus
+  de 60 % de la fenêtre ; les dossiers choisis refusent les liens symboliques
+  qui en sortent ; une app n'atteint que les canaux d'Orbit que sa permission
+  nomme.
 - Le pont des apps d'extension n'est servi qu'au cadre principal de leur page
   (origine vérifiée à chaque appel), outil par outil selon le manifeste ; les
   dossiers de l'utilisateur ne sont lisibles qu'après son choix, en lecture

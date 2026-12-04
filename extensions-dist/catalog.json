@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-04T13:36:49.628Z",
+  "generatedAt": "2026-12-04T18:04:09.192Z",
   "extensions": [
     {
       "file": "air-focus.zip",
       "name": "Air Focus",
-      "version": "2.0.0",
-      "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musiques locales, respiration, méditations, étirements, jauge d'énergie et statistiques locales.",
+      "version": "3.0.0",
+      "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musique de ton dossier, respiration, méditations, étirements, jauge d'énergie et statistiques locales. Tout son code est dans l'extension.",
       "nativeApp": null,
-      "minOrbitVersion": "1.23.0",
-      "size": 66208,
-      "sha256": "f7391b88bf1c4abbc46ff937f4d8b56bb6ae4726029817b3df373f6a185a1e3d"
+      "minOrbitVersion": "1.25.0",
+      "size": 72625,
+      "sha256": "1ecf571bccb32e52ada3d25a4056decd346cf623d50ab991edeae36e5d03b611"
     },
     {
       "file": "color-picker.zip",
@@ -55,32 +55,32 @@
     {
       "file": "orbit-api.zip",
       "name": "Orbit API",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "description": "Client API façon Postman et REST Client : requêtes en formulaire ou fichiers .http exécutables d'un clic, collections, environnements et variables, import cURL / OpenAPI / Postman, historique. Les requêtes partent d'Orbit : pas de blocage CORS.",
-      "nativeApp": "api",
-      "minOrbitVersion": "1.21.0",
-      "size": 9501,
-      "sha256": "7f1c772ab33a46be2cb61f68071e3dd86edfbf1e46dbb3589cb589cb6ca3817b"
+      "nativeApp": null,
+      "minOrbitVersion": "1.25.0",
+      "size": 103548,
+      "sha256": "9cfc42f314b43229f7bbdc29a69278bf47102b5cf9dbfa507fe5d5b9004e40d6"
     },
     {
       "file": "orbit-database.zip",
       "name": "Orbit Base de données",
-      "version": "1.0.1",
+      "version": "2.0.0",
       "description": "Client SQL intégré : SQLite, MySQL/MariaDB, PostgreSQL, SQL Server et Oracle. Connexions épinglées (mot de passe chiffré) ou jetables, fichiers .sql exécutables requête par requête, édition des données, analyse des colonnes, export CSV/JSON/SQL.",
-      "nativeApp": "database",
-      "minOrbitVersion": "1.21.0",
-      "size": 10945,
-      "sha256": "21f225e04e38dab75396cbe3c333c2ad67f3fcad79715cb10f4fff3287a5e393"
+      "nativeApp": null,
+      "minOrbitVersion": "1.25.0",
+      "size": 111889,
+      "sha256": "adbaae175f9b68c8a70e963612f0732b381c437d5261fe7028931f37dab1f276"
     },
     {
       "file": "orbit-phone.zip",
       "name": "Téléphone Orbit",
-      "version": "1.5.0",
+      "version": "2.0.0",
       "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
-      "nativeApp": "phone",
-      "minOrbitVersion": "1.14.0",
-      "size": 11882,
-      "sha256": "4dff14e1221e857b0b3a650597a3af2999d6fb36135e047ca81eee0a3efe9554"
+      "nativeApp": null,
+      "minOrbitVersion": "1.25.0",
+      "size": 144276,
+      "sha256": "d7c71165407bf295fa67cb0fe24ee3db536ae610712906fe1773a45aaa9608e5"
     },
     {
       "file": "page-to-markdown.zip",
@@ -105,12 +105,12 @@
     {
       "file": "sticky-notes.zip",
       "name": "Notes",
-      "version": "1.2.0",
+      "version": "2.0.0",
       "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
-      "nativeApp": "notes",
-      "minOrbitVersion": "1.21.5",
-      "size": 14244,
-      "sha256": "1dd1a25eebb72849fc0928603507a70042a4fc947a893a71fab6356e369cb08b"
+      "nativeApp": null,
+      "minOrbitVersion": "1.25.0",
+      "size": 3325661,
+      "sha256": "ec6b004f8d16e1265838b3db8d2fd1ae48f7caa229b2f61744f635e33018d95b"
     },
     {
       "file": "text-snippets.zip",

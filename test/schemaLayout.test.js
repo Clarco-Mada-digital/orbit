@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   autoLayout, inferRelations, visibleColumns, columnAnchorY, linkedColumns, edgePath, bounds, fitView,
   CARD_W, MAX_VISIBLE, HEADER_H,
-} from '../src/lib/schemaLayout.js';
+} from '../extension-apps/devtools/schemaLayout.js';
 
 const col = (name, extra = {}) => ({ name, type: 'int', ...extra });
 const T = (name, cols) => ({ schema: '', name, type: 'table', columns: cols });

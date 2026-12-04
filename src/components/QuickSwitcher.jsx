@@ -1,5 +1,3 @@
-import { airFocusState, subscribeAirFocus, startFocusBoost, stopFocusBoost } from '../lib/airFocusHost';
-import { airFocusPanelActive, breatheWithAirFocus, toggleAirFocusPanel } from '../lib/airFocusPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callOrbitTool } from '../lib/orbitToolHost';
 import { BookOpen,
@@ -46,7 +44,6 @@ import { BookOpen,
   NotebookPen,
   Puzzle,
   History as HistoryIcon,
-  Headphones,
 } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -63,7 +60,7 @@ import { navigateApp, getWebview } from '../lib/webviewRegistry';
 import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { readDrafts, newDraftId } from '../lib/drafts';
 import { openNativeApp, openExtensionApp } from '../lib/nativeApps';
-import { useNotesStore, notesCall } from '../lib/notesStore';
+import { normalizeSearchItems } from '../lib/extensionApps';
 import { fold } from '../lib/textFold';
 
 // Icône + couleur de chaque type de résultat instantané (calcul, conversion…)
@@ -190,26 +187,37 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   }, []);
 
   // Documents : brouillons non enregistrés (lus une fois, à l'ouverture de
-  // la palette), et notes de la bibliothèque si l'extension Notes est active.
+  // la palette).
   // Rien n'est lu tant que la palette est fermée.
-  const notesEnabled = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('notes'));
   const extApps = useExtensionApps((s) => s.apps);
   const [drafts] = useState(() => {
     const open = useStore.getState().flyPages;
     const openIds = new Set(open.flatMap((p) => [p.draft, p.filePath ? `file:${p.filePath}` : null]).filter(Boolean));
     return readDrafts().filter((d) => !openIds.has(d.id) && d.text.trim());
   });
-  const [notes, setNotes] = useState([]);
+  // Recherche fournie par les apps d'extension (`contributes.search` : les
+  // notes de Notes…). Interrogées après une courte pause de frappe.
+  const [appHits, setAppHits] = useState([]);
   useEffect(() => {
-    if (!notesEnabled) return undefined;
+    const q = query.trim();
+    const searchable = extApps.filter((a) => a.search);
+    if (!q || q.length < 2 || !searchable.length) {
+      setAppHits([]);
+      return undefined;
+    }
     let alive = true;
-    notesCall('list').then((res) => {
-      if (alive && res?.ok) setNotes(res.notes || []);
-    });
+    const timer = setTimeout(async () => {
+      const results = await Promise.all(searchable.map(async (app) => {
+        const res = await runAppCommand(app.id, 'search', { args: { query: q }, origin: 'palette' });
+        return normalizeSearchItems(res?.items).map((item) => ({ ...item, app }));
+      }));
+      if (alive) setAppHits(results.flat());
+    }, 180);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
-  }, [notesEnabled]);
+  }, [query, extApps]);
 
   // « ? ma question » → demander à l'assistant à propos de la page affichée.
   const askQuestion = assistantChatEnabled && /^\?\s*\S/.test(query.trim())
@@ -217,22 +225,6 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     : null;
   // « cb … » → historique du presse-papiers ; « rl … » → pages à lire plus tard.
   const clipboardHistoryOn = useStore((s) => s.settings?.clipboardHistoryEnabled === true);
-  // Air Focus : lancer / arrêter un Boost (joué par Orbit) depuis la palette.
-  const [airFocusOn, setAirFocusOn] = useState(false);
-  const [boostPlaying, setBoostPlaying] = useState(() => airFocusState().playing === true);
-  useEffect(() => {
-    let alive = true;
-    window.electronAPI?.airFocus?.info?.()
-      .then((res) => {
-        if (alive) setAirFocusOn(res?.enabled === true);
-      })
-      .catch(() => {});
-    const off = subscribeAirFocus((st) => setBoostPlaying(st.playing === true));
-    return () => {
-      alive = false;
-      off();
-    };
-  }, []);
   const cbMatch = /^cb(?:\s+(.*))?$/i.exec(query.trim());
   const cbQuery = clipboardHistoryOn && cbMatch ? (cbMatch[1] || '').toLowerCase() : null;
   const rlMatch = /^rl(?:\s+(.*))?$/i.exec(query.trim());
@@ -295,31 +287,6 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         keywords: ['ouvrir', 'fichier', 'open', 'file', 'document', 'markdown', 'md', 'txt', 'json', 'csv'],
         run: () => window.electronAPI?.documents?.openDialog?.(),
       },
-      ...(notesEnabled
-        ? [
-            {
-              id: 'notes-open',
-              name: t('qs.notes'),
-              subtitle: t('qs.notesSub'),
-              icon: <NotebookPen size={22} />,
-              color: '#f59e0b',
-              keywords: ['notes', 'note', 'bibliotheque', 'bibliothèque', 'carnet', 'bloc-notes', 'notepad', 'memo', 'mémo'],
-              run: () => openNativeApp('notes'),
-            },
-            {
-              id: 'notes-new',
-              name: t('qs.notesNew'),
-              subtitle: t('qs.notesNewSub'),
-              icon: <NotebookPen size={22} />,
-              color: '#f59e0b',
-              keywords: ['nouvelle', 'note', 'notes', 'new', 'memo', 'mémo', 'idee', 'idée'],
-              run: () => {
-                useNotesStore.getState().newNote('markdown');
-                openNativeApp('notes');
-              },
-            },
-          ]
-        : []),
       // Apps d'extension (Onda…) : l'app elle-même, puis les commandes
       // qu'elle déclare dans son manifeste.
       ...extApps.flatMap((app) => [
@@ -405,41 +372,6 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         run: () => setQuery('rl '),
         keepOpen: true,
       },
-      ...(boostPlaying ? [{
-        id: 'air-focus-stop',
-        name: t('qs.airFocus.stop'),
-        subtitle: t('qs.airFocus.stopSub'),
-        icon: <Headphones size={22} />,
-        color: '#14b8a6',
-        keywords: ['air focus', 'boost', 'arrêter', 'stop', 'son', 'musique', 'concentration', 'focus'],
-        run: () => stopFocusBoost(),
-      }] : airFocusOn ? [{
-        id: 'air-focus-start',
-        name: t('qs.airFocus.start'),
-        subtitle: t('qs.airFocus.startSub'),
-        icon: <Headphones size={22} />,
-        color: '#14b8a6',
-        keywords: ['air focus', 'boost', 'lancer', 'son', 'musique', 'concentration', 'focus', 'binaural'],
-        run: () => startFocusBoost({}),
-      }] : []),
-      // Panneau Air Focus (version 2 : un seul, dessiné par Orbit).
-      ...(airFocusPanelActive() ? [{
-        id: 'air-focus-panel',
-        name: t('qs.airFocus.panel'),
-        subtitle: t('qs.airFocus.panelSub'),
-        icon: <Headphones size={22} />,
-        color: '#14b8a6',
-        keywords: ['air focus', 'boost', 'pause', 'énergie', 'statistiques', 'concentration', 'focus'],
-        run: () => toggleAirFocusPanel(),
-      }, {
-        id: 'air-focus-breathe',
-        name: t('qs.airFocus.breathe'),
-        subtitle: t('qs.airFocus.breatheSub'),
-        icon: <Headphones size={22} />,
-        color: '#14b8a6',
-        keywords: ['air focus', 'respirer', 'respiration', 'pause', 'breathe', 'calme'],
-        run: () => breatheWithAirFocus(),
-      }] : []),
       ...(clipboardHistoryOn ? [{
         id: 'clipboard-history',
         name: t('qs.clipboard.open'),
@@ -664,7 +596,6 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     return list;
   }, [
     t,
-    notesEnabled,
     extApps,
     drafts,
     workspaces,
@@ -684,8 +615,6 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     onOpenProfileManager,
     assistantChatEnabled,
     clipboardHistoryOn,
-    airFocusOn,
-    boostPlaying,
     history,
     confirmClear,
     trimmed,
@@ -1019,27 +948,23 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         list.push({ type: 'action', id: `action-${a.id}`, ...a, action: a.run })
       );
 
-    // Notes de la bibliothèque dont le titre ou le début correspond.
-    if (notes.length && trimmed.length >= 2) {
-      const needle = fold(trimmed);
-      notes
-        .filter((n) => fold(`${n.title} ${n.folder} ${n.excerpt}`).includes(needle))
-        .slice(0, 6)
-        .forEach((n) =>
-          list.push({
-            type: 'action',
-            id: `note-${n.id}`,
-            name: n.title,
-            subtitle: `${t('qs.noteIn')}${n.folder ? ` · ${n.folder}` : ''}${n.excerpt ? ` — ${n.excerpt.slice(0, 70)}` : ''}`,
-            icon: <NotebookPen size={22} />,
-            color: '#f59e0b',
-            keywords: [],
-            action: () => {
-              useNotesStore.getState().openNote(n.id);
-              openNativeApp('notes');
-            },
-          })
-        );
+    // Résultats des apps d'extension (notes de Notes…).
+    if (appHits.length && trimmed.length >= 2) {
+      appHits.forEach((hit) =>
+        list.push({
+          type: 'action',
+          id: `app-${hit.app.id}-${hit.id}`,
+          name: hit.title,
+          subtitle: hit.subtitle || hit.app.title,
+          icon: hit.app.icon ? <img src={hit.app.icon} alt="" className="h-[22px] w-[22px] rounded" /> : <Puzzle size={22} />,
+          color: hit.app.color,
+          keywords: [],
+          action: () => {
+            openExtensionApp(hit.app.id);
+            runAppCommand(hit.app.id, 'openItem', { args: { id: hit.id }, origin: 'palette' });
+          },
+        })
+      );
     }
 
     // Pages OUVERTES en ce moment : on cherche dans le titre courant de chaque
@@ -1127,7 +1052,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     trimmed, isHelpQuery, smart.cards, url, t, apps, profiles, actions,
     setActiveApp, setActiveProfile, openFlyPage, history, forgetPage, vaultEntries,
     searchHistoryOn, searchOpenPagesOn, searchVault, searchVaultTotp,
-    omni, webSearchOn, lang, searchRows, notes,
+    omni, webSearchOn, lang, searchRows, appHits,
     askQuestion, cbQuery, clipItems, rlQuery, readLater,
   ]);
 

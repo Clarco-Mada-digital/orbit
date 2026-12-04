@@ -22,6 +22,9 @@ export default [
       'dist-electron/**',
       'build/**',
       'extensions-dist/**',
+      // Apps d'extension CONSTRUITES (scripts/build-extension-apps.mjs) : du
+      // code généré, les sources sont dans extension-apps/.
+      'electron/extensions/*/app/**',
       'node_modules/**',
       // Profils Electron de développement (`npm run dev:fresh`). Ce ne sont pas
       // des sources : on y trouve les caches, les bases de session et surtout
@@ -37,7 +40,7 @@ export default [
 
   // --- Renderer React ------------------------------------------------------
   {
-    files: ['src/**/*.{js,jsx}'],
+    files: ['src/**/*.{js,jsx}', 'extension-apps/**/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: 'module',
@@ -115,7 +118,7 @@ export default [
 
   // --- Apps d'extension (page complète en modules ES, voir guide §5) --------
   {
-    files: ['electron/extensions/onda/**/*.js'],
+    files: ['electron/extensions/onda/**/*.js', 'electron/extensions/air-focus/orbit-host.js'],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: 'module',

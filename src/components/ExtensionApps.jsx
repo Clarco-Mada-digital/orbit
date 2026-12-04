@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Play, Pause, Square, SkipForward, X, Maximize2, Music2, Check } from 'lucide-react';
 import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
+import { pointInHits, hitsAllowed } from '../lib/extensionApps';
+import { useStore } from '../stores/useStore';
 import { openExtensionApp } from '../lib/nativeApps';
 
 // ---------------------------------------------------------------------------
@@ -27,6 +29,10 @@ function readTheme() {
 
 function AppPage({ app, visible }) {
   const ref = useRef(null);
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
   const zoom = useExtensionApps((s) => s.zoom[app.id] || 1);
 
   // Zoom d'Orbit (Ctrl +/−/0, boutons de la barre, Ctrl + molette) : appliqué
@@ -45,6 +51,8 @@ function AppPage({ app, visible }) {
     const apply = () => {
       try {
         wv.setZoomFactor(useExtensionApps.getState().zoom[app.id] || 1);
+        // Montée déjà visible : la page n'écoutait pas encore quand on le lui a dit.
+        wv.send('orbit-app:event', { type: 'visibility', visible: visibleRef.current });
       } catch {
         /* page détruite */
       }
@@ -190,13 +198,92 @@ function Floating() {
   );
 }
 
+// Surface flottante d'une app (dock du Téléphone…) : une page transparente sur
+// toute la fenêtre. Elle ne prend la souris QUE sur les zones qu'elle déclare ;
+// partout ailleurs les clics vont à Orbit dessous.
+const overlayHits = new Map(); // appId → [{ x, y, w, h }]
+const overlayEls = new Map(); // appId → <webview>
+
+function setOverlayInteractive(appId, on) {
+  const wv = overlayEls.get(appId);
+  if (wv && wv.style.pointerEvents !== (on ? 'auto' : 'none')) wv.style.pointerEvents = on ? 'auto' : 'none';
+}
+
+if (typeof document !== 'undefined') {
+  // La souris entre dans une zone déclarée : la surface la prend. Elle en
+  // ressort : la page de l'app le dit (`hover: false`), Orbit reprend la main.
+  document.addEventListener(
+    'mousemove',
+    (e) => {
+      for (const [appId, hits] of overlayHits) if (pointInHits(hits, e.clientX, e.clientY)) setOverlayInteractive(appId, true);
+    },
+    { passive: true, capture: true },
+  );
+}
+
+function AppOverlay({ app }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const wv = ref.current;
+    if (!wv) return undefined;
+    overlayEls.set(app.id, wv);
+    const sendTheme = () => {
+      try {
+        wv.send('orbit-app:event', readTheme());
+      } catch {
+        /* page pas prête */
+      }
+    };
+    // Où sont les barres d'Orbit : une surface place ses panneaux entre elles.
+    const sendLayout = () => {
+      try {
+        const top = document.querySelector('[data-orbit-bar="top"]')?.getBoundingClientRect();
+        const bottom = document.querySelector('[data-orbit-bar="bottom"]')?.getBoundingClientRect();
+        wv.send('orbit-app:event', {
+          type: 'layout',
+          top: top && top.height ? top.bottom : 0,
+          bottom: bottom && bottom.height ? window.innerHeight - bottom.top : 0,
+        });
+      } catch {
+        /* page pas prête */
+      }
+    };
+    const onReady = () => {
+      sendTheme();
+      sendLayout();
+    };
+    wv.addEventListener('dom-ready', onReady);
+    window.addEventListener('resize', sendLayout);
+    const layoutTimer = setInterval(sendLayout, 3000);
+    return () => {
+      wv.removeEventListener('dom-ready', onReady);
+      window.removeEventListener('resize', sendLayout);
+      clearInterval(layoutTimer);
+      overlayEls.delete(app.id);
+      overlayHits.delete(app.id);
+    };
+  }, [app.id]);
+  return (
+    <webview
+      ref={ref}
+      src={app.overlayUrl}
+      style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9000, pointerEvents: 'none', background: 'transparent' }}
+    />
+  );
+}
+
+export function ExtensionAppOverlays() {
+  const apps = useExtensionApps((s) => s.apps);
+  return apps.filter((a) => a.overlayUrl).map((a) => <AppOverlay key={`${a.id}:${a.version}:${a.extId}`} app={a} />);
+}
+
 // Pages des apps : montées dans la zone de contenu (voir App.jsx).
 export function ExtensionAppPages() {
   const apps = useExtensionApps((s) => s.apps);
   const mounted = useExtensionApps((s) => s.mounted);
   const open = useExtensionApps((s) => s.open);
   return apps
-    .filter((app) => mounted.includes(app.id))
+    .filter((app) => app.url && mounted.includes(app.id))
     .map((app) => <AppPage key={`${app.id}:${app.version}:${app.extId}`} app={app} visible={open === app.id} />);
 }
 
@@ -211,6 +298,19 @@ export default function ExtensionAppsHost() {
         if (st.open === ev.appId) st.setOpen(null);
       } else if (ev.type === 'mount') st.mount(ev.appId);
       else if (ev.type === 'status') st.setStatus(ev.appId, ev.status);
+      else if (ev.type === 'badge') st.setBadge(ev.appId, ev.count);
+      else if (ev.type === 'feed') st.setFeed(ev.appId, ev.feed);
+      else if (ev.type === 'dnd') useStore.getState().updateSettings({ dnd: ev.on === true });
+      else if (ev.type === 'dim') {
+        // Mode concentration : les autres apps de la barre latérale s'estompent.
+        if (ev.on) document.documentElement.dataset.focusDim = 'on';
+        else delete document.documentElement.dataset.focusDim;
+      }
+      else if (ev.type === 'overlay') {
+        const hits = hitsAllowed(ev.hits, window.innerWidth, window.innerHeight) ? ev.hits || [] : [];
+        overlayHits.set(ev.appId, hits);
+        setOverlayInteractive(ev.appId, ev.hover === true && hits.length > 0);
+      }
       else if (ev.type === 'prompt') {
         if (ev.clear) st.removePrompt(ev.appId, ev.clear);
         else if (ev.prompt) {

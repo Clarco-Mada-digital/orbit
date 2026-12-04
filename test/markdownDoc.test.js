@@ -8,7 +8,6 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { SANITIZE_SCHEMA, countRemoteImages, extractFrontMatter, linkKind, remarkAlerts, resolveAgainst } from '../src/lib/markdownDoc.js';
-import { toolForFile } from '../src/lib/fileTypes.js';
 
 // Même chaîne que la visionneuse (sans React) : on vérifie ce qui SURVIT au
 // nettoyage.
@@ -69,10 +68,3 @@ test('en-tête YAML, liens, images distantes', () => {
   assert.equal(countRemoteImages('![a](https://x/a.png) <img src="https://x/b.png"> ![c](local.png)'), 2);
 });
 
-test('aiguillage des fichiers vers les outils installés', () => {
-  assert.deepEqual(toolForFile('/x/api.http', ['api']), { app: 'api', kind: 'http' });
-  assert.equal(toolForFile('/x/api.http', []), null);
-  assert.deepEqual(toolForFile('/x/init.sql', ['database']), { app: 'database', kind: 'sql' });
-  assert.deepEqual(toolForFile('/x/app.sqlite3', ['database', 'api']), { app: 'database', kind: 'sqlite' });
-  assert.equal(toolForFile('/x/readme.md', ['database', 'api']), null);
-});

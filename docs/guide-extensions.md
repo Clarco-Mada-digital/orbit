@@ -183,6 +183,21 @@ ce qui est testé.
 
 ## 5. Apps d’extension : une app complète dans le ZIP
 
+> **Règle d’Orbit.** Une extension s’attache à Orbit **sans modifier Orbit**.
+> Tout son code — interface, logique, données — est dans son ZIP. Orbit ne
+> contient jamais de code propre à une extension : seulement des **outils
+> génériques**, que n’importe quelle extension (la vôtre aussi) peut demander
+> dans son manifeste. Ainsi :
+>
+> - n’importe qui peut créer une extension sans attendre une version d’Orbit ;
+> - Orbit reste léger, même avec des milliers d’extensions au catalogue ;
+> - qui n’utilise que les fonctions de base n’embarque rien d’autre ;
+> - une extension se met à jour d’un simple push de son ZIP.
+>
+> Une nouvelle version d’Orbit n’est due que pour un **nouvel outil
+> générique**, utile à toutes les extensions.
+
+
 Une extension peut porter une **app entière** — interface, logique, lecteur —
 qu’Orbit affiche dans sa zone de contenu. Tout le code voyage dans le ZIP :
 corriger ou enrichir l’app ne demande qu’une nouvelle version de l’extension,
@@ -218,33 +233,54 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
   principal de *votre* page) et n’accorde un outil que s’il est listé dans
   `permissions`. `app` et `data` sont toujours accordés.
 
-| Outil | Actions |
+| Outil (permission) | Actions |
 |---|---|
-| `app` | `hello`, `open`, `close`, `setStatus` (mini-lecteur d’Orbit), `prompt` / `clearPrompt` (carte avec boutons), `reply` |
-| `data` | `read`, `write` — un JSON (8 Mo) dans `<userData>/extension-data/<id>/` |
+| `app` *(toujours)* | `hello`, `open`, `close`, `setStatus` (mini-lecteur), `prompt` / `clearPrompt` (carte avec boutons), `setBadge` (pastille), `setFeed` (notifications dans la cloche), `overlayHits` (zones cliquables de la surface), `idleSeconds`, `toggleFullscreen`, `legacyStorage`, `reply` |
+| `data` *(toujours)* | `read`, `write` — un JSON (8 Mo) dans `<userData>/extension-data/<id>/`, inclus dans la sauvegarde d’Orbit pour API et Base de données |
+| `ipc` *(toujours, mais filtré)* | `invoke` d’un canal d’Orbit — **seulement** ceux qu’ouvre une permission (`notes`, `documents`, `database`, `api`, `phone` : liste nominative, `IPC_PERMISSIONS`) |
 | `net` | `fetch` (texte, 5 Mo, sans CORS), `probe` (type de contenu) |
 | `media` | `list` (entrées d’une chaîne/playlist via yt-dlp), `title`, `tools` |
-| `files` | `download` (direct ou yt-dlp, audio seul), `record` (direct), `analyse` (ffmpeg), `url` (adresse à jeton pour `<audio>`), `list`, `remove`, `cancel` |
-| `folders` | `pick` (choix explicite de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule |
+| `files` | `download` (direct ou yt-dlp, audio seul), `record` (direct), `analyse` (ffmpeg), `url` (adresse à jeton), `list`, `remove`, `cancel` |
+| `folders` | `pick` (choix de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule, liens symboliques sortants refusés |
 | `dialog` | `openText`, `saveText` |
 | `notify` | `show` — un clic ouvre l’app et lui renvoie `{ type: 'notification', tag }` |
 | `tts` | `speak` (voix d’Orbit, attend la fin), `stop` |
-| `focus` | `state`, `stop` (Boost Air Focus) ; événement `{ type: 'focus' }` |
+| `focus` | `state`, `stop`, `publish` (une app fournit l’état de concentration — Air Focus) ; événement `{ type: 'focus' }` |
+| `dnd` | `get` / `set` (« Ne pas déranger » d’Orbit), `dim` (mode concentration : la barre latérale s’estompe) |
+| `overlay` | autorise la **surface flottante** (`orbit.app.overlay`) : une page transparente sur toute la fenêtre, qui ne prend la souris que sur ses zones déclarées (60 % de la fenêtre au plus) |
 
-Événements reçus par `orbit.on` : `command` (palette, clic droit,
-automatisation, assistant, boutons du mini-lecteur et des cartes — répondre
-par `app.reply`), `theme` (couleurs d’Orbit), `visibility`, `notification`,
-`job` (progression d’un téléchargement), `focus`, `resume` (sortie de veille).
+Contributions (`orbit.contributes`), toutes rendues par Orbit sans code propre à l’app :
 
-Une nouvelle version d’Orbit n’est nécessaire que pour **un nouvel outil
-générique** : le reste vit dans l’extension.
+- `commands` : `{ id, title, subtitle, keywords, palette (true | "page"), automation, context (["link","page"] — clic droit), open, key ("a" → Alt+A), provides ("break" → pause proposée par le coach d’usage) }` ;
+- `tools` : outils de l’assistant `{ name, description, parameters }` (schéma JSON validé par Orbit) ;
+- `search: true` : résultats dans la palette (commandes `search` puis `openItem`) ;
+- `files` : `[{ extensions, kind, text }]` — Orbit ouvre ces fichiers dans l’app (commande `openFile`).
+
+Événements reçus par `orbit.on` : `command` (répondre par `app.reply`), `theme`, `visibility`, `layout` (barres d’Orbit, pour une surface), `notification`, `job`, `focus`, `resume`, `ipc` (événements d’un canal autorisé), `restored` (sauvegarde restaurée).
+
+`orbit.app` : `{ id, page?, overlay?, title, color, background (page gardée en vie), launch ("command" : un clic sur l’icône envoie `launch` au lieu d’afficher la page) }`.
+
+### Apps écrites en React
+
+Les sources vont dans `extension-apps/<dossier>/` (`index.html`, et
+`overlay.html` pour une surface flottante) ; elles peuvent importer les
+composants et le thème d’Orbit (`src/`) et le pont commun
+(`extension-apps/shared/` : `bridge.js`, `hostStorage.js` pour
+`zustand/persist`, `app.css`). Puis :
+
+```bash
+node scripts/build-extension-apps.mjs <dossier>   # → electron/extensions/<dossier>/app/
+node scripts/export-extensions.cjs <dossier>      # ZIP + catalogue
+```
+
+Rien de ce code n’entre dans Orbit : seul le ZIP le porte.
 
 ### Ancien mécanisme : `orbit.nativeApp`
 
-Téléphone, Base de données, API et Notes sont encore des extensions
-« interrupteurs » : leur archive ne contient qu’un manifeste
-(`"orbit": { "nativeApp": "phone" }`) et le code est dans Orbit. Elles
-passeront au modèle ci-dessus ; n’en créez pas de nouvelle sur ce modèle.
+Avant la version 1.25, Téléphone, Base de données, API, Notes et Onda étaient
+des extensions « interrupteurs » dont le code vivait dans Orbit. Toutes portent
+désormais leur code ; une ancienne version installée propose sa mise à jour.
+N’utilisez plus `nativeApp`.
 
 ---
 

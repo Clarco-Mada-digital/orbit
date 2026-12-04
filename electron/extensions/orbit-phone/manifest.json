@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Téléphone Orbit",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
@@ -9,7 +9,40 @@
     "128": "icon128.png"
   },
   "orbit": {
-    "nativeApp": "phone",
-    "minOrbitVersion": "1.14.0"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "phone",
+      "page": "app/index.html",
+      "overlay": "app/overlay.html",
+      "title": "Téléphone",
+      "background": false,
+      "color": "#22c55e"
+    },
+    "permissions": [
+      "phone",
+      "overlay"
+    ],
+    "contributes": {
+      "commands": [
+        {
+          "id": "open",
+          "title": "Téléphone",
+          "subtitle": "Écran, applications, fichiers, appels",
+          "keywords": [
+            "téléphone",
+            "telephone",
+            "android",
+            "phone",
+            "mobile",
+            "adb",
+            "scrcpy",
+            "sms",
+            "appel"
+          ],
+          "palette": true,
+          "open": true
+        }
+      ]
+    }
   }
 }

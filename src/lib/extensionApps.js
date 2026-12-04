@@ -26,8 +26,55 @@
 
 // Outils que l'hôte sait prêter. `app` et `data` sont toujours accordés : une
 // app sans eux ne pourrait ni s'annoncer ni retenir quoi que ce soit.
-export const APP_PERMISSIONS = ['net', 'media', 'files', 'folders', 'dialog', 'notify', 'tts', 'focus'];
-export const ALWAYS_GRANTED = ['app', 'data'];
+export const APP_PERMISSIONS = [
+  'net', 'media', 'files', 'folders', 'dialog', 'notify', 'tts', 'focus',
+  // Capacités qui donnent accès à des canaux EXISTANTS d'Orbit (voir
+  // IPC_PERMISSIONS) : l'app réutilise le code déjà éprouvé du processus
+  // principal (bibliothèque de notes, pilotes SQL, adb…) au lieu de le copier.
+  'notes', 'documents', 'database', 'api', 'phone',
+  // « Ne pas déranger » et mode concentration d'Orbit (lire, changer).
+  'dnd',
+  // Surface flottante au-dessus de la fenêtre d'Orbit (`orbit.app.overlay`).
+  'overlay',
+];
+export const ALWAYS_GRANTED = ['app', 'data', 'ipc'];
+
+// Canaux d'Orbit qu'une permission ouvre à l'app : `invoke` (appels) et
+// `events` (messages qu'Orbit envoie à son interface, relayés à l'app). Une
+// liste NOMINATIVE : une permission n'ouvre jamais un préfixe entier.
+export const IPC_PERMISSIONS = {
+  notes: { invoke: ['notes:call'], events: [] },
+  documents: { invoke: ['documents:saveAs', 'documents:exportPdf', 'documents:print'], events: [] },
+  database: {
+    invoke: ['db:driverStatus', 'db:list', 'db:save', 'db:remove', 'db:test', 'db:connect', 'db:disconnect', 'db:tables', 'db:schema', 'db:columns', 'db:query', 'db:browse', 'db:update', 'db:insert', 'db:delete', 'db:analyze', 'db:pickSqlite', 'devfiles:open', 'devfiles:pick', 'devfiles:save'],
+    events: [],
+  },
+  api: { invoke: ['api:send', 'api:cancel', 'devfiles:open', 'devfiles:pick', 'devfiles:save'], events: [] },
+  phone: {
+    invoke: ['phone:appSession', 'phone:calendar', 'phone:callLog', 'phone:cancelDrag', 'phone:clearCache', 'phone:connect', 'phone:disconnect', 'phone:discoverWireless', 'phone:dismissNotification', 'phone:dismissNotifications', 'phone:engineStatus', 'phone:expandShade', 'phone:foreground', 'phone:forgetWireless', 'phone:getIcon', 'phone:getSettings', 'phone:installEngine', 'phone:key', 'phone:launch', 'phone:listApps', 'phone:listDir', 'phone:media', 'phone:mediaKey', 'phone:notifications', 'phone:openFile', 'phone:openSettings', 'phone:openUrl', 'phone:pair', 'phone:placeCall', 'phone:prefetch', 'phone:pullFiles', 'phone:pushDropped', 'phone:qrCancel', 'phone:qrStart', 'phone:qrWait', 'phone:refreshDevices', 'phone:screen', 'phone:sendFiles', 'phone:setDnd', 'phone:setRadio', 'phone:setRingerMode', 'phone:setSettings', 'phone:showReceived', 'phone:startApp', 'phone:startDrag', 'phone:startMirror', 'phone:status', 'phone:stopApp', 'phone:stopMirror', 'phone:storage', 'phone:swipe', 'phone:switchToWireless', 'phone:tap', 'phone:text'],
+    events: ['phone:engine-progress', 'phone:file-synced', 'phone:mirror-stopped', 'phone:notifications', 'phone:open-request'],
+  },
+};
+
+// Données qu'une app gardait, AVANT d'être une app d'extension, dans le
+// stockage de l'interface d'Orbit : relues une seule fois à son premier
+// lancement (`app.legacyStorage`). Liste fermée, par app.
+export const LEGACY_STORAGE = {
+  api: ['orbit-api-client'],
+  database: ['orbit-db-ui'],
+  airfocus: [
+    'orbit-airfocus-host-v1',
+    'orbit-airfocus:airFocus.config',
+    'orbit-airfocus:airFocus.stats',
+    'orbit-airfocus:airFocus.usage',
+    'orbit-airfocus:airFocus.play',
+  ],
+};
+
+export function allowedChannel(app, channel, kind = 'invoke') {
+  const name = String(channel || '');
+  return (app?.permissions || []).some((p) => IPC_PERMISSIONS[p]?.[kind]?.includes(name));
+}
 
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
 const CMD_ID = /^[A-Za-z][\w-]{0,39}$/;
@@ -61,6 +108,10 @@ function normalizeCommand(raw) {
     context: Array.isArray(raw.context) ? raw.context.filter((c) => CONTEXTS.includes(c)) : [],
     // La commande montre l'app (sinon elle travaille en arrière-plan).
     open: raw.open === true,
+    // Raccourci Alt+<lettre> (⌘ sur macOS), s'il n'est pas déjà pris.
+    key: /^[a-z]$/.test(String(raw.key || '')) ? raw.key : null,
+    // Rôle reconnu par Orbit : 'break' = une pause proposée par le coach d'usage.
+    provides: ['break'].includes(raw.provides) ? raw.provides : null,
   };
 }
 
@@ -85,9 +136,12 @@ export function parseAppManifest(manifest) {
   const orbit = manifest?.orbit;
   const app = orbit?.app;
   if (!app || typeof app !== 'object' || !ID.test(String(app.id || ''))) return null;
+  // Une app a une page (affichée dans la zone de contenu), une surface
+  // flottante, ou les deux.
   const page = safePage(app.page);
-  if (!page) return null;
   const perms = Array.isArray(orbit.permissions) ? orbit.permissions.filter((p) => APP_PERMISSIONS.includes(p)) : [];
+  const overlay = safePage(app.overlay);
+  if (!page && !(overlay && perms.includes('overlay'))) return null;
   const contributes = orbit.contributes && typeof orbit.contributes === 'object' ? orbit.contributes : {};
   const commands = (Array.isArray(contributes.commands) ? contributes.commands : [])
     .map(normalizeCommand)
@@ -101,12 +155,53 @@ export function parseAppManifest(manifest) {
     id: app.id,
     title: text(app.title || manifest.name, 60) || app.id,
     page,
+    // Surface flottante : une seconde page, transparente, posée par Orbit
+    // au-dessus de sa fenêtre (dock, bandeau d'appel…). Les clics la
+    // traversent, sauf sur les zones qu'elle déclare (`app.overlayHits`).
+    // La surface flottante exige sa permission : elle se pose au-dessus de
+    // l'interface d'Orbit.
+    overlay: overlay && perms.includes('overlay') ? overlay : null,
+    // Clic sur l'icône de l'extension : afficher la page, ou envoyer la
+    // commande `launch` (Air Focus : ouvrir son panneau flottant).
+    launch: app.launch === 'command' || !page ? 'command' : 'page',
     background: app.background === true,
     color: COLOR.test(String(app.color || '')) ? app.color : '#6366f1',
     permissions: [...new Set(perms)],
     commands,
     tools,
+    // Recherche dans la palette (Alt+K) : Orbit envoie `search` { query },
+    // l'app répond { items: [{ id, title, subtitle }] } ; choisir un résultat
+    // envoie `openItem` { id }.
+    search: contributes.search === true,
+    // Fichiers que l'app sait ouvrir (Orbit lui passe ceux qu'on y ouvre).
+    files: (Array.isArray(contributes.files) ? contributes.files : [])
+      .map((f) => ({
+        extensions: (Array.isArray(f?.extensions) ? f.extensions : []).map((e) => String(e).toLowerCase()).filter((e) => /^[a-z0-9]{1,10}$/.test(e)).slice(0, 12),
+        kind: /^[a-z][a-z0-9-]{0,20}$/.test(String(f?.kind || '')) ? f.kind : 'file',
+        text: f?.text !== false,
+      }))
+      .filter((f) => f.extensions.length)
+      .slice(0, 6),
   };
+}
+
+// L'app qui ouvre ce fichier, d'après son extension : { app, kind, text } ou null.
+export function appForFile(apps, filePath) {
+  const ext = String(filePath || '').split(/[\\/]/).pop().split('.').slice(1).pop()?.toLowerCase() || '';
+  if (!ext) return null;
+  for (const app of apps || []) {
+    const f = (app.files || []).find((x) => x.extensions.includes(ext));
+    if (f) return { app, kind: f.kind, text: f.text };
+  }
+  return null;
+}
+
+// Résultats de recherche renvoyés par une app : nettoyés et plafonnés.
+export function normalizeSearchItems(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .map((i) => (i && /^[\w.:@-]{1,120}$/.test(String(i.id || '')) && text(i.title, 120) ? { id: String(i.id), title: text(i.title, 120), subtitle: text(i.subtitle, 160) } : null))
+    .filter(Boolean)
+    .slice(0, 8);
 }
 
 export function hasPermission(app, cap) {
@@ -217,4 +312,43 @@ function normalizeActions(list) {
     .map((a) => (a && CMD_ID.test(String(a.id || '')) ? { id: a.id, label: text(a.label, 40), icon: ICONS.includes(a.icon) ? a.icon : null, primary: a.primary === true } : null))
     .filter((a) => a && (a.label || a.icon))
     .slice(0, 5);
+}
+
+// Zones cliquables d'une surface flottante : rectangles entiers, plafonnés.
+export function normalizeHits(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .map((r) => (r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0 ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } : null))
+    .filter(Boolean)
+    .slice(0, 20);
+}
+
+// Une surface qui réclame plus de 60 % de la fenêtre n'est pas un widget : on
+// lui refuse la souris (elle pourrait se faire passer pour Orbit).
+export function hitsAllowed(hits, width, height) {
+  const area = (hits || []).reduce((t, r) => t + r.w * r.h, 0);
+  return width > 0 && height > 0 && area <= width * height * 0.6;
+}
+
+export const pointInHits = (hits, x, y) => (hits || []).some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+
+// Flux de notifications publié par une app dans la cloche d'Orbit
+// (notifications du téléphone…). Les actions reviennent à l'app en commandes :
+// feedOpen { id }, feedDismiss { id }, feedClear, feedMore.
+export function normalizeFeed(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const items = (Array.isArray(raw.items) ? raw.items : [])
+    .map((i) => {
+      const id = text(i?.id, 200);
+      const title = text(i?.title, 140);
+      return id && title ? { id, title, body: text(i.body, 280) } : null;
+    })
+    .filter(Boolean)
+    .slice(0, 60);
+  return {
+    title: text(raw.title, 60),
+    empty: text(raw.empty, 140),
+    items,
+    clear: raw.clear === true,
+    more: text(raw.more, 60), // libellé d'une action en plus (« Ouvrir le volet »)
+  };
 }

@@ -98,6 +98,20 @@ import {
 // leurs propres canaux (voir ipc-guard.js).
 installWebviewIpcGuard(ipcMain);
 
+// Registre des handlers de l'interface, réutilisés par les apps d'extension
+// (`ipc.invoke`, canal par canal selon leurs permissions — voir
+// src/lib/extensionApps.js). Le handler BRUT est gardé (sans le contrôle
+// « émis par l'interface », que l'app ne passerait pas) : c'est
+// extension-apps.js qui vérifie l'app et la permission.
+const uiHandlers = new Map();
+{
+  const rawHandle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, listener) => {
+    if (!uiHandlers.has(channel)) uiHandlers.set(channel, listener);
+    return rawHandle(channel, listener);
+  };
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -742,7 +756,8 @@ const notesLib = () => {
   if (!notesLibrary) notesLibrary = createNotesLibrary(path.join(app.getPath('userData'), 'notes'));
   return notesLibrary;
 };
-const notesAllowed = () => !nativeAppsKnown || nativeAppKinds.has('notes');
+// Bibliothèque ouverte à l'app d'extension Notes (permission « notes »).
+const notesAllowed = () => extensionApps.has('notes');
 
 // ---------------------------------------------------------------------------
 // Apps d'extension (electron/extension-apps.js) : une extension porte TOUT le
@@ -768,8 +783,38 @@ const extensionApps = createExtensionApps({
   isSpeaking: () => speakingNow(),
   stopSpeaking: () => stopSpeaking(),
   focusState: () => ({ ...airFocusState }),
-  stopFocus: (fade) => sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade }),
+  onFocusState: (state) => {
+    airFocusState = {
+      playing: state.playing === true,
+      name: String(state.name || '').slice(0, 120),
+      hz: Number(state.hz) || 0,
+      startedAt: Number(state.startedAt) || 0,
+      endAt: Number(state.endAt) || 0,
+    };
+    extensionApps.emitAll('focus', { type: 'focus', state: { ...airFocusState } });
+  },
+  getDnd: async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    return mainWindow.webContents
+      .executeJavaScript("(() => { try { return JSON.parse(localStorage.getItem('orbit-storage')).state.settings.dnd === true; } catch { return false; } })()", false)
+      .catch(() => false);
+  },
+  idleSeconds: () => {
+    try {
+      return powerMonitor.getSystemIdleTime();
+    } catch {
+      return 0;
+    }
+  },
   locale: () => app.getLocale(),
+  uiHandlers,
+  toggleFullscreen: () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setFullScreen(!mainWindow.isFullScreen());
+  },
+  readUiStorage: async (key) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    return mainWindow.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(String(key))})`, false).catch(() => null);
+  },
   log: (...args) => console.warn(...args),
 });
 
@@ -1634,8 +1679,6 @@ function setupHeaderBypass(ses) {
   attachMediaButton(ses);
   // speechSynthesis des pages → voix d'Orbit (Réglages → Lecture vocale).
   attachTtsBridge(ses);
-  // Air Focus : le son des Boosts est joué par Orbit (survit à la veille).
-  attachAirFocusBridge(ses);
   try {
     // Blocage réseau des pubs/traceurs (no-op si l'adblock est désactivé)
     ses.webRequest.onBeforeRequest((details, callback) => {
@@ -2586,239 +2629,9 @@ ipcMain.on('tts:page', (event, msg = {}) => {
   speakForPage(frame, id, text, msg.rate, baseLang(msg.lang)).catch(() => {});
 });
 
-const airFocusBridgeSessions = new WeakSet();
-function attachAirFocusBridge(ses) {
-  if (!ses || airFocusBridgeSessions.has(ses)) return;
-  const filePath = path.join(__dirname, 'air-focus-bridge-preload.cjs');
-  try {
-    if (typeof ses.registerPreloadScript === 'function') {
-      ses.registerPreloadScript({ type: 'frame', filePath });
-    } else {
-      const existing = ses.getPreloads?.() || [];
-      if (!existing.includes(filePath)) ses.setPreloads([...existing, filePath]);
-    }
-    airFocusBridgeSessions.add(ses);
-  } catch (err) {
-    console.error('[orbit] pont Air Focus non posé :', err.message);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Air Focus joué par Orbit — voir electron/air-focus-bridge-preload.cjs et
-// src/lib/airFocusHost.js. Main ne fait que relayer : page → interface
-// (commandes), interface → pages (état), et garde la liste « Ma musique ».
-// Rien ne passe si l'extension Air Focus (`orbit.launcher: "airFocus"`) n'est
-// pas active.
-// ---------------------------------------------------------------------------
-let airFocusEnabled = false;
-// Version 2 de l'extension (`orbit.panel: "orbit"`) : le panneau est dessiné
-// par Orbit, une seule fois pour toute l'application (src/lib/airFocusPanel.js)
-// — plus rien n'est injecté dans les pages.
-let airFocusPanel = false;
+// État de concentration publié par une app d'extension (Air Focus : un Boost
+// joue). Les autres apps l'attendent (outil `focus`), le mini-lecteur le montre.
 let airFocusState = { playing: false };
-const AIR_FOCUS_AUDIO = ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac', 'webm'];
-const AIR_FOCUS_MAX_TRACKS = 50;
-const AIR_FOCUS_MAX_BYTES = 200 * 1024 * 1024;
-const airFocusMusicFile = () => path.join(app.getPath('userData'), 'air-focus-music.json');
-
-function airFocusTracks() {
-  try {
-    const list = JSON.parse(fs.readFileSync(airFocusMusicFile(), 'utf8'));
-    return Array.isArray(list) ? list.filter((t) => t && typeof t.path === 'string').slice(0, AIR_FOCUS_MAX_TRACKS) : [];
-  } catch {
-    return [];
-  }
-}
-
-function airFocusMusicInfo() {
-  const tracks = airFocusTracks();
-  return { count: tracks.length, names: tracks.map((t) => String(t.name || path.basename(t.path))) };
-}
-
-function saveAirFocusTracks(paths) {
-  const tracks = paths
-    .filter((p) => AIR_FOCUS_AUDIO.includes(path.extname(p).slice(1).toLowerCase()))
-    .slice(0, AIR_FOCUS_MAX_TRACKS)
-    .map((p) => ({ path: p, name: path.basename(p, path.extname(p)) }));
-  fs.writeFileSync(airFocusMusicFile(), JSON.stringify(tracks));
-  return tracks;
-}
-
-// Toutes les pages et fenêtres d'apps (pas l'interface d'Orbit).
-function broadcastAirFocus(msg) {
-  for (const wc of webContents.getAllWebContents()) {
-    try {
-      if (wc.isDestroyed() || wc === mainWindow?.webContents) continue;
-      const type = wc.getType();
-      if (type === 'webview' || type === 'window') wc.send('orbit:airfocus', msg);
-    } catch {
-      /* fenêtre en cours de fermeture */
-    }
-  }
-}
-
-function readOrbitPanel(extPath) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(extPath, 'manifest.json'), 'utf8')).orbit?.panel || null;
-  } catch {
-    return null;
-  }
-}
-
-function readOrbitLauncher(extPath) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(extPath, 'manifest.json'), 'utf8')).orbit?.launcher || null;
-  } catch {
-    return null;
-  }
-}
-
-ipcMain.on('air-focus:page', async (event, msg = {}) => {
-  if (fromOrbitUi(event) || !airFocusEnabled || panicActive) return;
-  const wc = event.sender;
-  const reply = (m) => {
-    if (!wc.isDestroyed()) wc.send('orbit:airfocus', m);
-  };
-  const op = String(msg.op || '');
-  if (op === 'hello') {
-    reply({ type: 'ready', state: airFocusState, music: airFocusMusicInfo() });
-    return;
-  }
-  if (op === 'pickMusic') {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'Air Focus — ma musique',
-      properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Audio', extensions: AIR_FOCUS_AUDIO }],
-    });
-    if (res.canceled || !res.filePaths.length) return;
-    saveAirFocusTracks(res.filePaths);
-    broadcastAirFocus({ type: 'music', music: airFocusMusicInfo() });
-    return;
-  }
-  if (op === 'clearMusic') {
-    saveAirFocusTracks([]);
-    broadcastAirFocus({ type: 'music', music: airFocusMusicInfo() });
-    return;
-  }
-  if (!['start', 'stop', 'config', 'beat', 'timer', 'claim'].includes(op)) return;
-  if (!sendToUi(mainWindow, 'air-focus:command', { ...msg, op, from: wc.id }) && op === 'start') {
-    reply({ type: 'ack', id: String(msg.id || ''), ok: false });
-  }
-});
-
-handleFromUi('air-focus:ack', (_e, { to, id, ok } = {}) => {
-  const wc = webContents.fromId(Number(to));
-  if (wc && !wc.isDestroyed()) wc.send('orbit:airfocus', { type: 'ack', id: String(id || ''), ok: ok === true });
-  return { success: true };
-});
-
-handleFromUi('air-focus:state', (_e, state = {}) => {
-  airFocusState = {
-    playing: state.playing === true,
-    boostId: String(state.boostId || '').slice(0, 60),
-    name: String(state.name || '').slice(0, 120),
-    hz: Number(state.hz) || 0,
-    startedAt: Number(state.startedAt) || 0,
-    endAt: Number(state.endAt) || 0,
-    counted: state.counted !== false,
-  };
-  broadcastAirFocus({ type: 'state', state: airFocusState });
-  extensionApps.emitAll('focus', { type: 'focus', state: { ...airFocusState } });
-  return { success: true };
-});
-
-handleFromUi('air-focus:info', () => ({ enabled: airFocusEnabled, panel: airFocusPanel, music: airFocusMusicInfo() }));
-
-// « Ma musique », choisie depuis le panneau d'Orbit.
-handleFromUi('air-focus:pickMusic', async () => {
-  if (!airFocusEnabled) return airFocusMusicInfo();
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'Air Focus — ma musique',
-    properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Audio', extensions: AIR_FOCUS_AUDIO }],
-  });
-  if (!res.canceled && res.filePaths.length) saveAirFocusTracks(res.filePaths);
-  return airFocusMusicInfo();
-});
-
-handleFromUi('air-focus:clearMusic', () => {
-  saveAirFocusTracks([]);
-  return airFocusMusicInfo();
-});
-
-// Secondes sans clavier ni souris, sur tout le système : la jauge d'énergie
-// compte le travail fait DANS les apps, que l'interface d'Orbit ne voit pas.
-handleFromUi('air-focus:idle', () => {
-  try {
-    return powerMonitor.getSystemIdleTime();
-  } catch {
-    return 0;
-  }
-});
-
-// Réglages et statistiques laissés par l'ancienne version, qui vivait dans
-// les pages : un chrome.storage par partition d'app. Lus une fois, au premier
-// lancement du panneau d'Orbit, pour que rien ne soit perdu.
-handleFromUi('air-focus:legacyData', async () => {
-  const ext = enabledExtensions.find((e) => e?.path && readOrbitLauncher(e.path) === 'airFocus');
-  if (!ext) return [];
-  const sessionsExtensions = (ses) =>
-    typeof ses.extensions?.getAllExtensions === 'function' ? ses.extensions.getAllExtensions() : ses.getAllExtensions();
-  const samePath = (e) => e?.path && path.resolve(e.path) === path.resolve(ext.path);
-  // L'identifiant Chrome de l'extension : c'est lui qui nomme son stockage.
-  let id = sessionsExtensions(session.defaultSession).find(samePath)?.id;
-  if (!id) id = (await sesExtensions(session.defaultSession).loadExtension(ext.path)).id;
-
-  // Seules les sessions où l'extension a vraiment écrit quelque chose : la
-  // vérification se fait sur le disque, sans rien ouvrir.
-  const userData = app.getPath('userData');
-  const targets = [];
-  if (fs.existsSync(path.join(userData, 'Local Extension Settings', id))) targets.push('default');
-  try {
-    for (const dir of fs.readdirSync(path.join(userData, 'Partitions'))) {
-      if (!fs.existsSync(path.join(userData, 'Partitions', dir, 'Local Extension Settings', id))) continue;
-      try {
-        targets.push(`persist:${decodeURIComponent(dir)}`);
-      } catch {
-        /* nom illisible */
-      }
-    }
-  } catch {
-    /* aucune partition */
-  }
-
-  const found = [];
-  for (const partition of targets.slice(0, 60)) {
-    try {
-      const ses = getSessionForPartition(partition);
-      if (!sessionsExtensions(ses).some((e) => e.id === id)) await sesExtensions(ses).loadExtension(ext.path);
-      const data = await readExtensionStorage(ses, id, 'legacy.html', [
-        'airFocus.config',
-        'airFocus.stats',
-        'airFocus.usage',
-        'airFocus.play',
-      ]);
-      if (data && Object.keys(data).length) found.push(data);
-    } catch (err) {
-      console.warn('[orbit] Air Focus : données de', partition, 'illisibles :', err.message);
-    }
-  }
-  return found;
-});
-
-// Un morceau de « Ma musique », lu pour le moteur de l'interface.
-handleFromUi('air-focus:readTrack', async (_e, index) => {
-  const tracks = airFocusTracks();
-  if (!tracks.length) return null;
-  const track = tracks[Math.abs(Number(index) || 0) % tracks.length];
-  try {
-    const stat = await fs.promises.stat(track.path);
-    if (!stat.isFile() || stat.size > AIR_FOCUS_MAX_BYTES) return null;
-    return { name: track.name, data: await fs.promises.readFile(track.path) };
-  } catch {
-    return null;
-  }
-});
 
 const ttsBridgeSessions = new WeakSet();
 function attachTtsBridge(ses) {
@@ -4916,27 +4729,24 @@ async function syncExtensions(list) {
     await ensureExtensionsForPartition(partition);
   }
   const previous = nativeAppKinds;
+  const phoneBefore = phoneEnabled();
   nativeAppKinds = await computeNativeAppKinds(enabledExtensions);
-  const airFocusExt = enabledExtensions.find((ext) => ext?.path && readOrbitLauncher(ext.path) === 'airFocus');
-  airFocusEnabled = Boolean(airFocusExt);
-  airFocusPanel = Boolean(airFocusExt && readOrbitPanel(airFocusExt.path) === 'orbit');
-  if (!airFocusEnabled && airFocusState.playing) sendToUi(mainWindow, 'air-focus:command', { op: 'stop', fade: 0.5 });
   const apps = extensionApps.sync(enabledExtensions);
   nativeAppsKnown = true;
   // Extension retirée ou désactivée pendant qu'un miroir tournait : on ferme
   // la fenêtre scrcpy plutôt que de laisser un processus orphelin.
-  if (previous.has('phone') && !nativeAppKinds.has('phone')) {
-      phoneRuntime?.stopMirror?.();
-      phoneRuntime?.stopAppSession?.();
-      stopPhoneNotifications();
-    } else if (!previous.has('phone') && nativeAppKinds.has('phone')) {
-      startPhoneNotifications();
-    }
+  void previous;
+  if (phoneBefore && !phoneEnabled()) {
+    phoneRuntime?.stopMirror?.();
+    phoneRuntime?.stopAppSession?.();
+    stopPhoneNotifications();
+  } else if (!phoneBefore && phoneEnabled()) {
+    startPhoneNotifications();
+  }
   return {
     success: true,
     nativeApps: [...nativeAppKinds],
     apps,
-    airFocus: { enabled: airFocusEnabled, panel: airFocusPanel },
     missing: missing.map((e) => ({ id: e.id, name: e.name, path: e.path })),
   };
 }
@@ -6339,9 +6149,9 @@ function attachPageShortcuts(contents) {
     if (switcherInput(event, input)) return;
     const action = matchShortcutInput(input, assistantChatShortcutKey);
     if (!action) return;
-    // Alt+A n'appartient à Orbit que si Air Focus (v2) est installé : sinon
-    // la page garde sa touche.
-    if (action === 'air-focus' && !airFocusPanel) return;
+    // Alt+<lettre> d'une app d'extension : seulement si une app le réclame,
+    // sinon la page garde sa touche.
+    if (action.startsWith('app-key:') && !extensionApps.commandForKey(action.slice(8))) return;
 
     event.preventDefault();
     if (action === 'proofread-editor' || action === 'assistant-editor') {
@@ -8203,6 +8013,10 @@ function decryptBackup(container, password) {
 // whitelistés : un fichier de sauvegarde ne désigne jamais un chemin.
 const BACKUP_MAIN_FILES = {
   dbConnections: 'db-connections.json',
+  // Données des apps d'extension API et Base de données (collections,
+  // historiques, favoris) : elles vivent dans le dossier de l'app.
+  appApi: path.join('extension-data', 'api', 'data.json'),
+  appDatabase: path.join('extension-data', 'database', 'data.json'),
   permissions: 'permissions.json',
   shields: 'shields.json',
 };
@@ -8252,6 +8066,15 @@ handleFromUi('backup:restoreMain', async (_e, { files } = {}) => {
       write(BACKUP_MAIN_FILES.shields, files.shields);
       shields.init(dir); // nettoie les valeurs invalides à la relecture
       done.push('shields');
+    }
+    // Données des apps d'extension : la page de l'app les relit aussitôt.
+    for (const [name, appId] of [['appApi', 'api'], ['appDatabase', 'database']]) {
+      const value = files?.[name];
+      if (!value || typeof value !== 'object' || JSON.stringify(value).length > 8 * 1024 * 1024) continue;
+      fs.mkdirSync(path.dirname(path.join(dir, BACKUP_MAIN_FILES[name])), { recursive: true });
+      write(BACKUP_MAIN_FILES[name], value);
+      extensionApps.notify(appId, { type: 'restored' });
+      done.push(name);
     }
     return { success: true, restored: done };
   } catch (err) {
@@ -9020,6 +8843,14 @@ function panelWindowFor(ownerContents, kind) {
 // l'utilisateur verrait une fenêtre vide). On attend donc la fin du chargement,
 // plus un tour de boucle pour que React ait posé ses écouteurs.
 function sendToUi(target, channel, payload) {
+  // Apps d'extension qui ont la permission de ce canal (Téléphone…).
+  if (target === mainWindow && !String(channel).startsWith('extapps:')) {
+    try {
+      extensionApps.forward(channel, payload);
+    } catch {
+      /* pas encore initialisé */
+    }
+  }
   const wc = target && !target.isDestroyed() ? target.webContents : null;
   if (!wc) return false;
   if (wc.isLoading()) {
@@ -10050,7 +9881,8 @@ let databaseDrivers = null;
 let apiRuntime = null;
 
 function requireNativeApp(kind, label) {
-  if (nativeAppsKnown && !nativeAppKinds.has(kind)) {
+  // Ancienne extension « interrupteur » ou app d'extension du même nom.
+  if (nativeAppsKnown && !nativeAppKinds.has(kind) && !extensionApps.has(kind)) {
     throw new Error(`Cette fonction est fournie par l'extension « ${label} » : installez-la pour l'utiliser.`);
   }
 }
@@ -10213,13 +10045,23 @@ handleFromUi('devfiles:save', async (_e, { path: target, defaultPath, content, f
 // Chaque réponse suit le même contrat `{ success, ... }` : le renderer n'a
 // jamais à interpréter une exception, seulement un champ `error` lisible.
 // ---------------------------------------------------------------------------
+// Le Téléphone est présent : app d'extension « phone » (ou, avant elle,
+// l'extension « interrupteur »).
+function phoneEnabled() {
+  return nativeAppKinds.has('phone') || extensionApps.has('phone');
+}
+
 async function loadPhone() {
-  if (nativeAppsKnown && !nativeAppKinds.has('phone')) {
+  if (nativeAppsKnown && !phoneEnabled()) {
     throw new Error(
       "L'app Téléphone est fournie par l'extension « Téléphone Orbit » : installez-la pour l'utiliser."
     );
   }
-  if (!phoneRuntime) phoneRuntime = await import('./phone.js');
+  if (!phoneRuntime) {
+    phoneRuntime = await import('./phone.js');
+    // Ses événements (moteur, miroir) vont aussi à l'app d'extension.
+    phoneRuntime.setBroadcastHook?.((channel, payload) => extensionApps.forward(channel, payload));
+  }
   return phoneRuntime;
 }
 
@@ -10240,6 +10082,7 @@ function publishPhoneNotifications(payload) {
     items: Array.isArray(payload?.items) ? payload.items : [],
   };
   phoneNotifCache = safe;
+  extensionApps.forward('phone:notifications', safe);
   for (const win of BrowserWindow.getAllWindows()) {
     try {
       if (!win.isDestroyed()) win.webContents.send('phone:notifications', safe);
@@ -10250,7 +10093,7 @@ function publishPhoneNotifications(payload) {
 }
 
 async function pollPhoneNotifications() {
-  if (!nativeAppKinds.has('phone')) return;
+  if (!phoneEnabled()) return;
   const phone = await loadPhone();
   if (!phoneNotifSerial) {
     const devices = await phone.listDevices().catch(() => []);
@@ -10327,6 +10170,9 @@ function announcePhoneNotification(serial, item) {
       mainWindow.show();
       mainWindow.focus();
       mainWindow.webContents.send('phone:open-request', { serial, package: item.package });
+      extensionApps.forward('phone:open-request', { serial, package: item.package });
+      extensionApps.notify('phone', { type: 'open-request' });
+      sendToUi(mainWindow, 'extapps:open', { appId: 'phone' });
     });
     notification.show();
   } catch {
@@ -10540,6 +10386,7 @@ handleFromUi('phone:openFile', async (event, { serial, entry } = {}) => {
     const sender = event.sender;
     phone.watchForWriteBack({ serial, remote: arg.path, local: r.local }, (info) => {
       if (!sender.isDestroyed()) sender.send('phone:file-synced', info);
+      extensionApps.forward('phone:file-synced', info);
     });
     const err = await shell.openPath(r.local);
     return err ? { success: false, error: err } : { success: true };
@@ -10565,6 +10412,11 @@ handleFromUi('phone:prefetch', async (_e, { serial, entry } = {}) => {
 const phoneDragCancelled = new Set();
 ipcMain.on('phone:cancelDrag', (event, { token } = {}) => {
   if (fromOrbitUi(event) && typeof token === 'string') phoneDragCancelled.add(token);
+});
+// La même chose pour l'app d'extension (par `ipc.invoke`, permission « phone »).
+uiHandlers.set('phone:cancelDrag', (_event, { token } = {}) => {
+  if (typeof token === 'string') phoneDragCancelled.add(token);
+  return { success: true };
 });
 handleFromUi('phone:startDrag', async (event, { serial, entries, token } = {}) => {
   try {
@@ -10730,6 +10582,7 @@ function fromOrbitUi(event) {
 
 // Enregistre un handler réservé à l'interface d'Orbit.
 function handleFromUi(channel, fn) {
+  uiHandlers.set(channel, fn);
   ipcMain.handle(channel, (event, ...args) => {
     if (!fromOrbitUi(event)) {
       console.warn('[orbit] appel refusé sur', channel, '— émetteur non autorisé');

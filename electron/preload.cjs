@@ -442,25 +442,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     complete: (request) => ipcRenderer.invoke('ai-provider:complete', request),
     completeWithTools: (request) => ipcRenderer.invoke('ai-provider:complete-tools', request),
   },
-  // Outils d'Orbit pilotés par une IA : relais vers l'interface principale
-  // (fenêtres-panneaux, serveur MCP) et réponses de celle-ci.
-  // Air Focus joué par Orbit (src/lib/airFocusHost.js).
-  airFocus: {
-    onCommand: (callback) => {
-      const listener = (_event, cmd) => callback(cmd);
-      ipcRenderer.on('air-focus:command', listener);
-      return () => ipcRenderer.removeListener('air-focus:command', listener);
-    },
-    ack: (payload) => ipcRenderer.invoke('air-focus:ack', payload),
-    publish: (state) => ipcRenderer.invoke('air-focus:state', state),
-    info: () => ipcRenderer.invoke('air-focus:info'),
-    readTrack: (index) => ipcRenderer.invoke('air-focus:readTrack', index),
-    // Panneau d'Orbit (src/lib/airFocusPanel.js).
-    pickMusic: () => ipcRenderer.invoke('air-focus:pickMusic'),
-    clearMusic: () => ipcRenderer.invoke('air-focus:clearMusic'),
-    idleSeconds: () => ipcRenderer.invoke('air-focus:idle'),
-    legacyData: () => ipcRenderer.invoke('air-focus:legacyData'),
-  },
   // Apps d'extension (electron/extension-apps.js) : leur code est dans leur
   // ZIP ; l'interface les affiche et leur transmet des commandes.
   extApps: {
@@ -468,7 +449,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     command: (appId, command, { args, origin, context } = {}) =>
       ipcRenderer.invoke('extapps:command', { appId, command, args, origin, context }),
     onEvent: (callback) => {
-      const channels = ['extapps:open', 'extapps:close', 'extapps:status', 'extapps:prompt', 'extapps:mount'];
+      const channels = ['extapps:open', 'extapps:close', 'extapps:status', 'extapps:prompt', 'extapps:mount', 'extapps:badge', 'extapps:overlay', 'extapps:feed', 'extapps:dnd', 'extapps:dim'];
       const listeners = channels.map((channel) => {
         const listener = (_event, payload) => callback({ type: channel.slice(8), ...(payload || {}) });
         ipcRenderer.on(channel, listener);
@@ -477,6 +458,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => listeners.forEach(([channel, listener]) => ipcRenderer.removeListener(channel, listener));
     },
   },
+  // Outils d'Orbit pilotés par une IA : relais vers l'interface principale
+  // (fenêtres-panneaux, serveur MCP) et réponses de celle-ci.
   orbitTools: {
     call: (name, args) => ipcRenderer.invoke('tools:call', { name, args }),
     reply: (requestId, outcome) => ipcRenderer.invoke('tools:reply', { requestId, outcome }),

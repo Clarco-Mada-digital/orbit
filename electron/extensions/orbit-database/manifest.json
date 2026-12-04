@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Orbit Base de données",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Client SQL intégré : SQLite, MySQL/MariaDB, PostgreSQL, SQL Server et Oracle. Connexions épinglées (mot de passe chiffré) ou jetables, fichiers .sql exécutables requête par requête, édition des données, analyse des colonnes, export CSV/JSON/SQL.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
@@ -9,7 +9,54 @@
     "128": "icon128.png"
   },
   "orbit": {
-    "nativeApp": "database",
-    "minOrbitVersion": "1.21.0"
+    "minOrbitVersion": "1.25.0",
+    "app": {
+      "id": "database",
+      "page": "app/index.html",
+      "title": "Base de données",
+      "color": "#10b981"
+    },
+    "permissions": [
+      "database"
+    ],
+    "contributes": {
+      "files": [
+        {
+          "extensions": [
+            "sql"
+          ],
+          "kind": "sql"
+        },
+        {
+          "extensions": [
+            "sqlite",
+            "sqlite3",
+            "db",
+            "db3",
+            "s3db"
+          ],
+          "kind": "sqlite",
+          "text": false
+        }
+      ],
+      "commands": [
+        {
+          "id": "open",
+          "title": "Base de données",
+          "subtitle": "Client SQL : SQLite, MySQL, PostgreSQL…",
+          "keywords": [
+            "sql",
+            "base",
+            "database",
+            "sqlite",
+            "mysql",
+            "postgres",
+            "requête"
+          ],
+          "palette": true,
+          "open": true
+        }
+      ]
+    }
   }
 }

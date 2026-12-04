@@ -17,8 +17,9 @@ import { appPartition } from '../lib/session';
 import { KIND, languageLabel } from '../lib/fileTypes';
 import { formatBytes, hasBinaryContent, parseDelimited, textStats } from '../lib/documents';
 import { useStore } from '../stores/useStore';
-import { openNativeApp } from '../lib/nativeApps';
-import { useDevToolsStore } from '../lib/devToolsStore';
+import { openFileInExtensionApp } from '../lib/nativeApps';
+import { useExtensionApps } from '../lib/extensionAppsStore';
+import { appForFile } from '../lib/extensionApps';
 
 // Rendus riches chargés À LA DEMANDE : un .txt n'a pas à télécharger le moteur
 // markdown, KaTeX, la coloration syntaxique ni l'explorateur JSON.
@@ -198,11 +199,10 @@ function DocumentBody({ kind, text, showSource, wrap, t, app }) {
 // Base SQLite ouverte depuis le système : on la confie à l'app Base de
 // données, ou on dit quelle extension le permet.
 function DatabaseFile({ app }) {
-  const available = useStore((s) => Array.isArray(s.nativeApps) && s.nativeApps.includes('database'));
-  const open = () => {
-    useDevToolsStore.getState().openFile({ kind: 'sqlite', path: app.filePath, name: app.name });
-    openNativeApp('database');
-  };
+  const apps = useExtensionApps((s) => s.apps);
+  const hit = appForFile(apps, app.filePath || app.name);
+  const available = Boolean(hit);
+  const open = () => openFileInExtensionApp(hit, { path: app.filePath, name: app.name });
   return (
     <div className="mx-auto mt-10 max-w-md space-y-3 text-center">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-primary/15">
@@ -236,7 +236,9 @@ const RUNNABLE = {
 function RunnableBanner({ app, text }) {
   const ext = String(app.name || app.url || '').toLowerCase().split('.').pop();
   const spec = RUNNABLE[ext];
-  const available = useStore((s) => Array.isArray(s.nativeApps) && spec && s.nativeApps.includes(spec.app));
+  const apps = useExtensionApps((s) => s.apps);
+  const hit = spec ? appForFile(apps, `x.${ext}`) : null;
+  const available = Boolean(hit);
   if (!spec) return null;
   const Icon = spec.icon;
   return (
@@ -248,8 +250,7 @@ function RunnableBanner({ app, text }) {
           <button
             className="btn btn-primary btn-sm"
             onClick={() => {
-              useDevToolsStore.getState().openFile({ kind: ext === 'sql' ? 'sql' : 'http', path: app.filePath || null, name: app.name, text });
-              openNativeApp(spec.app);
+              openFileInExtensionApp(hit, { path: app.filePath || null, name: app.name, text });
             }}
           >
             {spec.verb}

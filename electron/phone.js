@@ -207,7 +207,19 @@ function run(bin, args, opts = {}) {
   });
 }
 
+// Relais vers les apps d'extension (posé par main.js) : leurs pages sont des
+// <webview>, pas des fenêtres.
+let broadcastHook = null;
+export function setBroadcastHook(fn) {
+  broadcastHook = typeof fn === 'function' ? fn : null;
+}
+
 function broadcast(channel, payload) {
+  try {
+    broadcastHook?.(channel, payload);
+  } catch {
+    /* app absente */
+  }
   for (const win of BrowserWindow.getAllWindows()) {
     try {
       if (!win.isDestroyed()) win.webContents.send(channel, payload);

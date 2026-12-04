@@ -145,28 +145,10 @@ export const ORBIT_TOOLS = [
     },
   },
   {
-    name: 'focus_boost',
-    scope: 'modify',
-    description:
-      'Start or stop an Air Focus Boost (focus sounds: binaural beats, ambience, generated music) played by Orbit. ' +
-      'Needs the Air Focus extension. Boost ids include focused-calm, beta-focus, deep-work, energized-focus, ' +
-      'creativity, deep-relaxation; an unknown id returns the full list. Without boostId, replays the last Boost.',
-    parameters: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', enum: ['start', 'stop'] },
-        boostId: str('Boost id, e.g. "deep-work".', { maxLength: 40 }),
-        minutes: { type: 'integer', minimum: 1, maximum: 240, description: 'Duration; omit for no timer.' },
-      },
-      required: ['action'],
-      additionalProperties: false,
-    },
-  },
-  {
     name: 'list_extension_apps',
     scope: 'read',
     description:
-      'List the apps provided by installed Orbit extensions (for example Onda: the user’s shows, podcasts and radios played at a set time), ' +
+      'List the apps provided by installed Orbit extensions (shows and podcasts, notes, phone, database, API client…), ' +
       'with the tools each app offers and the arguments they take. Call it before extension_app.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
@@ -196,20 +178,6 @@ export const ORBIT_TOOLS = [
         url: str('https:// address. Omit for the displayed page.', { maxLength: 2000 }),
         title: str('Title to remember.', { maxLength: 200 }),
       },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'create_note',
-    scope: 'modify',
-    description: 'Create a Markdown note in the user’s Orbit notes library.',
-    parameters: {
-      type: 'object',
-      properties: {
-        title: str('Note title.', { maxLength: 120 }),
-        content: str('Markdown content.', { maxLength: 50000 }),
-      },
-      required: ['title', 'content'],
       additionalProperties: false,
     },
   },
@@ -421,17 +389,10 @@ export function describeToolCall(name, args = {}, names = {}) {
       return { key: 'tools.describe.set_theme', vars: { mode: String(args.mode || '') } };
     case 'add_read_later':
       return { key: 'tools.describe.add_read_later', vars: { title: String(args.title || args.url || '') } };
-    case 'create_note':
-      return { key: 'tools.describe.create_note', vars: { title: String(args.title || '') } };
     case 'list_extension_apps':
       return { key: 'tools.describe.list_extension_apps', vars: {} };
     case 'extension_app':
       return { key: 'tools.describe.extension_app', vars: { app: String(args.app || ''), tool: String(args.tool || ''), args: JSON.stringify(args.args || {}).slice(0, 160) } };
-    case 'focus_boost':
-      if (args.action === 'stop') return { key: 'tools.describe.focus_boost_stop', vars: {} };
-      return args.minutes
-        ? { key: 'tools.describe.focus_boost_timed', vars: { boost: String(args.boostId || '—'), minutes: Number(args.minutes) } }
-        : { key: 'tools.describe.focus_boost', vars: { boost: String(args.boostId || '—') } };
     case 'create_automation':
       return { key: 'tools.describe.create_automation', vars: { name: String(args.name || '') } };
     case 'page_click':

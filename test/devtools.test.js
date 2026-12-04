@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitSql, statementAt, toCsv } from '../src/lib/sqlStatements.js';
+import { splitSql, statementAt, toCsv } from '../extension-apps/devtools/sqlStatements.js';
 import {
   parseHttpFile, substitute, buildFinalRequest, parseCurl, toCurl,
   importOpenApi, importPostman, splitUrlParams, joinUrlParams, toHttpFile, importAny,
-} from '../src/lib/httpRequests.js';
+} from '../extension-apps/devtools/httpRequests.js';
 import {
   buildUpdate, buildDelete, buildBrowse, buildInsert, isReadOnlySql, quoteIdent, toCell,
 } from '../electron/db-sql.js';

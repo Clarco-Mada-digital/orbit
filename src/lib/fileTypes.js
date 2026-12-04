@@ -236,15 +236,3 @@ export const OPENABLE_MIME_TYPES = [
   'application/pdf',
 ];
 
-// Quel outil ouvre ce fichier, s'il est installé ? (null → visionneuse)
-//   .http / .rest           → API (fichier de requêtes, un ▶ par requête)
-//   .sql                    → Base de données (script, à lancer sur une connexion)
-//   .sqlite .db .sqlite3…   → Base de données (connexion jetable au fichier)
-export function toolForFile(filePath, nativeApps = []) {
-  const ext = extensionOf(filePath);
-  const has = (kind) => Array.isArray(nativeApps) && nativeApps.includes(kind);
-  if ((ext === 'http' || ext === 'rest') && has('api')) return { app: 'api', kind: 'http' };
-  if (ext === 'sql' && has('database')) return { app: 'database', kind: 'sql' };
-  if (kindForPath(filePath) === KIND.database && has('database')) return { app: 'database', kind: 'sqlite' };
-  return null;
-}

@@ -122,7 +122,7 @@ test('longue séance : compteur remis à zéro par une vraie pause, conseil apr�
   const start = NOW - LONG_SESSION_MS - 60000;
   for (let t = start; t <= NOW; t += 120000) streak = trackActivity(streak, true, t);
   assert.equal(streak.since, start);
-  const tip = pickTip(base({ activity: streak, airFocus: true }));
+  const tip = pickTip(base({ activity: streak, breakAvailable: true }));
   assert.equal(tip.type, 'long-session');
   assert.equal(tip.actions[0].run.type, 'breathe');
   assert.equal(candidateTips(base({ activity: streak })).find((t) => t.type === 'long-session').actions[0].run.type, 'rest');

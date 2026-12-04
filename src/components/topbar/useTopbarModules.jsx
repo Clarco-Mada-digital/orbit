@@ -36,11 +36,9 @@ import { useStore, appVisibleIn } from '../../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { layoutsFor, layoutFor, areaLetter } from '../../lib/splitLayouts';
 import { loadExtensionInfo, clearExtensionInfoCache } from '../../lib/extensionInfo';
-import { usePhoneStore } from '../../lib/phoneStore';
-import { useDevToolsStore } from '../../lib/devToolsStore';
 import { openNativeApp, openExtensionApp, closeExtensionApp, NATIVE_APP_KINDS } from '../../lib/nativeApps';
 import { checkExtensionUpdates } from '../../lib/extensionAutoUpdate';
-import { useExtensionApps } from '../../lib/extensionAppsStore';
+import { useExtensionApps, runAppCommand } from '../../lib/extensionAppsStore';
 import { useT } from '../../lib/i18n';
 import { useZoneHold } from '../../lib/autoHide';
 import { useGuestDismiss } from '../../lib/useDismiss';
@@ -61,7 +59,6 @@ import ProfileWidget from './ProfileWidget';
 import ShieldsPanel from './ShieldsPanel';
 import PermissionsButton from './PermissionsButton';
 import MediaDownloadButton, { topbarEnabled } from './MediaDownloadButton';
-import { toggleAirFocusPanel } from '../../lib/airFocusPanel';
 
 // Bouton « Traduire la page » : allumé tant que la page affichée est traduite.
 function TranslateButton({ disabled, activeApp, t }) {
@@ -331,11 +328,9 @@ export function useTopbarModules({ onOpenQuickSwitcher, onOpenVault, placement =
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   // Le bouton Téléphone n'existe que si son extension est installée, et son
   // badge compte les notifications du mobile poussées par le main process.
-  const phoneNotifications = usePhoneStore((s) => s.notifications);
-  const phoneOpen = usePhoneStore((s) => s.open);
-  const devToolOpen = useDevToolsStore((s) => s.open);
-  const phoneSerial = usePhoneStore((s) => s.serial);
-  const phoneAvailable = Array.isArray(nativeApps) && nativeApps.includes('phone');
+  // Flux de notifications publiés par les apps d'extension (Téléphone…).
+  const extFeeds = useExtensionApps((s) => s.feeds);
+  const extBadges = useExtensionApps((s) => s.badges);
   const notifRef = useRef(null);
   const [extMenu, setExtMenu] = useState(null); // { ext, info } | null
   // Un panneau d'extension est-il ouvert ? Il vit dans une FENÊTRE séparée,
@@ -544,13 +539,6 @@ const app = apps.find((a) => a.id === activeApp)
     const activeTabTitle = app?.title || app?.name || '';
 
     const lancer = (resolu) => {
-      // Air Focus (version 2) : un panneau d'Orbit, le même sur toutes les
-      // pages — accueil et apps natives comprises.
-      if (resolu?.launcher === 'airFocus' && toggleAirFocusPanel()) {
-        setShowExtsPopover(false);
-        setExtMenu(null);
-        return;
-      }
       // Une page est-elle affichée ? Une extension qui a À LA FOIS une action
       // dans la page et une app native (Notes : note du site + bibliothèque)
       // agit sur la page quand il y en a une, et ouvre son app sinon.
@@ -569,8 +557,11 @@ const app = apps.find((a) => a.id === activeApp)
       }
       // App portée par l'extension (Onda…) : la cliquer l'affiche, ou la
       // referme si elle l'est déjà.
-      if (resolu?.app) {
-        if (useExtensionApps.getState().open === resolu.app) closeExtensionApp();
+      if (resolu?.app && !(resolu.launcher && pageShown)) {
+        const extApp = useExtensionApps.getState().apps.find((a) => a.id === resolu.app);
+        // App sans page (Air Focus : un panneau flottant) : elle reçoit `launch`.
+        if (extApp?.launch === 'command') runAppCommand(extApp.id, 'launch', { origin: 'orbit' });
+        else if (useExtensionApps.getState().open === resolu.app) closeExtensionApp();
         else openExtensionApp(resolu.app);
         setShowExtsPopover(false);
         setExtMenu(null);
@@ -685,31 +676,8 @@ const app = apps.find((a) => a.id === activeApp)
     .sort((a, b) => b.unread - a.unread);
   const totalUnread = unreadApps.reduce((sum, a) => sum + a.unread, 0);
 
-  // Actions sur les notifications du mobile, depuis le panneau d'Orbit :
-  // ouvrir l'app concernée sur le téléphone, écarter une notification (Android
-  // n'expose que « snooze » en ADB — voir electron/phone.js), tout écarter.
-  const openPhoneNotification = (item) => {
-    setShowNotifPanel(false);
-    // Ouvre le panneau ET l'app sur son écran virtuel (même chemin qu'un
-    // lancement depuis la grille).
-    usePhoneStore.getState().requestOpen(item?.package || null);
-  };
-  const dismissPhoneNotification = async (item) => {
-    usePhoneStore.getState().removeNotification(item.key);
-    if (!phoneSerial) return;
-    await window.electronAPI?.phone
-      ?.dismissNotification?.({ serial: phoneSerial, key: item.key })
-      .catch(() => {});
-  };
-  const dismissAllPhoneNotifications = async () => {
-    const keys = usePhoneStore.getState().notifications.map((n) => n.key);
-    if (!keys.length) return;
-    usePhoneStore.getState().setNotifications([]);
-    if (!phoneSerial) return;
-    await window.electronAPI?.phone
-      ?.dismissNotifications?.({ serial: phoneSerial, keys })
-      .catch(() => {});
-  };
+  // Notifications publiées par une app (feed) : chaque geste revient à l'app.
+  const feedCommand = (appId, command, args = {}) => runAppCommand(appId, command, { args, origin: 'orbit' });
 
   // Fermer le panneau en cliquant à l'extérieur
   useEffect(() => {
@@ -1478,17 +1446,14 @@ const app = apps.find((a) => a.id === activeApp)
       }
       case 'database':
       case 'api': {
-        // Sans l'extension correspondante : aucun bouton, aucun espace réservé.
-        if (!Array.isArray(nativeApps) || !nativeApps.includes(id)) return null;
+        // Sans l'app d'extension correspondante : aucun bouton, aucun espace réservé.
+        if (!extApps.some((a) => a.id === id)) return null;
         const Icon = id === 'database' ? Database : Globe;
-        const active = devToolOpen === id;
+        const active = extAppOpen === id;
         return (
           <Fragment key={key}>
             <button
-              onClick={() => {
-                usePhoneStore.getState().setOpen(false);
-                useDevToolsStore.getState().toggle(id);
-              }}
+              onClick={() => (active ? closeExtensionApp() : openExtensionApp(id))}
               className={`btn-icon ${active ? 'bg-bg-hover text-accent-primary' : ''}`}
               title={t(id === 'database' ? 'tbm.database' : 'tbm.api')}
             >
@@ -1498,16 +1463,14 @@ const app = apps.find((a) => a.id === activeApp)
         );
       }
       case 'phone': {
-        // Sans extension : aucun bouton, aucun espace réservé.
-        if (!Array.isArray(nativeApps) || !nativeApps.includes('phone')) return null;
-        const phoneCount = phoneNotifications.length;
+        // Sans l'app Téléphone (extension) : aucun bouton, aucun espace réservé.
+        if (!extApps.some((a) => a.id === 'phone')) return null;
+        const phoneCount = extBadges.phone || 0;
+        const phoneOpen = extAppOpen === 'phone';
         return (
           <Fragment key={key}>
             <button
-              onClick={() => {
-                useDevToolsStore.getState().setOpen(null);
-                usePhoneStore.getState().toggle();
-              }}
+              onClick={() => (phoneOpen ? closeExtensionApp() : openExtensionApp('phone'))}
               className={`btn-icon relative ${phoneOpen ? 'bg-bg-hover' : ''}`}
               title={t('tbm.phoneTitle')}
             >
@@ -1568,95 +1531,80 @@ const app = apps.find((a) => a.id === activeApp)
                     </div>
                   </div>
 
-                  {/* Notifications du téléphone (extension Téléphone Orbit).
-                      Toujours en tête : elles viennent d'un autre appareil et
-                      demandent souvent une action immédiate. */}
-                  {phoneAvailable ? (
-                    <div className="border-b border-border">
-                      <div className="flex items-center gap-2 px-4 py-2 text-xs text-text-muted">
-                        <Smartphone size={12} className="text-accent-primary" />
-                        <span className="font-medium">{t('tb.phone')}</span>
-                        <span className="rounded-full bg-bg-hover px-1.5 py-0.5 text-[10px] tabular-nums">
-                          {phoneNotifications.length}
-                        </span>
-                        <div className="ml-auto flex items-center gap-2">
-                          {phoneNotifications.length > 0 && (
-                            <>
+                  {/* Notifications publiées par les apps d'extension (le
+                      Téléphone…) : en tête, elles demandent souvent une action. */}
+                  {extApps.filter((a) => extFeeds[a.id]).map((a) => {
+                    const feed = extFeeds[a.id];
+                    return (
+                      <div key={a.id} className="border-b border-border">
+                        <div className="flex items-center gap-2 px-4 py-2 text-xs text-text-muted">
+                          {a.icon ? <img src={a.icon} alt="" className="h-3.5 w-3.5 rounded" /> : <Puzzle size={12} className="text-accent-primary" />}
+                          <span className="font-medium">{feed.title || a.title}</span>
+                          <span className="rounded-full bg-bg-hover px-1.5 py-0.5 text-[10px] tabular-nums">{feed.items.length}</span>
+                          <div className="ml-auto flex items-center gap-2">
+                            {feed.items.length > 0 && feed.more ? (
                               <button
-                                onClick={async () => {
-                                  // Ouvre le volet Android sur le téléphone, puis
-                                  // le panneau pour le voir en grand.
-                                  if (phoneSerial) {
-                                    await window.electronAPI?.phone
-                                      ?.expandShade?.({ serial: phoneSerial })
-                                      .catch(() => {});
-                                  }
-                                  usePhoneStore.getState().setOpen(true);
+                                onClick={() => {
+                                  feedCommand(a.id, 'feedMore');
+                                  openExtensionApp(a.id);
                                   setShowNotifPanel(false);
                                 }}
                                 className="hover:text-text-primary"
-                                title={t('tb.phoneShade')}
+                                title={feed.more}
                               >
                                 <ExternalLink size={12} />
                               </button>
-                              <button
-                                onClick={dismissAllPhoneNotifications}
-                                className="hover:text-text-primary"
-                                title={t('tb.phoneDismissAll')}
-                              >
+                            ) : null}
+                            {feed.items.length > 0 && feed.clear ? (
+                              <button onClick={() => feedCommand(a.id, 'feedClear')} className="hover:text-text-primary" title={t('tb.phoneDismissAll')}>
                                 <Trash2 size={12} />
                               </button>
-                            </>
-                          )}
-                          <button
-                            onClick={() => {
-                              usePhoneStore.getState().setOpen(true);
-                              setShowNotifPanel(false);
-                            }}
-                            className="text-accent-primary hover:text-accent-hover font-medium"
-                          >
-                            {t('tb.phoneOpen')}
-                          </button>
-                        </div>
-                      </div>
-                      {phoneNotifications.length === 0 ? (
-                        <p className="px-4 pb-3 text-[11px] text-text-muted">{t('tb.phoneEmpty')}</p>
-                      ) : (
-                        <div className="max-h-44 overflow-y-auto">
-                          {phoneNotifications.map((n) => (
-                            <div
-                              key={n.key}
-                              className="group flex items-start gap-2 px-4 py-2 hover:bg-bg-hover"
+                            ) : null}
+                            <button
+                              onClick={() => {
+                                openExtensionApp(a.id);
+                                setShowNotifPanel(false);
+                              }}
+                              className="text-accent-primary hover:text-accent-hover font-medium"
                             >
-                              <button
-                                type="button"
-                                onClick={() => openPhoneNotification(n)}
-                                className="min-w-0 flex-1 text-left"
-                                title={`${n.title || n.package} — ${n.package}`}
-                              >
-                                <div className="truncate text-xs font-medium text-text-primary">
-                                  {n.title || n.package}
-                                </div>
-                                {n.text ? (
-                                  <div className="line-clamp-2 text-[11px] text-text-muted">
-                                    {n.text}
-                                  </div>
-                                ) : null}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => dismissPhoneNotification(n)}
-                                className="mt-0.5 rounded p-1 text-text-muted opacity-0 transition-opacity hover:bg-bg-elevated hover:text-text-primary group-hover:opacity-100"
-                                title={t('tb.phoneDismiss')}
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          ))}
+                              {t('tb.appOpen', { app: a.title })}
+                            </button>
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  ) : null}
+                        {feed.items.length === 0 ? (
+                          <p className="px-4 pb-3 text-[11px] text-text-muted">{feed.empty || t('tb.noNotifications')}</p>
+                        ) : (
+                          <div className="max-h-44 overflow-y-auto">
+                            {feed.items.map((n) => (
+                              <div key={n.id} className="group flex items-start gap-2 px-4 py-2 hover:bg-bg-hover">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowNotifPanel(false);
+                                    openExtensionApp(a.id);
+                                    feedCommand(a.id, 'feedOpen', { id: n.id });
+                                  }}
+                                  className="min-w-0 flex-1 text-left"
+                                  title={n.title}
+                                >
+                                  <div className="truncate text-xs font-medium text-text-primary">{n.title}</div>
+                                  {n.body ? <div className="line-clamp-2 text-[11px] text-text-muted">{n.body}</div> : null}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => feedCommand(a.id, 'feedDismiss', { id: n.id })}
+                                  className="mt-0.5 rounded p-1 text-text-muted opacity-0 transition-opacity hover:bg-bg-elevated hover:text-text-primary group-hover:opacity-100"
+                                  title={t('tb.phoneDismiss')}
+                                >
+                                  <X size={12} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
 
                   <div className="max-h-72 overflow-y-auto">
                     {unreadApps.length === 0 ? (

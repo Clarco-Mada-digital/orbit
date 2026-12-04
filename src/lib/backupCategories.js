@@ -21,12 +21,12 @@ export const BACKUP_CATEGORIES = [
   { id: 'extensions', label: 'Extensions', detail: 'Liste des extensions installées', default: true },
   { id: 'assistant', label: 'Conversations de l’assistant', detail: 'Historique des discussions avec l’assistant Orbit', default: true },
   { id: 'history', label: 'Historique de navigation', detail: 'Pages visitées (recherche de la palette)', default: false },
-  { id: 'api', label: 'API', detail: 'Collections, environnements et historique de l’app API', default: true },
-  { id: 'database', label: 'Base de données', detail: 'Connexions épinglées (sans mots de passe), requêtes favorites, diagrammes', default: true, main: ['dbConnections'] },
+  { id: 'api', label: 'API', detail: 'Collections, environnements et historique de l’app API', default: true, main: ['appApi'] },
+  { id: 'database', label: 'Base de données', detail: 'Connexions épinglées (sans mots de passe), requêtes favorites, diagrammes', default: true, main: ['dbConnections', 'appDatabase'] },
   { id: 'sites', label: 'Autorisations et boucliers', detail: 'Choix par site : caméra, micro, notifications, bloqueur, HTTPS…', default: true, main: ['permissions', 'shields'] },
 ];
 
-export const MAIN_FILE_NAMES = ['dbConnections', 'permissions', 'shields'];
+export const MAIN_FILE_NAMES = ['dbConnections', 'appApi', 'appDatabase', 'permissions', 'shields'];
 
 export function defaultSelection() {
   return Object.fromEntries(BACKUP_CATEGORIES.map((c) => [c.id, Boolean(c.default || c.required)]));
@@ -49,8 +49,8 @@ export function categoriesIn(data) {
   if (Array.isArray(data.extensions)) found.push('extensions');
   if (Array.isArray(data.assistantSessions)) found.push('assistant');
   if (has('history')) found.push('history');
-  if (has('api')) found.push('api');
-  if (has('dbUi') || data.mainFiles?.dbConnections) found.push('database');
+  if (has('api') || data.mainFiles?.appApi) found.push('api');
+  if (has('dbUi') || data.mainFiles?.dbConnections || data.mainFiles?.appDatabase) found.push('database');
   if (data.mainFiles?.permissions || data.mainFiles?.shields) found.push('sites');
   return found;
 }
@@ -69,8 +69,16 @@ export function describeCategory(id, data) {
       return `${n(data.assistantSessions)} conversation(s)`;
     case 'history':
       return `${n(data.history?.entries || data.history?.items)} page(s)`;
-    case 'api':
-      return `${n(data.api?.collections)} collection(s), ${n(data.api?.environments)} environnement(s)`;
+    case 'api': {
+      // Sauvegarde récente : l'état de l'app API est dans ses données.
+      let api = data.api;
+      try {
+        if (!api && data.mainFiles?.appApi?.storage?.['orbit-api-client']) api = JSON.parse(data.mainFiles.appApi.storage['orbit-api-client']).state;
+      } catch {
+        api = null;
+      }
+      return `${n(api?.collections)} collection(s), ${n(api?.environments)} environnement(s)`;
+    }
     case 'database':
       return `${n(data.mainFiles?.dbConnections?.connections)} connexion(s)`;
     default:
@@ -111,4 +119,18 @@ export function mergePermissions(local, incoming) {
   }
   const mode = ['ask', 'allow', 'deny'].includes(incoming?.mode) ? incoming.mode : local?.mode || 'ask';
   return { mode, sites };
+}
+
+// Ancienne sauvegarde (avant les apps d'extension) : l'état des apps API et
+// Base de données était dans la sauvegarde de l'interface. On le range au
+// format du stockage des apps (voir extension-apps/shared/hostStorage.js).
+export function legacyAppFiles(data) {
+  const out = {};
+  if (data?.api && !data.mainFiles?.appApi) {
+    out.appApi = { storage: { 'orbit-api-client': JSON.stringify({ state: data.api, version: 1 }) } };
+  }
+  if (data?.dbUi && !data.mainFiles?.appDatabase) {
+    out.appDatabase = { storage: { 'orbit-db-ui': JSON.stringify({ state: data.dbUi, version: 1 }) } };
+  }
+  return out;
 }

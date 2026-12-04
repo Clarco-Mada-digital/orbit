@@ -199,16 +199,6 @@ export function createOrbitToolExecutor(api) {
       return added ? done('saved to read later') : done('already in the read later list');
     },
 
-    async create_note({ title, content }) {
-      const res = await api.createNote({ title: String(title).slice(0, 120), text: String(content) });
-      if (!res?.ok) {
-        return fail(res?.reason === 'extension-missing'
-          ? 'the Notes extension is not installed in Orbit'
-          : `the note could not be created (${res?.reason || 'error'})`);
-      }
-      return done('note created');
-    },
-
     // Apps d'extension (Onda…) : leurs outils sont décrits par leur manifeste
     // et exécutés par leur page ; Orbit ne fait que valider et transmettre.
     async list_extension_apps() {
@@ -231,21 +221,6 @@ export function createOrbitToolExecutor(api) {
       const res = await api.extensionApps.call(entry.id, spec.name, params);
       if (!res || res.ok === false) return fail(String(res?.error || res?.reason || 'the app did not answer'));
       return done(res.result ?? res);
-    },
-
-    async focus_boost({ action, boostId, minutes }) {
-      if (!api.focusBoost) return fail('Air Focus is not available in this Orbit window');
-      if (action === 'stop') {
-        return api.focusBoost.stop() ? done('Boost stopped') : done('no Boost was playing');
-      }
-      const res = await api.focusBoost.start({ boostId, minutes });
-      if (res?.ok) return done({ playing: res.boost, minutes: res.minutes });
-      if (res?.error === 'air-focus-disabled') return fail('the Air Focus extension is not enabled in Orbit');
-      if (res?.error === 'unknown-boost') {
-        const list = await api.focusBoost.list();
-        return fail(`unknown boostId; valid ids: ${list.map((b) => `${b.id} (${b.name}, ${b.hz} Hz)`).join(', ')}`);
-      }
-      return fail('audio could not start');
     },
 
     create_automation({ name, trigger, at, days, every, appId, actions }) {
