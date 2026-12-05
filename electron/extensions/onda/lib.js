@@ -539,7 +539,9 @@ export function numberInText(value) {
 
 // ── Filtres ──────────────────────────────────────────────────────────────────
 const words = (v) => String(v || '').toLowerCase().split(',').map((w) => w.trim()).filter(Boolean);
-const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Minuscules, sans accents, et toutes les apostrophes (’ ‘ ʼ ` ´) égales à ' :
+// « Mofon’aina » tapé sur un téléphone trouve « Mofon'aina ».
+const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'");
 
 export function applyFilters(items, filters = {}, now = Date.now()) {
   const include = words(filters.include).map(fold);

@@ -305,3 +305,9 @@ test('titres malgaches : mois et numéros d’épisode', () => {
   assert.equal(numberInText('Famintinana fizarana faha-10'), 10);
   assert.equal(numberInText('Fizarana 3'), 3);
 });
+
+test('filtres : apostrophes typographiques et accents équivalents', () => {
+  const items = [{ key: 'a', title: "Mofon'aina 5 desambra 2026" }, { key: 'b', title: 'Inverse fizaràna Zoma' }];
+  assert.deepEqual(applyFilters(items, { include: 'Mofon’aina' }).map((i) => i.key), ['a']);
+  assert.deepEqual(applyFilters(items, { include: 'fizarana' }).map((i) => i.key), ['b']);
+});
