@@ -254,3 +254,54 @@ test('catégories : musique et jingles sans horaire, émissions toujours program
   // Onda 2.0 : « Mon dossier de musique » → « Mes sources Musique ».
   assert.equal(normalizeSettings({ filler: 'folder' }).filler, 'music');
 });
+
+test('par date : priorité titre / publication, une date mal lue n’écarte rien', async () => {
+  const { dateScore } = await import('../electron/extensions/onda/lib.js');
+  const today = '2026-12-05';
+  const pub = Date.UTC(2026, 11, 5, 9);
+  const items = [
+    { key: 'a', title: 'Journal (score 3/4)', published: pub }, // titre mal lu, publié aujourd'hui
+    { key: 'b', title: 'Journal du 05/12', published: Date.UTC(2026, 11, 4, 20) }, // titre du jour, publié la veille
+    { key: 'c', title: 'Sans date', published: 0 },
+  ];
+  // Titre d'abord : b (titre) passe avant a (publication), mais a n'est pas écarté.
+  assert.deepEqual(pickItems(items, src({ mode: 'date', count: 2 }), emptyMemory(), today).picks.map((p) => p.key), ['b', 'a']);
+  // Publication d'abord : a passe en premier.
+  assert.equal(pickItems(items, src({ mode: 'date', dateFrom: 'published-first' }), emptyMemory(), today).picks[0].key, 'a');
+  // Seulement le titre / seulement la publication.
+  assert.deepEqual(pickItems(items, src({ mode: 'date', dateFrom: 'title', count: 3 }), emptyMemory(), today).picks.map((p) => p.key), ['b']);
+  assert.deepEqual(pickItems(items, src({ mode: 'date', dateFrom: 'published', count: 3 }), emptyMemory(), today).picks.map((p) => p.key), ['a']);
+  assert.equal(dateScore(items[2], today), 0);
+  assert.equal(show({ source: { kind: 'links', urls: ['https://a.com'], dateFrom: 'nimporte' } }).source.dateFrom, 'title-first');
+});
+
+test('dates sans année dans les titres', () => {
+  const y = new Date().getFullYear();
+  assert.equal(dateInText('Le journal du 5 déc. à 7h'), `${y}-12-05`);
+  assert.equal(dateInText('Flash 05/12 matin'), `${y}-12-05`);
+  assert.equal(dateInText('Version 2.5 du logiciel'), null);
+  assert.equal(dateInText('Il est 12:30'), null);
+});
+
+test('YouTube : flux RSS d’une chaîne ou d’une playlist, dates par vidéo', async () => {
+  const { youtubeVideoId, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, isYoutube } = await import('../electron/extensions/onda/lib.js');
+  assert.equal(youtubeVideoId('https://www.youtube.com/watch?v=wGr6uM0e998&t=3'), 'wGr6uM0e998');
+  assert.equal(youtubeVideoId('https://www.youtube.com/shorts/wGr6uM0e998'), 'wGr6uM0e998');
+  assert.equal(youtubeFeedUrl('https://www.youtube.com/playlist?list=PLabcdefghij'), 'https://www.youtube.com/feeds/videos.xml?playlist_id=PLabcdefghij');
+  assert.equal(youtubeFeedUrl('https://www.youtube.com/@franceinfo'), null);
+  assert.equal(
+    youtubeFeedFromHtml('<link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCO6K_kkdP-lnSCiO3tPx7WA">'),
+    'https://www.youtube.com/feeds/videos.xml?channel_id=UCO6K_kkdP-lnSCiO3tPx7WA',
+  );
+  const feed = parseYoutubeFeed('<feed><entry><yt:videoId>wGr6uM0e998</yt:videoId><title>Flash</title><published>2026-12-04T22:01:08+00:00</published></entry></feed>');
+  assert.deepEqual(feed, [{ id: 'wGr6uM0e998', published: Date.parse('2026-12-04T22:01:08+00:00'), title: 'Flash' }]);
+  assert.ok(isYoutube('https://m.youtube.com/@x'));
+  assert.ok(!isYoutube('https://example.com/youtube.com'));
+});
+
+test('titres malgaches : mois et numéros d’épisode', () => {
+  assert.equal(dateInText('Inverse.mg 05 Desambra 2026 (Famintinana fizarana faha-10)'), '2026-12-05');
+  assert.equal(dateInText('Vaovao 1 Janoary 2027'), '2027-01-01');
+  assert.equal(numberInText('Famintinana fizarana faha-10'), 10);
+  assert.equal(numberInText('Fizarana 3'), 3);
+});

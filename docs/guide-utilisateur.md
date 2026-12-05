@@ -1023,8 +1023,10 @@ attendre une version d’Orbit, et la désinstaller efface ses fichiers.
   activé dans les Réglages) ou *Autre*. L’onglet **Émissions** filtre par
   catégorie.
 - **Quel épisode** : *le nouveau* (jamais pris), *le plus récent*, *par date*
-  (dans le titre ou le nom du fichier — 04/12/2026, 04122026, « 4 décembre
-  2026 »… —, avec décalage pour une rediffusion de la veille), *dans l’ordre*
+  (dans le titre ou le nom du fichier — 04/12/2026, 05/12, « 4 décembre
+  2026 », « 05 Desambra 2026 »… — ou la date de publication, YouTube
+  compris ; tu choisis laquelle compte en premier, ou l'une seulement ; avec
+  décalage pour une rediffusion de la veille), *dans l’ordre*
   (épisode 1, 2, 3…, position mémorisée), *au hasard sans répétition*, *le
   plus ancien*, *alphabétique* ou *toujours le même*. Plusieurs épisodes à la
   suite, le même toute la journée ou plusieurs passages, et une solution si
@@ -1034,7 +1036,8 @@ attendre une version d’Orbit, et la désinstaller efface ses fichiers.
   à une fois par semaine, certains jours, entre deux heures, une publication
   par jour) et rapatrie les nouveautés dans **À écouter**.
 - **Horaire** : jours et une ou plusieurs heures, **heures selon le jour**,
-  dates précises, période de validité.
+  dates précises, période de validité. Plusieurs passages le même jour
+  reprennent le même épisode : rien n'est revérifié ni retéléchargé.
 - **Au moment venu** : *me demander* (carte « C’est l’heure » dans Orbit et
   notification), *lancer tout seul* (en fondu, comme un réveil), *après ce
   qui joue*, ou *dans la file*.

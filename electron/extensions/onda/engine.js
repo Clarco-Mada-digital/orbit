@@ -16,6 +16,7 @@ import {
   normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
+  isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
 } from './lib.js';
 
 const TICK = 20_000;
@@ -62,6 +63,24 @@ async function fetchFeed(url) {
   return feed;
 }
 
+// Dates YouTube : yt-dlp liste à plat, sans dates ; le flux RSS de la chaîne
+// (ou de la playlist) les donne. Adresse du flux retenue, page lue une fois.
+const ytFeeds = new Map(); // adresse du lien → adresse du flux (ou null)
+async function youtubeDates(url) {
+  let feed = ytFeeds.get(url);
+  if (feed === undefined) {
+    feed = youtubeFeedUrl(url);
+    if (!feed) {
+      const page = await call('net', 'fetch', { url, maxBytes: 5 * 1024 * 1024 });
+      feed = page.ok ? youtubeFeedFromHtml(page.text) : null;
+    }
+    ytFeeds.set(url, feed);
+  }
+  if (!feed) return new Map();
+  const res = await call('net', 'fetch', { url: feed, maxBytes: 1024 * 1024 });
+  return new Map(res.ok ? parseYoutubeFeed(res.text).map((e) => [e.id, e.published]) : []);
+}
+
 async function listLink(url, scan) {
   const kind = classifyUrl(url);
   if (kind === 'file') return [{ key: url, title: basename(url), url, published: 0, via: 'direct' }];
@@ -69,7 +88,12 @@ async function listLink(url, scan) {
   if (kind === 'rss') return (await fetchFeed(url)).items;
   const res = await call('media', 'list', { url, limit: scan });
   if (res.ok) {
-    // Pas de date à plat : on garde l'ordre de la page (le plus récent d'abord).
+    // YouTube : les dates de publication viennent du flux RSS de la chaîne.
+    if (isYoutube(url) && res.items.some((i) => !i.published)) {
+      const dates = await youtubeDates(url).catch(() => new Map());
+      for (const i of res.items) if (!i.published) i.published = dates.get(youtubeVideoId(i.url)) || 0;
+    }
+    // Sans date : on garde l'ordre de la page (le plus récent d'abord).
     const now = Date.now();
     return res.items.map((i, n) => ({
       key: i.url,
@@ -232,16 +256,31 @@ async function materialize(show, item, occ, origin = 'show') {
   return downloadInto(ep, { ...item, folderId: show.source.folderId });
 }
 
-const episodesOf = (key) => state.episodes.filter((e) => e.occ === key && e.status !== 'error');
+// Épisodes d'un passage (y compris ceux repris d'un passage plus tôt le même jour).
+const episodesOf = (key) => state.episodes.filter((e) => (e.occ === key || e.alsoOcc?.includes(key)) && e.status !== 'error');
 
 // Prépare le(s) épisode(s) d'un passage — une seule fois, même demandé deux.
 export function prepare(show, occ, { final = true } = {}) {
   if (jobs.has(occ.key)) return jobs.get(occ.key);
   const existing = episodesOf(occ.key);
   if (existing.length) return Promise.resolve(existing);
+  const day = ymd(new Date(occ.at));
+  // Plusieurs passages dans la journée, même épisode attendu (par date, ou
+  // « le même toute la journée ») : on reprend celui déjà prêt, sans rien
+  // revérifier ni retélécharger.
+  if (show.source.mode === 'date' || show.source.advance === 'daily') {
+    const same = state.episodes.filter((e) => e.showId === show.id && e.day === day && e.status !== 'error' && e.occ !== occ.key);
+    if (same.length) {
+      const firstOcc = same[0].occ;
+      const group = same.filter((e) => e.occ === firstOcc);
+      for (const e of group) (e.alsoOcc ||= []).includes(occ.key) || e.alsoOcc.push(occ.key);
+      state.checks[occ.key] = { status: 'ok', titles: group.map((e) => e.title), reused: true, at: Date.now() };
+      changed();
+      return Promise.resolve(group);
+    }
+  }
   const job = (async () => {
     const { items, errors } = await candidates(show, { maxAge: final ? 60_000 : 5 * 60_000 });
-    const day = ymd(new Date(occ.at));
     const res = pickItems(items, show.source, state.memory[show.id] || emptyMemory(), day, { final });
     if (!res.picks.length) {
       const reason = errors.length && !items.length
@@ -256,7 +295,9 @@ export function prepare(show, occ, { final = true } = {}) {
     const out = [];
     for (const item of res.picks) {
       try {
-        out.push(await materialize(show, item, occ));
+        const ep = await materialize(show, item, occ);
+        ep.day = day;
+        out.push(ep);
       } catch (err) {
         state.checks[occ.key] = { status: 'error', reason: String(err.message || err), at: Date.now(), retryAt: Date.now() + RETRY };
       }
@@ -477,7 +518,8 @@ function tick() {
       state.notified[`${occ.key}:prep`] = now;
       for (const id of s.matinale.showIds) {
         const inner = state.shows.find((x) => x.id === id);
-        if (inner && prefetchable(inner)) prepare(inner, { ...occ, key: `${occ.key}:${id}`, showId: id }).catch(() => {});
+        // Même clé que matinalePlan : préparé ici, rejoué tel quel à l'heure.
+        if (inner && prefetchable(inner)) prepare(inner, { ...occ, key: `${MATINALE_ID}@${ymd(new Date(occ.at))}:${id}`, showId: id }).catch(() => {});
       }
     }
     if (!state.notified[occ.key] && occ.at <= now) due(show, occ);
@@ -596,6 +638,12 @@ export async function cleanup(playingId = player?.playingEpisodeId?.()) {
   const now = Date.now();
   const keep = [playingId, ...(player?.queuedEpisodeIds?.() || [])];
   for (const o of upcoming(allShows(), now, now + DAY_MS)) for (const e of episodesOf(o.key)) keep.push(e.id);
+  // Encore un passage aujourd'hui : l'épisode du jour reste (même écouté), il
+  // resservira sans être retéléchargé.
+  const today = ymd(new Date(now));
+  const endOfDay = new Date(new Date(now).setHours(23, 59, 59, 999)).getTime();
+  const laterToday = new Set(upcoming(allShows(), now, endOfDay).map((o) => o.showId));
+  for (const e of state.episodes) if (e.day === today && laterToday.has(e.showId)) keep.push(e.id);
   // Réserve : les morceaux les plus récents de chaque source restent ; les
   // autres (déjà joués, remplacés) partent.
   const poolExtra = [];
@@ -807,13 +855,22 @@ export async function matinalePlan() {
     }
   }
   const now = Date.now();
+  const today = ymd(new Date(now));
   const episodes = [];
   for (const id of m.showIds) {
     const show = state.shows.find((s) => s.id === id);
     if (!show) continue;
-    const ready = state.episodes.find((e) => e.showId === id && e.status === 'ready' && !e.listenedAt && now - e.addedAt < 2 * DAY_MS);
+    if (show.source.kind === 'stream') {
+      episodes.push({ stream: show.source.urls[0], show: show.name, minutes: show.duration });
+      continue;
+    }
+    // La MÊME règle que l'émission à son heure (par date, nouveau…) : la
+    // matinale ne joue pas autre chose que ce que l'émission aurait joué.
+    const eps = prefetchable(show)
+      ? await prepare(show, { showId: id, at: now, key: `${MATINALE_ID}@${today}:${id}`, duration: show.duration }, { final: true }).catch(() => [])
+      : [];
+    const ready = eps.find((e) => e.status === 'ready');
     if (ready) episodes.push({ id: ready.id, show: show.name });
-    else if (show.source.kind === 'stream') episodes.push({ stream: show.source.urls[0], show: show.name, minutes: show.duration });
   }
   return { weather, episodes, musicMinutes: m.musicMinutes, name: state.settings.userName };
 }

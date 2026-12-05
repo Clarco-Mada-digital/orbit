@@ -254,7 +254,7 @@ function missedBanner() {
       class: 'btn sm primary',
       onclick: () => {
         const m = state.missed[0];
-        const occ = { ...m, episodes: state.episodes.filter((e) => e.occ === m.key).map((e) => e.id) };
+        const occ = { ...m, episodes: state.episodes.filter((e) => e.occ === m.key || e.alsoOcc?.includes(m.key)).map((e) => e.id) };
         engine.dismissMissed(m.key);
         player.playOccurrence(occ);
       },
@@ -624,7 +624,16 @@ function modeFields(src) {
       h('label', { class: 'field' }, h('span', {}, 'Date cherchée'),
         h('select', { class: 'input', onchange: (e) => set('source.dateOffset', Number(e.target.value)) },
           [[0, 'Le jour même'], [-1, 'La veille (rediffusion)'], [-2, 'Il y a 2 jours'], [-7, 'Il y a une semaine'], [1, 'Le lendemain']].map(([v, l]) => h('option', { value: v, selected: src.dateOffset === v }, l))),
-        h('div', { class: 'hint' }, 'Onda reconnaît 2026-12-04, 04/12/2026, 04122026, « 4 décembre 2026 »… dans les titres et noms de fichiers, sinon la date de publication. Si l’épisode n’est pas encore là, il réessaie jusqu’à l’heure.')),
+        h('div', { class: 'hint' }, 'Si l’épisode n’est pas encore là, Onda réessaie jusqu’à l’heure.')),
+      h('label', { class: 'field' }, h('span', {}, 'Où lire la date'),
+        h('select', { class: 'input', onchange: (e) => set('source.dateFrom', e.target.value, true) },
+          [
+            ['title-first', 'Le titre d’abord, sinon la publication'],
+            ['published-first', 'La publication d’abord, sinon le titre'],
+            ['title', 'Seulement dans le titre'],
+            ['published', 'Seulement la date de publication'],
+          ].map(([v, l]) => h('option', { value: v, selected: (src.dateFrom || 'title-first') === v }, l))),
+        h('div', { class: 'hint' }, 'Dans le titre ou le nom du fichier, Onda reconnaît 2026-12-05, 05/12/2026, 05/12, 05122026, « 5 décembre », « 5 déc. »… Un titre qui porte une autre date n’écarte pas un épisode publié le jour même : il passe seulement après.')),
     );
   }
   if (src.mode === 'sequence' || src.mode === 'alpha' || src.mode === 'random') {
@@ -727,7 +736,13 @@ function previewBox() {
       p.picks?.length ? h('span', { class: 'badge ok' }, icon('check'), `Aujourd’hui : ${p.picks.map((i) => i.title).join(' · ')}`) : h('span', { class: 'badge warn' }, icon('alert'), draft.source.mode === 'date' ? 'Aucun épisode daté d’aujourd’hui' : 'Rien ne correspond'),
     ),
     p.errors?.length ? h('div', { class: 'err', style: { marginTop: '6px' } }, p.errors.map((e) => `${L.siteOf(e.url) || e.url} : ${e.error}`).join(' — ')) : null,
-    p.items.length ? h('ol', {}, p.items.slice(0, 10).map((i) => h('li', { class: picked.has(i.key) ? 'picked' : '' }, i.title, i.published ? h('span', { class: 'muted' }, ` — ${new Date(i.published).toLocaleDateString('fr-FR')}`) : null))) : null,
+    p.items.length ? h('ol', {}, p.items.slice(0, 10).map((i) => {
+      // Ce qu'Onda a compris de chaque épisode : la date du titre, celle de la publication.
+      const d = L.itemDates(i);
+      const fr = (v) => new Date(`${v}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+      const dates = [d.title ? `titre : ${fr(d.title)}` : null, d.published ? `publié : ${fr(d.published)}` : 'sans date de publication'].filter(Boolean).join(' · ');
+      return h('li', { class: picked.has(i.key) ? 'picked' : '' }, i.title, h('span', { class: 'muted' }, ` — ${dates}`));
+    })) : null,
   );
 }
 

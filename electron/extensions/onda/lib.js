@@ -23,6 +23,8 @@
 export const SOURCE_KINDS = ['links', 'rss', 'folder', 'stream'];
 export const PICK_MODES = ['new', 'newest', 'date', 'sequence', 'random', 'oldest', 'alpha', 'fixed'];
 export const ADVANCES = ['each', 'daily', 'every'];
+// Mode « par date » : où lire la date d'un épisode, et dans quel ordre.
+export const DATE_SOURCES = ['title-first', 'published-first', 'title', 'published'];
 export const MISSING = ['skip', 'newest', 'random', 'fallback'];
 export const STARTS = ['ask', 'auto', 'after', 'queue'];
 export const FILLERS = ['ask', 'generated', 'music', 'stream', 'none'];
@@ -226,6 +228,7 @@ export function normalizeSource(raw) {
     folderName: kind === 'folder' ? text(src.folderName, 120) : '',
     mode: PICK_MODES.includes(src.mode) ? src.mode : 'new',
     dateOffset: clampInt(src.dateOffset, -30, 30, 0),
+    dateFrom: DATE_SOURCES.includes(src.dateFrom) ? src.dateFrom : 'title-first',
     count: clampInt(src.count, 1, 6, 1),
     advance: ADVANCES.includes(src.advance) ? src.advance : 'each',
     advanceEvery: clampInt(src.advanceEvery, 2, 50, 3),
@@ -484,12 +487,16 @@ export function parseFeed(xml) {
 // « December 1, 2026 ».
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const MONTHS_EN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+// Malgache (titres des émissions de Madagascar : « 05 Desambra 2026 »).
+const MONTHS_MG = ['janoary', 'febroary', 'martsa', 'aprily', 'mey', 'jona', 'jolay', 'aogositra', 'septambra', 'oktobra', 'novambra', 'desambra'];
 const monthIndex = (name) => {
   const n = String(name || '').toLowerCase().replace(/\.$/, '');
   if (n.length < 3) return -1;
   const fr = MONTHS.findIndex((m) => m.startsWith(n) || m.normalize('NFD').replace(/[\u0300-\u036f]/g, '').startsWith(n));
   if (fr >= 0) return fr;
-  return MONTHS_EN.findIndex((m) => m.startsWith(n));
+  const en = MONTHS_EN.findIndex((m) => m.startsWith(n));
+  if (en >= 0) return en;
+  return MONTHS_MG.findIndex((m) => m.startsWith(n));
 };
 export function dateInText(value, refYear = new Date().getFullYear()) {
   const s = String(value || '').toLowerCase();
@@ -509,9 +516,11 @@ export function dateInText(value, refYear = new Date().getFullYear()) {
     const v = m[1];
     return ok(+v.slice(0, 4), +v.slice(4, 6), +v.slice(6, 8)) || ok(+v.slice(4, 8), +v.slice(2, 4), +v.slice(0, 2));
   }
-  // « 1er décembre » sans année : l'année en cours.
-  m = s.match(/(?:^|\s)(\d{1,2})(?:er)?\s+([a-zéûè]{3,})(?:\s|$)/);
+  // Sans année : l'année en cours. « 1er décembre », « 5 déc. », « 05/12 ».
+  m = s.match(/(?:^|[\s(«"'-])(\d{1,2})(?:er)?\s+([a-zéûè]{3,})\.?(?=[\s,.;:!?)»"'-]|$)/);
   if (m && monthIndex(m[2]) >= 0) return ok(refYear, monthIndex(m[2]) + 1, +m[1]);
+  m = s.match(/(?:^|[^\d/.:-])(\d{1,2})\/(\d{1,2})(?![\d/.:])/);
+  if (m && +m[2] <= 12) return ok(refYear, +m[2], +m[1]);
   return null;
 }
 
@@ -521,7 +530,7 @@ export function numberInText(value) {
   const s = String(value || '').toLowerCase();
   let m = s.match(/s(\d{1,2})\s*e(\d{1,3})/);
   if (m) return +m[1] * 1000 + +m[2];
-  m = s.match(/(?:épisode|episode|ép\.?|ep\.?|partie|part|chapitre|chapter|n°|no\.?|#|\be)\s*(\d{1,4})/);
+  m = s.match(/(?:fizarana(?:\s+faha-?)?|faha-|épisode|episode|ép\.?|ep\.?|partie|part|chapitre|chapter|n°|no\.?|#|\be)\s*(\d{1,4})/);
   if (m) return +m[1];
   m = s.match(/^\s*(\d{1,4})(?:\s*[-_.)]|\s)/);
   if (m && !dateInText(s)) return +m[1];
@@ -587,7 +596,25 @@ export function addDays(dayYmd, n) {
   return ymd(new Date(y, m - 1, d + n));
 }
 
-const dateOf = (i) => dateInText(i.title) || (i.published ? ymd(new Date(i.published)) : null);
+// Dates d'un épisode : celle écrite dans son titre, celle de sa publication.
+export const itemDates = (i) => ({
+  title: dateInText(i.title),
+  published: i.published ? ymd(new Date(i.published)) : null,
+});
+
+// Correspondance avec la date cherchée, selon la priorité choisie : 2 = par la
+// source prioritaire, 1 = par l'autre (repli), 0 = non. Un titre qui porte une
+// AUTRE date n'écarte pas un épisode publié le jour même (date mal lue, titre
+// qui annonce la date suivante…) : il passe simplement après.
+export function dateScore(item, target, from = 'title-first') {
+  const { title, published } = itemDates(item);
+  const t = title === target;
+  const p = published === target;
+  if (from === 'title') return t ? 2 : 0;
+  if (from === 'published') return p ? 2 : 0;
+  if (from === 'published-first') return p ? 2 : t ? 1 : 0;
+  return t ? 2 : p ? 1 : 0;
+}
 
 // Choisit le(s) élément(s) d'un passage. `items` : candidats déjà filtrés,
 // chacun { key, title, url?, published, … }. `day` : AAAA-MM-JJ du passage.
@@ -619,10 +646,12 @@ export function pickItems(items, source, memoryIn, day, { rand = Math.random, fi
   switch (source.mode) {
     case 'date': {
       const target = addDays(day, source.dateOffset || 0);
-      // La date écrite dans le titre prime sur la date de publication (un
-      // extrait publié le même jour n'est pas « le journal du jour »).
-      const titled = list.filter((i) => dateInText(i.title) === target);
-      picks = titled.length ? titled.sort(byNewest) : list.filter((i) => !dateInText(i.title) && dateOf(i) === target).sort(byNewest);
+      const from = source.dateFrom || 'title-first';
+      picks = list
+        .map((i) => ({ i, score: dateScore(i, target, from) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || byNewest(a.i, b.i))
+        .map((x) => x.i);
       break;
     }
     case 'sequence':
@@ -859,3 +888,53 @@ export const megabytes = (b) => {
   const mb = (b || 0) / 1048576;
   return mb >= 1024 ? `${(mb / 1024).toFixed(1).replace('.', ',')} Go` : `${Math.round(mb)} Mo`;
 };
+
+// ── YouTube : dates de publication par le flux RSS ───────────────────────────
+// yt-dlp liste une chaîne « à plat », sans dates. Le flux RSS public de la
+// chaîne (ou de la playlist) les donne pour ses 15 dernières vidéos.
+export function youtubeVideoId(url) {
+  const m = String(url || '').match(/(?:[?&]v=|\/shorts\/|youtu\.be\/|\/live\/|\/embed\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+export function isYoutube(url) {
+  try {
+    return /(^|\.)(youtube\.com|youtu\.be)$/.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Adresse du flux sans rien télécharger : playlist ou identifiant de chaîne.
+export function youtubeFeedUrl(url) {
+  try {
+    const u = new URL(url);
+    const list = u.searchParams.get('list');
+    if (list && /^[\w-]{10,}$/.test(list)) return `https://www.youtube.com/feeds/videos.xml?playlist_id=${list}`;
+    const m = u.pathname.match(/\/channel\/(UC[\w-]{22})/);
+    if (m) return `https://www.youtube.com/feeds/videos.xml?channel_id=${m[1]}`;
+  } catch {
+    /* adresse illisible */
+  }
+  return null;
+}
+
+// Dans la page d'une chaîne (@nom) : le lien RSS qu'elle annonce.
+export function youtubeFeedFromHtml(html) {
+  const s = String(html || '');
+  const link = s.match(/<link[^>]+type="application\/rss\+xml"[^>]+href="(https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?[^"]+)"/);
+  if (link) return link[1].replace(/&amp;/g, '&');
+  const id = s.match(/"(?:channelId|externalId)":"(UC[\w-]{22})"/);
+  return id ? `https://www.youtube.com/feeds/videos.xml?channel_id=${id[1]}` : null;
+}
+
+// Flux RSS (Atom) de YouTube → [{ id, published, title }].
+export function parseYoutubeFeed(xml) {
+  const out = [];
+  for (const block of String(xml || '').match(/<entry[\s>][\s\S]*?<\/entry>/gi) || []) {
+    const id = (block.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1];
+    const published = Date.parse((block.match(/<published>([^<]+)<\/published>/) || [])[1] || '');
+    if (id && Number.isFinite(published)) out.push({ id, published, title: tag(block, 'title') });
+  }
+  return out;
+}

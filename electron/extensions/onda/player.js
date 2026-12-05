@@ -418,7 +418,7 @@ export async function playOccurrence(occ, opts = {}) {
     return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: occ.at + show.duration * 60000, occKey: occ.key, showId: show.id }, opts);
   }
   let ids = (occ.episodes || []).filter((id) => engine.episodeById(id)?.status === 'ready');
-  if (!ids.length) ids = state.episodes.filter((e) => e.occ === occ.key && e.status === 'ready').map((e) => e.id);
+  if (!ids.length) ids = state.episodes.filter((e) => (e.occ === occ.key || e.alsoOcc?.includes(occ.key)) && e.status === 'ready').map((e) => e.id);
   if (!ids.length) {
     publish({ error: `Récupération de « ${show.name} »…` });
     const eps = await engine.prepare(show, occ, { final: true }).catch(() => []);
