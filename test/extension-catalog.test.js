@@ -110,7 +110,7 @@ test('isSafeCatalogFile : un nom d\'archive, pas un chemin', () => {
 });
 
 test('normalizeCatalogEntry : une entrée sans empreinte est refusée', () => {
-  assert.deepEqual(normalizeCatalogEntry(VALID), VALID);
+  assert.deepEqual(normalizeCatalogEntry(VALID), { ...VALID, formerNames: [] });
   // L'empreinte est la seule chose qui distingue l'archive publiée d'une
   // archive substituée : sans elle, pas d'installation.
   assert.equal(normalizeCatalogEntry({ ...VALID, sha256: undefined }), null);

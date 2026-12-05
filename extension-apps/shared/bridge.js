@@ -72,8 +72,11 @@ if (inOrbit) {
       const root = document.documentElement;
       root.setAttribute('data-theme', ev.mode === 'light' ? 'light' : 'dark');
       for (const [name, value] of Object.entries(ev.vars || {})) {
-        if (/^[a-z-]{2,30}$/.test(name) && /^[\d\s.]{5,20}$/.test(value)) root.style.setProperty(`--${name}`, value);
+        if (/^[a-z0-9-]{2,40}$/.test(name) && /^[\w\s.,%#()/-]{1,80}$/.test(String(value)) && !/url\(/i.test(value)) root.style.setProperty(`--${name}`, value);
       }
+      // Taille de base d'Orbit (police + échelle de l'interface) : tout le
+      // Tailwind de l'app (rem) se met à la même échelle qu'Orbit.
+      if (/^\d{1,2}(\.\d+)?px$/.test(String(ev.fontSize || ''))) root.style.fontSize = ev.fontSize;
     } else if (ev.type === 'ipc') {
       for (const fn of listeners.get(ev.channel) || []) fn(ev.payload);
     } else if (ev.type === 'restored') {
@@ -114,13 +117,25 @@ export function trackOverlayHits() {
   let hover = false;
   let pressed = false;
   let hits = [];
+  // Un élément fixe (le dock), et tout ce qui déborde de lui : le panneau
+  // d'un dock est souvent positionné DANS la pastille, mais s'affiche bien
+  // au-delà — sans lui, Orbit reprenait la souris et le panneau était inerte.
+  const visible = (el) => {
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && Number(cs.opacity) !== 0;
+  };
   const collect = () => {
     const out = [];
+    const inside = (r, box) => r.left >= box.left - 1 && r.top >= box.top - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1;
     for (const el of document.querySelectorAll('#root *')) {
-      const cs = getComputedStyle(el);
-      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none' || Number(cs.opacity) === 0) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+      if (getComputedStyle(el).position !== 'fixed' || !visible(el)) continue;
+      const box = el.getBoundingClientRect();
+      const add = (r) => r.width > 0 && r.height > 0 && out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+      add(box);
+      for (const child of el.querySelectorAll('*')) {
+        const r = child.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && !inside(r, box) && visible(child) && !out.some((o) => r.left >= o.x - 1 && r.top >= o.y - 1 && r.right <= o.x + o.w + 1 && r.bottom <= o.y + o.h + 1)) add(r);
+      }
     }
     return out;
   };

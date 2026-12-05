@@ -9349,6 +9349,17 @@ async function installExtensionFromZip(zipPath) {
     }
     pruneStaleInstallDirs(extRoot, { keep: keepDirs });
     const targetDir = path.join(extRoot, `zip-${extensionDirSlug(extName)}`);
+    // Anciens noms (extension renommée) : la version installée sous l'un
+    // d'eux est remplacée, pas doublée.
+    let formerNames = [];
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(tempDir, 'manifest.json'), 'utf8'));
+      formerNames = (Array.isArray(m.orbit?.formerNames) ? m.orbit.formerNames : []).map(String).slice(0, 5);
+    } catch {
+      /* manifeste déjà validé plus haut */
+    }
+    const sameName = (n) => n === extName || formerNames.includes(n);
+    const formerDirs = [];
 
     // Ancien ID de l'extension dans chaque session, mémorisé avant déchargement.
     const previousIds = new Map();
@@ -9360,7 +9371,8 @@ async function installExtensionFromZip(zipPath) {
             ? ses.extensions.getAllExtensions()
             : ses.getAllExtensions();
         for (const loaded of getAll()) {
-          if (loaded.name === extName) {
+          if (sameName(loaded.name)) {
+            if (loaded.name !== extName && loaded.path && loaded.path !== targetDir) formerDirs.push(loaded.path);
             previousIds.set(partition, loaded.id);
             sesExtensions(ses).removeExtension(loaded.id);
             loadedPerPartition.get(partition)?.delete(loaded.id);
@@ -9411,12 +9423,17 @@ async function installExtensionFromZip(zipPath) {
 
     // Le dossier de sauvegarde ne sert plus : la nouvelle version est chargée.
     discardDirectory(backupDir);
+    // Dossier de l'ancienne version, installée sous un ancien nom.
+    for (const dir of new Set(formerDirs)) {
+      if (path.resolve(dir).startsWith(path.resolve(extRoot) + path.sep)) discardDirectory(dir);
+    }
     console.log('[orbit] extension chargée:', ext.name, 'id:', ext.id);
     return {
       success: true,
       extension: {
         id: ext.id,
         name: ext.name,
+        formerNames,
         version: ext.version,
         path: targetDir,
         managed: false,

@@ -7,7 +7,7 @@ import { appPartition } from '../lib/session';
 import { reloadUrlFor } from '../lib/urls';
 import { useT } from '../lib/i18n';
 import { loadExtensionInfo, clearExtensionInfoCache } from '../lib/extensionInfo';
-import { bundledInstallState, isCompatibleWithOrbit, compareExtensionVersions } from '../lib/extensionCatalog';
+import { bundledInstallState, isCompatibleWithOrbit, compareExtensionVersions, sameExtension } from '../lib/extensionCatalog';
 import { NATIVE_APP_KINDS, openNativeApp, openExtensionApp } from '../lib/nativeApps';
 import { useExtensionApps } from '../lib/extensionAppsStore';
 
@@ -455,10 +455,14 @@ export default function Extensions({ onClose }) {
       // ID seul ne suffit pas : Electron dérive l'ID des extensions non packagées
       // du DOSSIER — réinstaller un ZIP dans un nouveau dossier donne un nouvel
       // ID, et l'ancienne version continuerait de tourner à côté.
-      const sameExt = (a, b) => a.id === b.id || (a.name && b.name && a.name === b.name);
-      const existing = extensions.find((e) => sameExt(e, ext));
-      const nextList = existing
-        ? extensions.map((e) => (sameExt(e, ext) ? { ...e, ...ext, enabled: e.enabled !== false } : e))
+      // Même id, même nom, ou ancien nom (« Sticky Notes » → « Notes ») : la
+      // nouvelle version REMPLACE, et une seule entrée reste.
+      const existing = extensions.filter((e) => sameExtension(e, ext));
+      const nextList = existing.length
+        ? [
+            ...extensions.filter((e) => !sameExtension(e, ext)),
+            { ...existing[0], ...ext, enabled: existing.some((e) => e.enabled !== false) },
+          ]
         : [...extensions, { ...ext, enabled: true }];
       await applyExtensions(nextList, { reload: true });
   };

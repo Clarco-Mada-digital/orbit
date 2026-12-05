@@ -4,6 +4,13 @@
 @source "../../src";
 @source "..";
 
+/* Base d'Orbit par défaut (14 px) : sans elle, une page d'extension prend
+   16 px et tout y est plus grand qu'ailleurs. Orbit envoie ensuite la vraie
+   valeur (réglages Police / Échelle) avec le thème. */
+html {
+  font-size: 14px;
+}
+
 html,
 body,
 #root {

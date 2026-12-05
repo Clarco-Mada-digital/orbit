@@ -145,3 +145,14 @@ test('surface flottante : permission explicite, zones raisonnables', async () =>
   assert.ok(hitsAllowed([{ x: 0, y: 0, w: 300, h: 400 }], 1600, 900));
   assert.ok(!hitsAllowed([{ x: 0, y: 0, w: 1600, h: 900 }], 1600, 900));
 });
+
+test('extension renommée : reconnue sous son ancien nom (Sticky Notes → Notes)', async () => {
+  const { bundledInstallState, sameExtension, normalizeCatalogEntry } = await import('../src/lib/extensionCatalog.js');
+  const notes = normalizeCatalogEntry({ file: 'sticky-notes.zip', name: 'Notes', formerNames: ['Sticky Notes', 'Notes', ''], version: '2.0.1', size: 10, sha256: 'a'.repeat(64) });
+  assert.deepEqual(notes.formerNames, ['Sticky Notes']);
+  // Ancienne installation : mise à jour proposée (et automatique), pas une 2e copie.
+  assert.deepEqual(bundledInstallState(notes, [{ name: 'Sticky Notes', version: '1.2.0' }]), { state: 'update', installedVersion: '1.2.0' });
+  assert.ok(sameExtension({ name: 'Sticky Notes', id: 'x' }, { name: 'Notes', formerNames: ['Sticky Notes'], id: 'y' }));
+  assert.ok(!sameExtension({ name: 'Onda' }, { name: 'Notes', formerNames: ['Sticky Notes'] }));
+  assert.equal(planExtensionUpdates([notes], [{ name: 'Sticky Notes', version: '1.2.0' }], '1.25.0').length, 1);
+});

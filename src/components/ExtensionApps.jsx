@@ -24,7 +24,18 @@ function readTheme() {
   const css = getComputedStyle(root);
   const vars = {};
   for (const name of THEME_VARS) vars[name] = css.getPropertyValue(`--${name}`).trim();
-  return { type: 'theme', mode: root.getAttribute('data-theme') === 'light' ? 'light' : 'dark', vars };
+  // Réglages d'apparence posés sur <html> (arrondis, densité…) : l'app les
+  // reprend pour ressembler à Orbit.
+  for (const prop of Array.from(root.style)) {
+    if (prop.startsWith('--') && Object.keys(vars).length < 60) vars[prop.slice(2)] = root.style.getPropertyValue(prop).trim();
+  }
+  return {
+    type: 'theme',
+    mode: root.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+    vars,
+    // Taille de base (police + échelle de l'interface d'Orbit).
+    fontSize: css.fontSize,
+  };
 }
 
 function AppPage({ app, visible }) {

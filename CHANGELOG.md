@@ -8,6 +8,21 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.1] — 2026-12-05
+
+### Corrigé
+- Extension renommée (« Sticky Notes » devenue « Notes ») : elle est
+  reconnue sous son ancien nom, mise à jour au lieu d'être installée une
+  seconde fois. Une extension déclare ses anciens noms (`orbit.formerNames`).
+- Apps d'extension à la même échelle qu'Orbit : la taille de base (Police,
+  Échelle de l'interface) et les réglages d'apparence leur sont transmis.
+- Surface flottante : le panneau qui s'ouvre depuis une pastille (dock du
+  Téléphone) reçoit bien la souris.
+
+### Sécurité
+- Fichiers servis aux apps d'extension : CORS limité à l'origine de l'app
+  propriétaire.
+
 ## [1.25.0] — 2026-12-04
 
 ### Ajouté

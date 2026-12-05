@@ -119,6 +119,8 @@ function writeCatalog() {
         version: manifest.version,
         description: manifest.description || '',
         nativeApp: manifest.orbit?.nativeApp || null,
+        // Anciens noms : l'extension installée sous l'un d'eux est reconnue.
+        formerNames: Array.isArray(manifest.orbit?.formerNames) ? manifest.orbit.formerNames.slice(0, 5) : [],
         minOrbitVersion: manifest.orbit?.minOrbitVersion || null,
         size: bytes.length,
         // Empreinte OBLIGATOIRE côté application : les archives ne voyagent

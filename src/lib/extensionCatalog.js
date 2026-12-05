@@ -52,10 +52,27 @@ export function compareExtensionVersions(a, b) {
 // Le rapprochement se fait par nom : l'identifiant d'une extension non
 // empaquetée est dérivé du dossier d'extraction, il change à chaque
 // installation et ne peut donc pas servir de repère.
+// Une extension renommée déclare ses anciens noms (`orbit.formerNames`) :
+// installée sous l'ancien, elle est reconnue sous le nouveau (« Sticky
+// Notes » → « Notes »). Sans ça, le catalogue en proposait une seconde copie
+// et l'ancienne ne recevait jamais de mise à jour.
+export function namesOf(item) {
+  return [item?.name, ...(Array.isArray(item?.formerNames) ? item.formerNames : [])].filter(Boolean).map(String);
+}
+
+// Deux entrées désignent-elles la même extension ? (même id, ou un nom en
+// commun, anciens noms compris)
+export function sameExtension(a, b) {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const names = new Set(namesOf(a));
+  return namesOf(b).some((n) => names.has(n));
+}
+
 export function bundledInstallState(item, installed = []) {
-  const name = String(item?.name || '');
+  const names = new Set(namesOf(item));
   const match = (Array.isArray(installed) ? installed : []).find(
-    (candidate) => candidate?.name && candidate.name === name
+    (candidate) => candidate?.name && names.has(candidate.name)
   );
   if (!match) return { state: 'install', installedVersion: null };
   const installedVersion = match.version || null;
@@ -126,9 +143,14 @@ export function normalizeCatalogEntry(raw) {
   // installable), jamais une raison d'écarter l'extension.
   const min = String(raw.minOrbitVersion || '').trim();
   const minOrbitVersion = /^\d+(\.\d+){0,2}$/.test(min) ? min : null;
+  const formerNames = (Array.isArray(raw.formerNames) ? raw.formerNames : [])
+    .map((n) => String(n || '').replace(/\s+/g, ' ').trim())
+    .filter((n) => n && n.length <= 100 && n !== name)
+    .slice(0, 5);
   return {
     file,
     name,
+    formerNames,
     version,
     description: String(raw.description || '').replace(/\s+/g, ' ').trim().slice(0, 500),
     nativeApp,

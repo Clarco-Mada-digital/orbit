@@ -11,7 +11,7 @@
 import { useStore } from '../stores/useStore';
 import { useExtensionApps } from './extensionAppsStore';
 import { clearExtensionInfoCache } from './extensionInfo';
-import { planExtensionUpdates, compareExtensionVersions, AUTO_UPDATE_EVERY_MS } from './extensionCatalog';
+import { planExtensionUpdates, compareExtensionVersions, sameExtension, AUTO_UPDATE_EVERY_MS } from './extensionCatalog';
 
 let running = false;
 
@@ -60,9 +60,12 @@ export async function checkExtensionUpdates({ force = false } = {}) {
         continue;
       }
       const ext = res.extension;
-      const same = (a) => a.id === ext.id || (a.name && a.name === ext.name);
       const list = useStore.getState().extensions;
-      await applyList(list.map((e) => (same(e) ? { ...e, ...ext, enabled: e.enabled !== false } : e)));
+      const old = list.filter((e) => sameExtension(e, ext));
+      await applyList([
+        ...list.filter((e) => !sameExtension(e, ext)),
+        { ...(old[0] || {}), ...ext, enabled: old.length ? old.some((e) => e.enabled !== false) : true },
+      ]);
       done.push({ name: entry.name, version: entry.version });
     }
   } catch (err) {
