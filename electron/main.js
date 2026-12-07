@@ -848,6 +848,39 @@ handleFromUi('extapps:command', (_e, { appId, command, args, origin, context } =
 );
 handleFromUi('extapps:list', () => extensionApps.list());
 
+// Surfaces flottantes (dock du Téléphone, carte d'Air Focus…) : quand le
+// curseur est au-dessus d'une page web, l'interface d'Orbit ne reçoit AUCUN
+// mouvement (ils vont au processus de la page) et ne peut donc pas savoir
+// qu'il entre dans une zone cliquable — le clic tombait sur la page derrière.
+// Tant qu'une surface déclare des zones, on lit le curseur ici (25 fois par
+// seconde, seulement s'il a bougé ou si l'interface le redemande).
+let overlayCursorTimer = null;
+let overlayCursorLast = '';
+function stopOverlayCursor() {
+  clearInterval(overlayCursorTimer);
+  overlayCursorTimer = null;
+  overlayCursorLast = '';
+}
+handleFromUi('extapps:trackCursor', (_e, on) => {
+  stopOverlayCursor();
+  if (on !== true) return true;
+  overlayCursorTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return stopOverlayCursor();
+    if (!mainWindow.isVisible() || mainWindow.isMinimized()) return;
+    const p = screen.getCursorScreenPoint();
+    const b = mainWindow.getContentBounds();
+    if (p.x < b.x || p.y < b.y || p.x >= b.x + b.width || p.y >= b.y + b.height) return;
+    const zoom = mainWindow.webContents.getZoomFactor() || 1;
+    const x = Math.round((p.x - b.x) / zoom);
+    const y = Math.round((p.y - b.y) / zoom);
+    const key = `${x},${y}`;
+    if (key === overlayCursorLast) return;
+    overlayCursorLast = key;
+    mainWindow.webContents.send('extapps:cursor', { x, y });
+  }, 40);
+  return true;
+});
+
 // Clic droit : entrée déclarée par une app (« Onda — écouter plus tard »…).
 function runAppContextItem(item, params, wc) {
   const url = item.kind === 'link' ? params.linkURL : wc?.getURL?.() || params.pageURL;

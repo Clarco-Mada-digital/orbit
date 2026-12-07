@@ -18,6 +18,11 @@ La plus récente en premier.
   Échelle de l'interface) et les réglages d'apparence leur sont transmis.
 - Surface flottante : le panneau qui s'ouvre depuis une pastille (dock du
   Téléphone) reçoit bien la souris.
+- Surfaces flottantes au-dessus d'une page web (dock du Téléphone, carte
+  d'Air Focus…) : le clic tombait sur la page derrière, Orbit ne voyant pas
+  la souris au-dessus d'un site. La position du curseur est désormais suivie
+  tant qu'une surface a des zones cliquables, et une carte apparue sous un
+  curseur immobile est cliquable tout de suite.
 
 ### Sécurité
 - Fichiers servis aux apps d'extension : CORS limité à l'origine de l'app

@@ -220,16 +220,30 @@ function setOverlayInteractive(appId, on) {
   if (wv && wv.style.pointerEvents !== (on ? 'auto' : 'none')) wv.style.pointerEvents = on ? 'auto' : 'none';
 }
 
+// La souris entre dans une zone déclarée : la surface la prend. Elle en
+// ressort : la page de l'app le dit (`hover: false`), Orbit reprend la main.
+let lastCursor = null;
+function cursorAt(x, y) {
+  lastCursor = { x, y };
+  for (const [appId, hits] of overlayHits) if (pointInHits(hits, x, y)) setOverlayInteractive(appId, true);
+}
+
+// Au-dessus d'une page web, `mousemove` n'arrive pas ici : le processus
+// principal donne alors la position du curseur, tant qu'une surface a des
+// zones (voir extapps:trackCursor).
+let cursorTracking = false;
+function syncCursorTracking() {
+  const want = [...overlayHits.values()].some((h) => h.length > 0);
+  if (want === cursorTracking) return;
+  cursorTracking = want;
+  window.electronAPI?.extApps?.trackCursor?.(want);
+}
+
 if (typeof document !== 'undefined') {
-  // La souris entre dans une zone déclarée : la surface la prend. Elle en
-  // ressort : la page de l'app le dit (`hover: false`), Orbit reprend la main.
-  document.addEventListener(
-    'mousemove',
-    (e) => {
-      for (const [appId, hits] of overlayHits) if (pointInHits(hits, e.clientX, e.clientY)) setOverlayInteractive(appId, true);
-    },
-    { passive: true, capture: true },
-  );
+  document.addEventListener('mousemove', (e) => cursorAt(e.clientX, e.clientY), { passive: true, capture: true });
+  window.electronAPI?.extApps?.onCursor?.((p) => {
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) cursorAt(p.x, p.y);
+  });
 }
 
 function AppOverlay({ app }) {
@@ -272,6 +286,7 @@ function AppOverlay({ app }) {
       clearInterval(layoutTimer);
       overlayEls.delete(app.id);
       overlayHits.delete(app.id);
+      syncCursorTracking();
     };
   }, [app.id]);
   return (
@@ -321,6 +336,10 @@ export default function ExtensionAppsHost() {
         const hits = hitsAllowed(ev.hits, window.innerWidth, window.innerHeight) ? ev.hits || [] : [];
         overlayHits.set(ev.appId, hits);
         setOverlayInteractive(ev.appId, ev.hover === true && hits.length > 0);
+        syncCursorTracking();
+        // Une zone qui apparaît sous un curseur immobile (carte d'Air Focus) :
+        // aucun mouvement ne viendra, on vérifie la dernière position connue.
+        if (lastCursor && pointInHits(hits, lastCursor.x, lastCursor.y)) setOverlayInteractive(ev.appId, true);
       }
       else if (ev.type === 'prompt') {
         if (ev.clear) st.removePrompt(ev.appId, ev.clear);

@@ -446,6 +446,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ZIP ; l'interface les affiche et leur transmet des commandes.
   extApps: {
     list: () => ipcRenderer.invoke('extapps:list'),
+    // Position du curseur au-dessus des pages web (surfaces flottantes).
+    trackCursor: (on) => ipcRenderer.invoke('extapps:trackCursor', on === true),
+    onCursor: (callback) => {
+      const listener = (_event, p) => callback(p);
+      ipcRenderer.on('extapps:cursor', listener);
+      return () => ipcRenderer.removeListener('extapps:cursor', listener);
+    },
     command: (appId, command, { args, origin, context } = {}) =>
       ipcRenderer.invoke('extapps:command', { appId, command, args, origin, context }),
     onEvent: (callback) => {
