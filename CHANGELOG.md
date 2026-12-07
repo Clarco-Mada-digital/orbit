@@ -8,7 +8,7 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
-## [1.25.1] — 2026-12-05
+## [1.25.1] — 2026-12-07
 
 ### Corrigé
 - Extension renommée (« Sticky Notes » devenue « Notes ») : elle est
