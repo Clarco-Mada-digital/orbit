@@ -92,7 +92,11 @@ function sanitize(raw, base = DEFAULT_CFG) {
     lastBoost: typeof src.lastBoost === 'string' && /^[a-z0-9-]{1,40}$/.test(src.lastBoost) ? src.lastBoost : base.lastBoost,
   };
 }
-let cfg = sanitize(null);
+// Le lecteur (engine.js) garde une référence à CET objet : on le met à jour
+// sur place, jamais `cfg = …` — sinon il lirait les anciens niveaux et le
+// mixage ne changerait rien au son.
+const cfg = sanitize(null);
+const applyCfg = (raw) => Object.assign(cfg, sanitize(raw, cfg));
 const saveCfg = () => storage.set('hostConfig', cfg);
 
 // ── « Ma musique » : un dossier choisi par l'utilisateur ────────────────────
@@ -129,6 +133,8 @@ let engine = null;
 let state = { playing: false };
 let endTimer = null;
 let dndMine = false;
+// Le mini-lecteur d'Air Focus est affiché : Orbit n'ajoute pas sa pastille.
+let panelMini = false;
 
 const publicState = () => ({
   playing: state.playing,
@@ -149,7 +155,7 @@ function emit() {
   // Pour les autres apps (Onda attend la fin d'un Boost) et le mini-lecteur.
   call('focus', 'publish', { state: publicState() });
   call('app', 'setStatus', {
-    status: state.playing
+    status: state.playing && !panelMini
       ? { title: state.name || 'Air Focus', subtitle: `Boost · ${state.hz} Hz`, playing: true, actions: [{ id: 'stop', label: 'Arrêter', icon: 'stop' }, { id: 'toggle', label: 'Panneau', icon: 'open' }] }
       : null,
   });
@@ -201,7 +207,7 @@ function scheduleEnd() {
 }
 
 async function play({ boostId, name, band, hz, ambient, music, endAt, config, counted = true }) {
-  if (config) cfg = sanitize(config, cfg);
+  if (config) applyCfg(config);
   if (!engine) engine = globalThis.AirFocusEngine.create(cfg, { ownMusic });
   const boost = LIB.boostById(boostId);
   const ok = await engine.start({
@@ -303,14 +309,20 @@ async function onPanelMessage(event) {
     case 'stop':
       stopBoost(msg.fade);
       break;
+    case 'mini':
+      if (panelMini !== (msg.visible === true)) {
+        panelMini = msg.visible === true;
+        emit();
+      }
+      break;
     case 'config':
-      cfg = sanitize(msg.config, cfg);
+      applyCfg(msg.config);
       saveCfg();
       engine?.setLevels();
       if (state.playing) applyFocusEffects();
       break;
     case 'beat':
-      if (msg.config) cfg = sanitize(msg.config, cfg);
+      if (msg.config) applyCfg(msg.config);
       if (state.playing && engine) {
         const hz = Math.min(40, Math.max(1, Number(msg.hz) || state.hz));
         engine.startBinaural(hz);
@@ -434,7 +446,7 @@ async function onCommand(ev) {
   });
   call('app', 'hello');
   await loadStore();
-  cfg = sanitize(store.hostConfig);
+  Object.assign(cfg, sanitize(store.hostConfig));
   document.documentElement.addEventListener('orbit:airfocus-out', onPanelMessage);
   let idle = 0;
   setInterval(async () => {

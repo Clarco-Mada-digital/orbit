@@ -580,6 +580,14 @@
     return [id].concat(current).slice(0, MAX_RECENT);
   }
 
+  function normalizeMiniPos(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var right = Number(raw.right);
+    var bottom = Number(raw.bottom);
+    if (!isFinite(right) || !isFinite(bottom)) return null;
+    return { right: Math.round(clamp(right, 0, 10000)), bottom: Math.round(clamp(bottom, 0, 10000)) };
+  }
+
   function normalizeConfig(raw) {
     var source = raw && typeof raw === 'object' ? raw : {};
     var levels = source.levels && typeof source.levels === 'object' ? source.levels : {};
@@ -594,6 +602,8 @@
       voice: source.voice !== false,
       reduceMotion: source.reduceMotion === true,
       miniPlayer: source.miniPlayer !== false,
+      // Position du mini-lecteur déplacé : distance aux bords droit et bas.
+      miniPos: normalizeMiniPos(source.miniPos),
       masterVolume: clamp(source.masterVolume ?? DEFAULTS.masterVolume, 0, 1),
       levels: {
         binaural: clamp(levels.binaural ?? DEFAULTS.levels.binaural, 0, 1),

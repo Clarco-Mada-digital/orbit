@@ -259,3 +259,18 @@ test('accords : conduite des voix sans seconde mineure', () => {
   const center = (arr) => arr.reduce((s, n) => s + n, 0) / arr.length;
   assert.ok(Math.abs(center(next) - center(v)) <= 4, 'les voix restent proches');
 });
+
+test('mini-lecteur : position déplacée gardée, bornée, ou absente', () => {
+  assert.equal(LIB.normalizeConfig({}).miniPos, null);
+  assert.deepEqual(LIB.normalizeConfig({ miniPos: { right: 120.4, bottom: 300 } }).miniPos, { right: 120, bottom: 300 });
+  assert.deepEqual(LIB.normalizeConfig({ miniPos: { right: -5, bottom: 99999 } }).miniPos, { right: 0, bottom: 10000 });
+  assert.equal(LIB.normalizeConfig({ miniPos: { right: 'x', bottom: 3 } }).miniPos, null);
+});
+
+test('surface Air Focus : le mixage agit sur le lecteur en cours (même objet de réglages)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../electron/extensions/air-focus/orbit-host.js', import.meta.url), 'utf8');
+  // Le lecteur garde une référence à `cfg` : la remplacer rendait le mixage sans effet.
+  assert.doesNotMatch(src, /(?<!const )\bcfg\s*=\s*sanitize\(/);
+  assert.match(src, /const cfg = sanitize\(null\)/);
+});

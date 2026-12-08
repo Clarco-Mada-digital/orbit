@@ -144,6 +144,11 @@
     return Number(cfg.customHz) || currentBoost().hz;
   }
 
+  // Fréquence affichée : celle qui joue, sinon celle choisie.
+  function shownHz() {
+    return playback.playing && Number(playback.hz) ? Number(playback.hz) : customHz();
+  }
+
   // ── Icônes ────────────────────────────────────────────────────────────────
   const I = {
     waves:
@@ -584,6 +589,9 @@
       border: 1px solid rgba(94, 234, 212, 0.28); border-radius: 14px;
       box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); animation: af-in 0.2s ease-out; max-width: 300px;
     }
+    .mini { cursor: grab; touch-action: none; user-select: none; }
+    .mini.dragging { cursor: grabbing; animation: none; }
+    .mini .iconbtn { cursor: pointer; }
     .mini-dot { width: 8px; height: 8px; border-radius: 50%; background: #5eead4; box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.5); animation: af-pulse 2s infinite; flex-shrink: 0; }
     @keyframes af-pulse { 70% { box-shadow: 0 0 0 7px rgba(94, 234, 212, 0); } 100% { box-shadow: 0 0 0 0 rgba(94, 234, 212, 0); } }
     .mini-info { min-width: 0; flex: 1; }
@@ -770,7 +778,7 @@
   // ── Vue Boosts ────────────────────────────────────────────────────────────
   function renderBoosts() {
     const boost = currentBoost();
-    const hz = customHz();
+    const hz = shownHz();
     const band = bandOf(boost);
     const clock = playback.playing
       ? playback.endAt
@@ -1482,15 +1490,77 @@ ${renderOrbitSettings()}
   }
 
   // ── Mini-lecteur ──────────────────────────────────────────────────────────
+  // Déplaçable à la souris (ce qu'il cache en bas de l'écran reste
+  // accessible) ; sa place est gardée, ramenée dans la fenêtre si elle a
+  // rétréci. Double-clic : retour au coin.
+  const MINI_MARGIN = 16;
+  function placeMini() {
+    const pos = cfg.miniPos;
+    const w = ui.mini.offsetWidth || 240;
+    const h = ui.mini.offsetHeight || 48;
+    const maxRight = Math.max(0, window.innerWidth - w);
+    const maxBottom = Math.max(0, window.innerHeight - h);
+    ui.mini.style.right = `${Math.min(maxRight, pos ? pos.right : MINI_MARGIN)}px`;
+    ui.mini.style.bottom = `${Math.min(maxBottom, pos ? pos.bottom : MINI_MARGIN)}px`;
+  }
+
+  function bindMiniDrag() {
+    let drag = null;
+    ui.mini.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.target.closest('button')) return;
+      const r = ui.mini.getBoundingClientRect();
+      drag = { dx: event.clientX - r.left, dy: event.clientY - r.top, w: r.width, h: r.height, moved: false };
+      ui.mini.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    ui.mini.addEventListener('pointermove', (event) => {
+      if (!drag) return;
+      drag.moved = true;
+      ui.mini.classList.add('dragging');
+      const left = Math.min(Math.max(0, event.clientX - drag.dx), window.innerWidth - drag.w);
+      const top = Math.min(Math.max(0, event.clientY - drag.dy), window.innerHeight - drag.h);
+      cfg.miniPos = { right: Math.round(window.innerWidth - left - drag.w), bottom: Math.round(window.innerHeight - top - drag.h) };
+      placeMini();
+    });
+    const end = (event) => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      ui.mini.classList.remove('dragging');
+      try {
+        ui.mini.releasePointerCapture(event.pointerId);
+      } catch {
+        /* déjà relâché */
+      }
+      if (moved) saveConfig();
+    };
+    ui.mini.addEventListener('pointerup', end);
+    ui.mini.addEventListener('pointercancel', end);
+    ui.mini.addEventListener('dblclick', (event) => {
+      if (event.target.closest('button')) return;
+      cfg.miniPos = null;
+      placeMini();
+      saveConfig();
+    });
+    window.addEventListener('resize', placeMini);
+  }
+
   function updateMini() {
     const visible = cfg.miniPlayer && playback.playing && !state.panelOpen;
+    // Orbit n'affiche pas sa propre pastille quand ce mini-lecteur est là :
+    // une seule barre en bas, pas deux.
+    if (visible !== state.miniVisible || state.miniSent === undefined) {
+      state.miniSent = visible;
+      bridgeSend('mini', { visible });
+    }
     state.miniVisible = visible;
     ui.mini.hidden = !visible;
+    placeMini();
     if (!visible) return;
     const boost = currentBoost();
     ui.miniName.textContent = boost.name;
     const clock = playback.endAt ? LIB.formatClock(Math.max(0, (playback.endAt - Date.now()) / 1000)) : '∞';
-    ui.miniSub.textContent = `${customHz()} Hz · ${clock}`;
+    ui.miniSub.textContent = `${shownHz()} Hz · ${clock}`;
     // argus-ignore SEC-INNERHTML : gabarit de l'extension — constantes, nombres, et textes extérieurs (noms de fichiers) passés par esc().
     ui.miniToggle.innerHTML = playback.playing ? I.pause : I.play;
   }
@@ -1514,7 +1584,7 @@ ${renderOrbitSettings()}
       const node = ui.view.querySelector('[data-clock]');
       if (node && state.panelOpen) node.textContent = clock;
       if (state.miniVisible) {
-        ui.miniSub.textContent = `${customHz()} Hz · ${clock}`;
+        ui.miniSub.textContent = `${shownHz()} Hz · ${clock}`;
       }
       if (state.panelOpen && !state.session) renderChrome();
     }
@@ -1857,6 +1927,7 @@ ${renderOrbitSettings()}
   shadow.getElementById('af-minimize').addEventListener('click', minimizePanel);
   shadow.getElementById('af-mini-toggle').addEventListener('click', togglePlayback);
   shadow.getElementById('af-mini-open').addEventListener('click', () => openPanel());
+  bindMiniDrag();
   shadow.getElementById('af-mini-stop').addEventListener('click', () => {
     stopPlayback();
     toast('Lecteur arrêté');
