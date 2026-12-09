@@ -82,13 +82,13 @@
     {
       "file": "orbit-phone.zip",
       "name": "Téléphone Orbit",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 144504,
-      "sha256": "714165d35cca1802291e73fff9f6d45f1aa946b8e6745f449bdd13bdc2507da7"
+      "size": 148811,
+      "sha256": "20bce4eb6c82bfd87a5f674df9fb6f2416b8070a6097bf543164ead91196f484"
     },
     {
       "file": "page-to-markdown.zip",
@@ -104,48 +104,48 @@
     {
       "file": "qr-code-generator.zip",
       "name": "QR Code Generator",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Génère un QR code de la page ou de tout texte/lien : clic sur l'extension dans la barre d'Orbit, menu contextuel ou Alt+Q. 100% local (aucune requête réseau), personnalisable (⚙️).",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.21.5",
-      "size": 17220,
-      "sha256": "2a780d5e4efe505189dea792e4ef6589256cc73579bb463c090de59a6b6104a1"
+      "size": 13659,
+      "sha256": "5f2c680e4855d6eb1eb1fac54d1287ec4442f4b10b223d2483116e62fac4dbc3"
     },
     {
       "file": "sticky-notes.zip",
       "name": "Notes",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
       "nativeApp": null,
       "formerNames": [
         "Sticky Notes"
       ],
       "minOrbitVersion": "1.25.0",
-      "size": 3325764,
-      "sha256": "5eea491e2960597dc1a0261b79552e1ca5706c1fed4ce2ec258cac237174aee2"
+      "size": 3322849,
+      "sha256": "dacdd05b0341c7061b0c2df6aebd1c725b52c734fb80187f2f96c6162ee6d9bd"
     },
     {
       "file": "text-snippets.zip",
       "name": "Text Snippets",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "description": "Abréviations extensibles : tapez ;email, ;addr, ;sig… puis Tab dans un champ. Champs de mot de passe exclus, réglages conservés lors des mises à jour. Configurable (⚙️).",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": null,
-      "size": 15666,
-      "sha256": "5601a7b78ecc022253a7f049a2a4838b3a02e02a54f12e9fb5388bd58dd35b3d"
+      "size": 12419,
+      "sha256": "0b1db4269d77dee0ab9b78a286d449afa087b56f9f313b2f24dbfa35033148b9"
     },
     {
       "file": "web-clipper.zip",
       "name": "Web Clipper",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Capture localement une sélection ou le contenu principal d’une page (clic sur l'extension dans la barre d'Orbit), puis retrouvez et exportez vos captures en Markdown.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.21.5",
-      "size": 7035,
-      "sha256": "89417fd7e1ef436a1b76acfb141aa26f3a869fe9e8e4a1adaa3ba80e25434c5f"
+      "size": 12914,
+      "sha256": "5e17ae942545fb346e6e9510442e33e27204251fc0ba34495bd54b293e6c4868"
     }
   ]
 }

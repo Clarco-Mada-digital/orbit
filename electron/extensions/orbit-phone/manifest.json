@@ -1,12 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Téléphone Orbit",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
   "icons": {
-    "128": "icon128.png"
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   },
   "orbit": {
     "minOrbitVersion": "1.25.0",

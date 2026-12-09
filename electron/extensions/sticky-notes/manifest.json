@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Notes",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
   "icons": {
     "16": "icons/icon16.png",
