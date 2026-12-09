@@ -18,7 +18,10 @@ et quand ; Onda le récupère à l’avance et le joue à l’heure.
   l’ordinateur (lu sur place), radio en direct.
 - **Vidéo** : option par émission pour récupérer l’image avec le son lorsque la
   source propose une vidéo compatible. Les fichiers vidéo prennent plus de
-  place que l’audio.
+  place que l’audio. À l’écoute, trois affichages : **Cinéma** (la zone de
+  contenu, plein écran possible), **Vignette** (petite fenêtre déplaçable,
+  place gardée) ou **image masquée** (son seul). Onda fermée, le mini-lecteur
+  garde l’image (muette, calée sur le son) ; un bouton la masque.
 - **Choix de l’épisode** (repris d’Ondaria) : le nouveau, le plus récent, par
   date (dans le titre, avec décalage pour les rediffusions), dans l’ordre (n°
   d’épisode), au hasard sans répétition, le plus ancien, alphabétique, toujours

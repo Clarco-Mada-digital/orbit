@@ -1058,25 +1058,6 @@ details.more summary {
 .player.hidden {
   display: none;
 }
-.player.video-playing {
-  grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr) minmax(160px, 1fr);
-}
-.player .video-stage {
-  grid-column: 1 / -1;
-  width: min(100%, 960px);
-  aspect-ratio: 16 / 9;
-  max-height: 58vh;
-  justify-self: center;
-  background: #000;
-  border-radius: 12px;
-  overflow: hidden;
-}
-.player .onda-video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
 .player .now {
   display: flex;
   align-items: center;
@@ -1351,6 +1332,99 @@ h1.display {
   border-radius: 11px;
 }
 
-/* Vidéo optionnelle, conservée pendant les rafraîchissements de l’interface. */
-.onda-video { position: fixed; z-index: 20; top: 18px; right: 18px; width: min(36vw, 480px); max-height: 32vh; background: #000; border-radius: 10px; box-shadow: 0 4px 20px #0008; }
-.onda-video[hidden] { display: none; }
+/* ── Vidéo : cinéma / vignette (panneau hors du rendu, voir app.js) ─────── */
+.video-dock {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  background: #000;
+  overflow: hidden;
+}
+.video-dock[hidden] {
+  display: none;
+}
+.video-dock .onda-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  cursor: pointer;
+}
+.video-dock.pip {
+  border-radius: 12px;
+  border: 1px solid rgb(var(--border-light));
+  box-shadow: 0 12px 36px #000a;
+  cursor: grab;
+  touch-action: none;
+}
+.video-dock.pip.dragging,
+.video-dock.pip.dragging .onda-video {
+  cursor: grabbing;
+}
+.video-dock:fullscreen {
+  border-radius: 0;
+}
+.vd-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 18px;
+  color: #f8fafc;
+  background: linear-gradient(#000c, #0000);
+  opacity: 0;
+  transition: opacity 0.18s;
+  pointer-events: none;
+}
+.video-dock:hover .vd-bar,
+.video-dock:focus-within .vd-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.vd-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px #000;
+}
+.video-dock.pip .vd-title {
+  font-size: 11.5px;
+}
+.vd-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: #ffffff1f;
+  cursor: pointer;
+}
+.vd-btn:hover,
+.vd-btn:focus-visible {
+  background: #ffffff38;
+}
+.vd-btn svg.i {
+  width: 16px;
+  height: 16px;
+}
+.player .video-modes {
+  display: flex;
+  gap: 2px;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid rgb(var(--border));
+}
+.player .video-modes .on {
+  color: rgb(var(--accent-primary));
+  background: rgb(var(--accent-primary) / 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vd-bar {
+    transition: none;
+  }
+}

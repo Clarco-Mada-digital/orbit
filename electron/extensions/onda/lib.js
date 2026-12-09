@@ -124,6 +124,9 @@ export const DEFAULT_SETTINGS = {
   prefetchMinutes: 60,
   watchMinutes: 180,
   speed: 1,
+  // Vidéo : 'theater' (cinéma), 'pip' (vignette déplaçable), 'hidden' (son seul).
+  videoMode: 'theater',
+  videoPos: null, // place de la vignette : { right, bottom }
   skipSilence: false,
   normalize: true,
   respectFocus: true,
@@ -178,6 +181,10 @@ export function normalizeSettings(raw) {
     prefetchMinutes: clampInt(s.prefetchMinutes, 5, 24 * 60, d.prefetchMinutes),
     watchMinutes: clampInt(s.watchMinutes, 15, 7 * 24 * 60, d.watchMinutes),
     speed: [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2].includes(Number(s.speed)) ? Number(s.speed) : 1,
+    videoMode: ['theater', 'pip', 'hidden'].includes(s.videoMode) ? s.videoMode : 'theater',
+    videoPos: s.videoPos && Number.isFinite(Number(s.videoPos.right)) && Number.isFinite(Number(s.videoPos.bottom))
+      ? { right: Math.max(0, Math.min(10000, Math.round(Number(s.videoPos.right)))), bottom: Math.max(0, Math.min(10000, Math.round(Number(s.videoPos.bottom)))) }
+      : null,
     skipSilence: s.skipSilence === true,
     normalize: s.normalize !== false,
     respectFocus: s.respectFocus !== false,

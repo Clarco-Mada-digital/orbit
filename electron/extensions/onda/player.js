@@ -61,7 +61,8 @@ function makeMedia(kind) {
   media.preservesPitch = true;
   if (kind === 'video') {
     media.playsInline = true;
-    media.controls = true;
+    // Les commandes sont celles d'Onda (barre du lecteur, vignette).
+    media.controls = false;
     media.className = 'onda-video';
   }
   media.addEventListener('timeupdate', onTime);
@@ -119,10 +120,21 @@ function publish(patch = {}) {
   updateMediaSession();
 }
 
+// Image pour le mini-lecteur (Onda fermée) : il rejoue la vidéo sans le son,
+// calée sur la lecture d'ici.
+function videoState() {
+  if (!wantsVideo() || !video?.currentSrc) return null;
+  return { src: video.currentSrc, time: video.currentTime, playing: !video.paused, rate: video.playbackRate };
+}
+
+let lastVideoPush = 0;
 function pushStatus() {
-  channel.postMessage({ type: 'state', item: ps.item ? { title: ps.item.title, playing: ps.playing } : null, visible: appVisible });
+  lastVideoPush = Date.now();
+  channel.postMessage({ type: 'state', item: ps.item ? { title: ps.item.title, playing: ps.playing } : null, visible: appVisible, video: videoState() });
   call('app', 'setStatus', { status: null });
 }
+
+export const isVideoPlaying = () => wantsVideo();
 
 export const playingEpisodeId = () => (ps.item?.kind === 'episode' ? ps.item.id : null);
 export const queuedEpisodeIds = () => ps.queue.filter((q) => q.kind === 'episode').map((q) => q.id);
@@ -150,6 +162,8 @@ function fadeTo(media, target, seconds, done) {
 
 function onTime(event) {
   if (!ps.item || ps.item.kind !== 'episode') return;
+  // Mini-lecteur avec image : recalage toutes les 2 s.
+  if (!appVisible && wantsVideo() && Date.now() - lastVideoPush > 2000) pushStatus();
   const media = event.currentTarget;
   if (media !== currentMedia()) return;
   const t = media.currentTime;

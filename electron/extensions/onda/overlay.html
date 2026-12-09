@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><title>Onda</title><style>
 html,body { margin:0; background:transparent; overflow:hidden; font:13px system-ui; }
-#mini { position:fixed; right:16px; bottom:16px; display:flex; align-items:center; gap:6px; max-width:min(360px,90vw); padding:6px 8px; color:#f1f5f9; background:#182337; border:1px solid #52647c; border-radius:24px; box-shadow:0 4px 18px #0006; cursor:grab; user-select:none; touch-action:none; }
-#mini[hidden] { display:none; }
+#mini { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; width:max-content; max-width:min(360px,90vw); color:#f1f5f9; background:#182337; border:1px solid #52647c; border-radius:18px; box-shadow:0 6px 22px #0007; cursor:grab; user-select:none; touch-action:none; overflow:hidden; }
+#mini[hidden], #pic[hidden] { display:none; }
 #mini.dragging { cursor:grabbing; }
-#mini.collapsed { padding:6px 8px; }
-#mini.collapsed #title, #mini.collapsed #next, #mini.collapsed #open, #mini.collapsed #stop { display:none; }
-#title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:60px; }
+#mini.has-pic { width:min(320px,90vw); border-radius:14px; }
+#pic { display:block; width:100%; aspect-ratio:16/9; background:#000; object-fit:contain; cursor:pointer; }
+#row { display:flex; align-items:center; gap:6px; padding:6px 8px; min-width:0; }
+#mini.collapsed #title, #mini.collapsed #next, #mini.collapsed #open, #mini.collapsed #stop, #mini.collapsed #pictoggle { display:none; }
+#title { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:60px; }
 button { color:inherit; border:0; background:transparent; cursor:pointer; font-size:15px; padding:3px 5px; line-height:1; border-radius:50%; }
-button:hover { background:#ffffff20; }
-</style></head><body><div id="mini" hidden title="Déplacer le lecteur ; double-clic pour revenir en bas à droite"><span aria-hidden="true">♫</span><span id="title"></span><button id="toggle" aria-label="Lecture ou pause"></button><button id="next" aria-label="Suivant">⏭</button><button id="open" aria-label="Ouvrir Onda">↗</button><button id="collapse" aria-label="Réduire ou développer" title="Réduire / développer">▾</button><button id="stop" aria-label="Arrêter">×</button></div><script type="module" src="overlay.js"></script></body></html>
+button:hover, button:focus-visible { background:#ffffff20; }
+#pictoggle[aria-pressed="false"] { opacity:.55; }
+</style></head><body><div id="mini" hidden title="Glisser pour déplacer ; double-clic pour revenir en bas à droite"><video id="pic" muted playsinline hidden title="Ouvrir Onda"></video><div id="row"><span aria-hidden="true">♫</span><span id="title"></span><button id="toggle" aria-label="Lecture ou pause"></button><button id="next" aria-label="Suivant" title="Suivant">⏭</button><button id="pictoggle" aria-label="Afficher ou masquer l’image" title="Afficher / masquer l’image" hidden>▣</button><button id="open" aria-label="Ouvrir Onda" title="Ouvrir Onda">↗</button><button id="collapse" aria-label="Réduire ou développer" title="Réduire / développer">▾</button><button id="stop" aria-label="Arrêter" title="Arrêter">×</button></div></div><script type="module" src="overlay.js"></script></body></html>

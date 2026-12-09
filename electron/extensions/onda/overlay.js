@@ -2,6 +2,8 @@
 const mini = document.getElementById('mini');
 const title = document.getElementById('title');
 const collapseBtn = document.getElementById('collapse');
+const pic = document.getElementById('pic');
+const picToggle = document.getElementById('pictoggle');
 const channel = new BroadcastChannel('onda-player');
 const call = (action, payload = {}) => globalThis.orbit?.call('app', action, payload).catch(() => {});
 
@@ -9,6 +11,36 @@ let pos = null;
 try { pos = JSON.parse(localStorage.getItem('onda-mini-position')); } catch { /* position par défaut */ }
 let collapsed = false;
 try { collapsed = localStorage.getItem('onda-mini-collapsed') === '1'; } catch { /* état par défaut */ }
+// Image de la vidéo en cours : affichée par défaut, masquable.
+let showPic = true;
+try { showPic = localStorage.getItem('onda-mini-pic') !== '0'; } catch { /* état par défaut */ }
+let lastVideo = null;
+
+// L'image rejoue la vidéo SANS le son (le son reste dans Onda), recalée sur
+// la position reçue d'Onda.
+function syncPicture(v) {
+  lastVideo = v || null;
+  picToggle.hidden = !v;
+  picToggle.setAttribute('aria-pressed', showPic ? 'true' : 'false');
+  const wanted = Boolean(v && showPic && !collapsed && !mini.hidden);
+  pic.hidden = !wanted;
+  mini.classList.toggle('has-pic', wanted);
+  if (!wanted) {
+    if (pic.hasAttribute('src')) {
+      pic.pause();
+      pic.removeAttribute('src');
+      pic.load();
+    }
+    return;
+  }
+  if (pic.getAttribute('src') !== v.src) pic.src = v.src;
+  pic.playbackRate = Number(v.rate) || 1;
+  if (Number.isFinite(v.time) && Math.abs(pic.currentTime - v.time) > 0.8) {
+    try { pic.currentTime = v.time; } catch { /* pas encore chargée */ }
+  }
+  if (v.playing && pic.paused) pic.play().catch(() => {});
+  else if (!v.playing && !pic.paused) pic.pause();
+}
 
 function applyCollapsed() {
   mini.classList.toggle('collapsed', collapsed);
@@ -45,6 +77,7 @@ channel.onmessage = ({ data }) => {
   title.textContent = data.item?.title || '';
   document.getElementById('toggle').textContent = data.item?.playing ? '❚❚' : '▶';
   applyCollapsed();
+  syncPicture(data.video);
   place();
   hits();
 };
@@ -53,10 +86,18 @@ for (const action of ['toggle', 'next', 'stop']) {
   document.getElementById(action).onclick = () => channel.postMessage({ type: action });
 }
 document.getElementById('open').onclick = () => call('open');
+picToggle.onclick = () => {
+  showPic = !showPic;
+  try { localStorage.setItem('onda-mini-pic', showPic ? '1' : '0'); } catch { /* ignore */ }
+  syncPicture(lastVideo);
+  place();
+  hits();
+};
 collapseBtn.onclick = () => {
   collapsed = !collapsed;
   try { localStorage.setItem('onda-mini-collapsed', collapsed ? '1' : '0'); } catch { /* ignore */ }
   applyCollapsed();
+  syncPicture(lastVideo);
   place();
   hits();
 };
@@ -65,7 +106,7 @@ let drag = null;
 mini.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || e.target.closest('button')) return;
   const r = mini.getBoundingClientRect();
-  drag = { x: e.clientX - r.left, y: e.clientY - r.top, moved: false };
+  drag = { x: e.clientX - r.left, y: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false, onPic: e.target === pic };
   pressed = true;
   mini.setPointerCapture(e.pointerId);
   mini.classList.add('dragging');
@@ -75,6 +116,8 @@ mini.addEventListener('pointerdown', (e) => {
 
 mini.addEventListener('pointermove', (e) => {
   if (!drag) return;
+  // Un tremblement de quelques pixels reste un clic.
+  if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 4) return;
   drag.moved = true;
   const left = Math.max(0, Math.min(e.clientX - drag.x, Math.max(0, innerWidth - mini.offsetWidth)));
   const top = Math.max(0, Math.min(e.clientY - drag.y, Math.max(0, innerHeight - mini.offsetHeight)));
@@ -88,8 +131,10 @@ mini.addEventListener('pointermove', (e) => {
 
 function end(e) {
   if (!drag) return;
-  const moved = drag.moved;
+  const { moved, onPic } = drag;
   drag = null;
+  // Simple clic sur l'image (sans la déplacer) : on ouvre Onda.
+  if (!moved && onPic) call('open');
   pressed = false;
   mini.classList.remove('dragging');
   try { mini.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ }

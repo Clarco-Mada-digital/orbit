@@ -108,6 +108,7 @@ function render() {
   );
   const main = app.querySelector('.main');
   if (main && !draft) main.scrollTop = keepScroll;
+  updateVideoDock();
 }
 
 // Les changements arrivent par rafales (progression, état) : un rendu par image.
@@ -943,8 +944,8 @@ function playerBar() {
   const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
   const pos = h('span', {}, L.clock(p.position));
   playerEl = { seek, pos };
-  return h('footer', { class: `player ${item || p.error ? '' : 'hidden'} ${isEp && engine.episodeById(item.id)?.video ? 'video-playing' : ''}` },
-    isEp && engine.episodeById(item.id)?.video ? h('div', { class: 'video-stage' }, player.videoElement()) : null,
+  const isVideo = player.isVideoPlaying();
+  return h('footer', { class: `player ${item || p.error ? '' : 'hidden'}` },
     h('div', { class: 'now' },
       item?.kind === 'filler' ? cover({ color: '#8b5cf6', icon: 'music' }, 48) : item?.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 48) : showCover(show || { name: item?.title, color: '#0ea5e9' }, 48),
       h('div', { class: 'grow' },
@@ -972,10 +973,100 @@ function playerBar() {
       [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], ['end', 'Fin de l’épisode'], [0, 'Désactivée']].map(([v, l]) => h('option', { value: v }, l))),
       icon('volume'),
       h('input', { type: 'range', class: 'vol', min: 0, max: 100, value: Math.round(s.volume * 100), oninput: (e) => player.setVolume(Number(e.target.value) / 100) }),
+      isVideo ? h('div', { class: 'video-modes', role: 'group', 'aria-label': 'Affichage de la vidéo' },
+        [['theater', 'theater', 'Cinéma'], ['pip', 'pip', 'Vignette déplaçable'], ['hidden', 'eyeOff', 'Masquer l’image (son seul)']].map(([mode, ic, label]) =>
+          h('button', { class: `icon-btn ${s.videoMode === mode ? 'on' : ''}`, title: label, 'aria-label': label, 'aria-pressed': s.videoMode === mode ? 'true' : 'false', onclick: () => setVideoMode(mode) }, icon(ic)))) : null,
       h('button', { class: 'icon-btn', title: 'Arrêter', onclick: () => player.stop() }, icon('stop')),
     ),
   );
 }
+
+// ── Vidéo : cinéma, vignette déplaçable ou masquée ──────────────────────────
+// Le panneau vit hors du rendu (document.body) : redessiner l'interface ne
+// coupe pas l'image. Cinéma : il couvre la zone de contenu, au-dessus du
+// lecteur. Vignette : une petite fenêtre qu'on déplace où l'on veut. Masquée :
+// le son seul.
+let dock = null;
+function videoDock() {
+  if (dock) return dock;
+  const video = player.videoElement();
+  const title = h('div', { class: 'vd-title ellipsis' });
+  const btn = (ic, label, fn) => h('button', { class: 'vd-btn', title: label, 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } }, icon(ic));
+  const modeBtn = btn('pip', 'Vignette', () => setVideoMode(state.settings.videoMode === 'pip' ? 'theater' : 'pip'));
+  const bar = h('div', { class: 'vd-bar' }, title,
+    btn('expand', 'Plein écran', () => (document.fullscreenElement ? document.exitFullscreen() : dock.el.requestFullscreen?.())?.catch?.(() => {})),
+    modeBtn,
+    btn('eyeOff', 'Masquer l’image', () => setVideoMode('hidden')));
+  const el = h('div', { class: 'video-dock', hidden: true }, video, bar);
+  video.addEventListener('click', () => player.togglePause());
+  video.addEventListener('dblclick', () => setVideoMode(state.settings.videoMode === 'pip' ? 'theater' : 'pip'));
+  // Vignette : glisser pour la déplacer (sa place est gardée).
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!el.classList.contains('pip') || e.button !== 0 || e.target.closest('button')) return;
+    const r = el.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, moved: false, pos: null };
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const left = Math.min(Math.max(0, e.clientX - drag.dx), innerWidth - drag.w);
+    const top = Math.min(Math.max(0, e.clientY - drag.dy), innerHeight - drag.h);
+    if (!drag.moved && Math.abs(e.movementX) + Math.abs(e.movementY) < 1) return;
+    drag.moved = true;
+    el.classList.add('dragging');
+    drag.pos = { right: Math.round(innerWidth - left - drag.w), bottom: Math.round(innerHeight - top - drag.h) };
+    el.style.right = `${drag.pos.right}px`;
+    el.style.bottom = `${drag.pos.bottom}px`;
+  });
+  const end = (e) => {
+    if (!drag) return;
+    const { moved, pos } = drag;
+    drag = null;
+    el.classList.remove('dragging');
+    try { el.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ }
+    if (moved && pos) engine.saveSettings({ videoPos: pos });
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  document.body.append(el);
+  dock = { el, title, modeBtn };
+  return dock;
+}
+
+function setVideoMode(mode) {
+  engine.saveSettings({ videoMode: mode });
+  updateVideoDock();
+}
+
+function updateVideoDock() {
+  const playing = player.isVideoPlaying();
+  if (!playing && !dock) return;
+  const d = videoDock();
+  const mode = state.settings.videoMode;
+  const show = playing && mode !== 'hidden';
+  d.el.hidden = !show;
+  if (!show) return;
+  d.title.textContent = player.ps.item?.title || '';
+  d.el.classList.toggle('theater', mode === 'theater');
+  d.el.classList.toggle('pip', mode === 'pip');
+  d.modeBtn.title = mode === 'pip' ? 'Agrandir (cinéma)' : 'Vignette';
+  d.modeBtn.setAttribute('aria-label', d.modeBtn.title);
+  d.modeBtn.replaceChildren(icon(mode === 'pip' ? 'theater' : 'pip'));
+  const railRight = Math.round(document.querySelector('.rail')?.getBoundingClientRect().right || 0);
+  const playerH = Math.round(document.querySelector('.player:not(.hidden)')?.getBoundingClientRect().height || 0);
+  if (mode === 'theater') {
+    Object.assign(d.el.style, { left: `${railRight}px`, top: '0px', right: '0px', bottom: `${playerH}px`, width: '', height: '' });
+  } else {
+    const pos = state.settings.videoPos;
+    const w = Math.min(420, Math.max(240, Math.round(innerWidth * 0.28)));
+    const hgt = Math.round((w * 9) / 16);
+    const right = Math.min(pos ? pos.right : 20, Math.max(0, innerWidth - w));
+    const bottom = Math.min(pos ? pos.bottom : playerH + 20, Math.max(0, innerHeight - hgt));
+    Object.assign(d.el.style, { left: 'auto', top: 'auto', right: `${right}px`, bottom: `${bottom}px`, width: `${w}px`, height: `${hgt}px` });
+  }
+}
+window.addEventListener('resize', () => updateVideoDock());
 
 // La position avance sans tout redessiner.
 function updatePosition() {
@@ -1115,6 +1206,7 @@ async function boot() {
         // L'éditeur ne se redessine pas : seul le lecteur change.
         const old = root().querySelector('.player');
         if (old) old.replaceWith(playerBar());
+        updateVideoDock();
       }
     } else updatePosition();
   });
