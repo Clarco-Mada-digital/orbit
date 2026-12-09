@@ -15,12 +15,16 @@ export default function ScreenshotPreview() {
   // 'win:<wcId>' (fenêtre détachée, pop-up modale, capture épinglée…).
   const [target, setTarget] = useState('page');
   const [windows, setWindows] = useState([]);
+  const [desktopSources, setDesktopSources] = useState([]);
+  const [cropSession, setCropSession] = useState(null);
+  const [cropDrag, setCropDrag] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [countdown, setCountdown] = useState(null);
   const [delaySeconds, setDelaySeconds] = useState(0);
   const cancelCountdown = useRef(false);
   const chooserRef = useRef(null);
+  const cropImgRef = useRef(null);
   // L'éditeur rend l'image annotée ; `null` = capture intacte, on garde alors
   // l'originale du processus principal (pas de ré-encodage).
   const editorRef = useRef(null);
@@ -32,11 +36,47 @@ export default function ScreenshotPreview() {
   // Fenêtre choisie dans la liste (détachée, pop-up) : le studio la filmera.
   const studioWcId = useCallback(() => (target.startsWith('win:') ? Number(target.slice(4)) : null), [target]);
 
+  const isDesktopTarget = target.startsWith('desktop:');
+
+  const captureDesktopSource = useCallback(async (sourceId, copyDirect, selectionMode = false) => {
+    const prep = await window.electronAPI?.studio?.prepare?.(sourceId, { audio: false });
+    if (prep && prep.success === false) throw new Error(prep.error || t('cm.screenshotError'));
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      audio: false,
+      video: { width: { max: 3840 }, height: { max: 2160 } },
+    });
+    try {
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (!width || !height) throw new Error('empty-frame');
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/png');
+      if (selectionMode) {
+        setCropDrag(null);
+        setCropSession({ dataUrl, width, height, copyDirect: copyDirect === true });
+        return;
+      }
+      const adopted = await window.electronAPI?.screenshots?.adopt?.({ dataUrl, pixelRatio: 1, copyDirect: copyDirect === true });
+      if (!adopted?.success) throw new Error(adopted?.error || t('cm.screenshotError'));
+    } finally {
+      for (const track of stream.getTracks()) track.stop();
+    }
+  }, [t]);
+
   const chooseCaptureMode = useCallback(async (mode, copyDirect) => {
+    if (isDesktopTarget && mode === 'full') return;
     const captureSource = target === 'orbit' ? 'orbit' : 'page';
     const windowId = target.startsWith('win:') ? Number(target.slice(4)) : null;
     const wcId = captureSource === 'orbit' ? null : windowId || pageWcId;
-    if (captureSource !== 'orbit' && !wcId) {
+    if (!isDesktopTarget && captureSource !== 'orbit' && !wcId) {
       setError(t('cm.screenshotNoActivePage'));
       return;
     }
@@ -52,6 +92,12 @@ export default function ScreenshotPreview() {
       }
       if (cancelCountdown.current) return;
       setCountdown(null);
+      if (isDesktopTarget) {
+        // Laisser la modale de sélection disparaître avant de capturer l'écran.
+        await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        await captureDesktopSource(target.slice(8), copyDirect, mode === 'selection');
+        return;
+      }
       const result = await window.electronAPI?.screenshots?.capture?.(
         wcId,
         mode,
@@ -69,7 +115,7 @@ export default function ScreenshotPreview() {
       setBusy(false);
       setCountdown(null);
     }
-  }, [delaySeconds, pageWcId, t, target]);
+  }, [captureDesktopSource, delaySeconds, isDesktopTarget, pageWcId, t, target]);
 
   useEffect(() => {
     const off = window.electronAPI?.screenshots?.onPreview?.((payload) => {
@@ -85,13 +131,21 @@ export default function ScreenshotPreview() {
       // La liste est relue à chaque ouverture : une fenêtre a pu être ouverte
       // ou fermée depuis la dernière capture.
       let list = [];
-      try {
-        const result = await window.electronAPI?.screenshots?.targets?.();
-        if (Array.isArray(result?.targets)) list = result.targets;
-      } catch (err) {
-        console.error('[orbit] liste des fenêtres capturables indisponible:', err);
+      let desktop = [];
+      const [targetsRes, sourcesRes] = await Promise.allSettled([
+        window.electronAPI?.screenshots?.targets?.(),
+        window.electronAPI?.studio?.sources?.(),
+      ]);
+      if (targetsRes.status === 'fulfilled' && Array.isArray(targetsRes.value?.targets)) {
+        list = targetsRes.value.targets;
+      } else if (targetsRes.status === 'rejected') {
+        console.error('[orbit] liste des fenêtres capturables indisponible:', targetsRes.reason);
+      }
+      if (sourcesRes.status === 'fulfilled' && Array.isArray(sourcesRes.value?.sources)) {
+        desktop = sourcesRes.value.sources;
       }
       setWindows(list);
+      setDesktopSources(desktop);
       // Pré-sélection : la fenêtre d'où vient le raccourci (une fenêtre
       // détachée, donc absente des onglets), sinon LA PAGE ACTIVE, et
       // l'interface d'Orbit seulement s'il n'y a aucune page à capturer.
@@ -133,7 +187,7 @@ export default function ScreenshotPreview() {
   }, [chooseMode]);
 
   useEffect(() => {
-    if (!chooseMode && !capture && countdown === null) return undefined;
+    if (!chooseMode && !capture && !cropSession && countdown === null) return undefined;
     const onKeyDown = (event) => {
       // Chiffre choisi : par le caractère, OU par la position physique de la
       // touche — sur un clavier AZERTY, la touche « 2 » donne « é » sans Maj,
@@ -142,18 +196,22 @@ export default function ScreenshotPreview() {
         ? event.key
         : (/^(?:Digit|Numpad)([1-4])$/.exec(String(event.code || '')) || [])[1];
       if (chooseMode && !busy && countdown === null && digit && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        const target = event.target;
-        if (target instanceof HTMLElement && target.closest('input, select, textarea, [contenteditable="true"]')) {
+        const targetEl = event.target;
+        if (targetEl instanceof HTMLElement && targetEl.closest('input, select, textarea, [contenteditable="true"]')) {
           return;
         }
         event.preventDefault();
         if (digit === '4') {
           setChooseMode(false);
-          window.dispatchEvent(new CustomEvent('orbit:studio-open', { detail: { wcId: studioWcId() } }));
+          window.dispatchEvent(new CustomEvent('orbit:studio-open', {
+            detail: { wcId: studioWcId(), sourceId: isDesktopTarget ? target.slice(8) : null },
+          }));
           return;
         }
         const modes = ['visible', 'full', 'selection'];
-        chooseCaptureMode(modes[Number(digit) - 1], false);
+        const chosen = modes[Number(digit) - 1];
+        if (isDesktopTarget && chosen === 'full') return;
+        chooseCaptureMode(chosen, false);
         return;
       }
       if (event.key !== 'Escape') return;
@@ -162,6 +220,9 @@ export default function ScreenshotPreview() {
         cancelCountdown.current = true;
         setCountdown(null);
         setBusy(false);
+      } else if (cropSession) {
+        setCropSession(null);
+        setCropDrag(null);
       } else if (capture) {
         Promise.resolve(window.electronAPI?.screenshots?.cancel?.(capture.id)).catch((err) => {
           console.error('[orbit] annulation de la capture échouée:', err);
@@ -174,7 +235,7 @@ export default function ScreenshotPreview() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, capture, chooseCaptureMode, chooseMode, countdown, studioWcId]);
+  }, [busy, capture, chooseCaptureMode, chooseMode, countdown, cropSession, isDesktopTarget, studioWcId, target]);
 
   const close = async () => {
     try {
@@ -290,7 +351,7 @@ export default function ScreenshotPreview() {
               ))}
             </select>
           </label>
-          {windows.length > 0 && (
+          {(windows.length > 0 || desktopSources.length > 0) && (
             <label className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 text-sm">
               <span className="text-white/80">{t('cm.screenshotTarget')}</span>
               <select
@@ -298,19 +359,43 @@ export default function ScreenshotPreview() {
                 onChange={(event) => setTarget(event.target.value)}
                 className="max-w-[60%] rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-white outline-none focus:border-indigo-300"
               >
-                {peekWcId && <option value="peek">{t('cm.screenshotTargetPeek')}</option>}
-                {(sourceWcId || appWcId) && (
-                  <option value="page">
-                    {sourceWcId && sourceWcId !== appWcId && sourceWcId !== peekWcId
-                      ? t('cm.screenshotTargetSource')
-                      : t('cm.screenshotTargetPage')}
-                  </option>
+                <optgroup label={t('cm.screenshotGroupOrbit')}>
+                  {peekWcId && <option value="peek">{t('cm.screenshotTargetPeek')}</option>}
+                  {(sourceWcId || appWcId) && (
+                    <option value="page">
+                      {sourceWcId && sourceWcId !== appWcId && sourceWcId !== peekWcId
+                        ? t('cm.screenshotTargetSource')
+                        : t('cm.screenshotTargetPage')}
+                    </option>
+                  )}
+                  {windows.map((win) => (
+                    <option key={win.wcId} value={`win:${win.wcId}`}>
+                      {win.kind === 'orbit' ? t('cm.screenshotTargetOrbit') : win.title}
+                    </option>
+                  ))}
+                </optgroup>
+                {desktopSources.some((s) => s.kind === 'screen') && (
+                  <optgroup label={t('cm.screenshotGroupScreens')}>
+                    {desktopSources
+                      .filter((s) => s.kind === 'screen')
+                      .map((s) => (
+                        <option key={s.id} value={`desktop:${s.id}`}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </optgroup>
                 )}
-                {windows.map((win) => (
-                  <option key={win.wcId} value={`win:${win.wcId}`}>
-                    {win.kind === 'orbit' ? t('cm.screenshotTargetOrbit') : win.title}
-                  </option>
-                ))}
+                {desktopSources.some((s) => s.kind === 'window') && (
+                  <optgroup label={t('cm.screenshotGroupWindows')}>
+                    {desktopSources
+                      .filter((s) => s.kind === 'window')
+                      .map((s) => (
+                        <option key={s.id} value={`desktop:${s.id}`}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </select>
             </label>
           )}
@@ -324,20 +409,24 @@ export default function ScreenshotPreview() {
               // montrer ce que j'ai à l'écran » — et qu'on ne sait pas
               // toujours d'avance si une image suffira.
               { mode: 'record', label: t('cm.screenshotRecord'), icon: Clapperboard },
-            ].map(({ mode, label, icon: Icon }, index) => (
+            ].map(({ mode, label, icon: Icon }, index) => {
+              const modeDisabled = busy || (isDesktopTarget && mode === 'full');
+              return (
               <button
                 key={mode}
                 type="button"
-                disabled={busy}
+                disabled={modeDisabled}
                 onClick={(event) => {
                   if (mode === 'record') {
                     setChooseMode(false);
-                    window.dispatchEvent(new CustomEvent('orbit:studio-open', { detail: { wcId: studioWcId() } }));
+                    window.dispatchEvent(new CustomEvent('orbit:studio-open', {
+                      detail: { wcId: studioWcId(), sourceId: isDesktopTarget ? target.slice(8) : null },
+                    }));
                     return;
                   }
                   chooseCaptureMode(mode, event.ctrlKey || event.metaKey);
                 }}
-                className="group flex min-h-28 flex-col items-start justify-between rounded-2xl border border-white/15 bg-white/[0.07] p-4 text-left transition hover:-translate-y-0.5 hover:border-white/30 hover:bg-white/[0.14] disabled:opacity-50"
+                className="group flex min-h-28 flex-col items-start justify-between rounded-2xl border border-white/15 bg-white/[0.07] p-4 text-left transition hover:-translate-y-0.5 hover:border-white/30 hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
               >
                 <span className="flex w-full items-start justify-between">
                   <Icon size={20} className="text-indigo-200 transition group-hover:scale-110" />
@@ -347,7 +436,8 @@ export default function ScreenshotPreview() {
                 </span>
                 <span className="text-sm font-medium">{label}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
           {error && <p role="alert" className="mt-4 text-sm text-rose-200">{error}</p>}
           {busy && (
@@ -367,6 +457,109 @@ export default function ScreenshotPreview() {
         {t('cm.screenshotCountdown', { count: countdown })}
       </div>
     )}
+    {cropSession && (() => {
+      const box = cropDrag ? {
+        left: Math.min(cropDrag.startX, cropDrag.curX),
+        top: Math.min(cropDrag.startY, cropDrag.curY),
+        width: Math.abs(cropDrag.curX - cropDrag.startX),
+        height: Math.abs(cropDrag.curY - cropDrag.startY),
+      } : null;
+      const pointOnImg = (e) => {
+        const rect = cropImgRef.current?.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) return null;
+        return {
+          rect,
+          x: Math.max(0, Math.min(e.clientX - rect.left, rect.width)),
+          y: Math.max(0, Math.min(e.clientY - rect.top, rect.height)),
+        };
+      };
+      const finishCrop = async (e) => {
+        if (!cropDrag) return;
+        const p = pointOnImg(e);
+        const endX = p ? p.x : cropDrag.curX;
+        const endY = p ? p.y : cropDrag.curY;
+        const rect = p?.rect || cropImgRef.current?.getBoundingClientRect();
+        setCropDrag(null);
+        if (!rect || !rect.width || !rect.height) return;
+        const x = Math.min(cropDrag.startX, endX);
+        const y = Math.min(cropDrag.startY, endY);
+        const w = Math.abs(endX - cropDrag.startX);
+        const h = Math.abs(endY - cropDrag.startY);
+        const scaleX = cropSession.width / rect.width;
+        const scaleY = cropSession.height / rect.height;
+        const sx = Math.round(x * scaleX);
+        const sy = Math.round(y * scaleY);
+        const sw = Math.round(w * scaleX);
+        const sh = Math.round(h * scaleY);
+        if (sw < 8 || sh < 8) return;
+        const session = cropSession;
+        setCropSession(null);
+        const img = new Image();
+        img.src = session.dataUrl;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = sw;
+        canvas.height = sh;
+        canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+        const croppedUrl = canvas.toDataURL('image/png');
+        const adopted = await window.electronAPI?.screenshots?.adopt?.({
+          dataUrl: croppedUrl,
+          pixelRatio: 1,
+          copyDirect: session.copyDirect,
+        });
+        if (!adopted?.success) setError(adopted?.error || t('cm.screenshotError'));
+      };
+      return (
+        <div
+          className="fixed inset-0 z-[12000] flex flex-col items-center justify-center bg-black/85 p-4 select-none backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('cm.screenshotSelection')}
+        >
+          <div className="mb-3 flex items-center gap-3 rounded-full border border-white/15 bg-slate-950/80 px-4 py-1.5 text-xs text-white/85 shadow-lg">
+            <span>{t('cm.screenshotSelection')}</span>
+            <button
+              type="button"
+              onClick={() => { setCropSession(null); setCropDrag(null); }}
+              className="rounded-full bg-white/10 px-2.5 py-0.5 text-white hover:bg-white/20"
+            >
+              {t('cm.cancelScreenshot')}
+            </button>
+          </div>
+          <div
+            className="relative flex max-h-[calc(100vh-5rem)] max-w-full items-center justify-center overflow-hidden rounded-lg border border-white/15"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const p = pointOnImg(e);
+              if (!p) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setCropDrag({ startX: p.x, startY: p.y, curX: p.x, curY: p.y });
+            }}
+            onPointerMove={(e) => {
+              if (!cropDrag) return;
+              const p = pointOnImg(e);
+              if (p) setCropDrag((d) => (d ? { ...d, curX: p.x, curY: p.y } : null));
+            }}
+            onPointerUp={finishCrop}
+            onPointerCancel={() => setCropDrag(null)}
+          >
+            <img
+              ref={cropImgRef}
+              src={cropSession.dataUrl}
+              alt={t('cm.screenshotSelection')}
+              draggable={false}
+              className="block max-h-[calc(100vh-5.5rem)] max-w-full cursor-crosshair object-contain"
+            />
+            {box && box.width > 2 && box.height > 2 && (
+              <div
+                className="pointer-events-none absolute border-2 border-indigo-400 bg-indigo-500/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+                style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+              />
+            )}
+          </div>
+        </div>
+      );
+    })()}
     {capture && (
     <div className="fixed inset-0 z-[12000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <section

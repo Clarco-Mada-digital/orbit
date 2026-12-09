@@ -10679,11 +10679,24 @@ handleFromUi('ui:captureRect', async (_event, rect = {}) => {
 // Image composée par l'interface (capture d'appareil, avec ou sans cadre) :
 // elle rejoint le parcours normal d'une capture — aperçu, annotations,
 // enregistrement, copie, épinglage.
-handleFromUi('screenshot:adopt', (_event, { dataUrl, url, pixelRatio } = {}) => {
+handleFromUi('screenshot:adopt', (_event, { dataUrl, url, pixelRatio, copyDirect } = {}) => {
   const base64 = parsePngDataUrl(dataUrl);
   if (!base64 || !mainWindow || mainWindow.isDestroyed()) return { success: false, error: 'invalid-image' };
   const image = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
   if (image.isEmpty()) return { success: false, error: 'invalid-image' };
+  if (copyDirect === true) {
+    copyImageToClipboard(image);
+    if (Notification.isSupported()) {
+      const notif = new Notification({
+        title: 'Capture copiée',
+        body: 'L’image est disponible dans le presse-papiers.',
+        silent: true,
+      });
+      keepNotificationAlive(notif);
+      notif.show();
+    }
+    return { success: true };
+  }
   if (activeScreenshotId) pendingScreenshots.delete(activeScreenshotId);
   const id = crypto.randomUUID();
   const ratio = Math.max(1, Number(pixelRatio) || 1);
