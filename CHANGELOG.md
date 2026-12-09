@@ -8,6 +8,15 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.4] — 2026-12-09
+
+### Corrigé
+- Surfaces flottantes de plusieurs extensions (mini-lecteur d'Onda, dock du
+  Téléphone, carte d'Air Focus) : toutes couvraient la fenêtre au même
+  niveau, et la dernière pouvait intercepter les clics des autres — le
+  mini-lecteur d'Onda restait inerte. Celle qui prend la souris passe
+  devant ; deux zones se chevauchent : la plus petite l'emporte.
+
 ## [1.25.3] — 2026-12-09
 
 ### Corrigé

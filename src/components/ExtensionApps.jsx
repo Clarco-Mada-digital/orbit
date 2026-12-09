@@ -217,9 +217,39 @@ const overlayEls = new Map(); // appId → <webview>
 const overlayHover = new Map(); // appId → boolean
 const overlayActiveAt = new Map(); // appId → timestamp ms
 
+// Toutes les surfaces couvrent la fenêtre, empilées au même niveau : la
+// dernière montée passait AU-DESSUS des autres et pouvait intercepter leurs
+// clics (le dock du Téléphone posé sur le mini-lecteur d'Onda). Celle qui
+// prend la souris passe donc devant, et une seule la prend à la fois.
 function setOverlayInteractive(appId, on) {
   const wv = overlayEls.get(appId);
-  if (wv && wv.style.pointerEvents !== (on ? 'auto' : 'none')) wv.style.pointerEvents = on ? 'auto' : 'none';
+  if (!wv) return;
+  if (on) {
+    for (const [otherId, other] of overlayEls) {
+      if (otherId === appId) continue;
+      if (other.style.pointerEvents !== 'none') other.style.pointerEvents = 'none';
+      if (other.style.zIndex !== '9000') other.style.zIndex = '9000';
+    }
+  }
+  if (wv.style.pointerEvents !== (on ? 'auto' : 'none')) wv.style.pointerEvents = on ? 'auto' : 'none';
+  const z = on ? '9001' : '9000';
+  if (wv.style.zIndex !== z) wv.style.zIndex = z;
+}
+
+// Surface dont une zone contient le point ; deux zones se chevauchent : la
+// plus petite l'emporte (le bouton plutôt que le grand conteneur voisin).
+function overlayAt(x, y) {
+  let best = null;
+  let bestArea = Infinity;
+  for (const [appId, hits] of overlayHits) {
+    for (const r of hits || []) {
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && r.w * r.h < bestArea) {
+        best = appId;
+        bestArea = r.w * r.h;
+      }
+    }
+  }
+  return best;
 }
 
 // La souris entre dans une zone déclarée : la surface la prend. Elle en
@@ -227,8 +257,9 @@ function setOverlayInteractive(appId, on) {
 let lastCursor = null;
 function cursorAt(x, y) {
   lastCursor = { x, y };
-  for (const [appId, hits] of overlayHits) {
-    if (pointInHits(hits, x, y)) {
+  const target = overlayAt(x, y);
+  for (const appId of overlayHits.keys()) {
+    if (appId === target) {
       setOverlayInteractive(appId, true);
     } else if (!overlayHover.get(appId) || Date.now() - (overlayActiveAt.get(appId) || 0) > 150) {
       overlayHover.set(appId, false);
