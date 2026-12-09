@@ -319,3 +319,131 @@ test('émission : la vidéo est facultative et désactivée par défaut', () => 
   assert.equal(normalizeShow({ ...base, video: true }).video, true);
   assert.equal(normalizeShow({ ...base, video: 'true' }).video, false);
 });
+
+// ── Remplaçant et antenne (Onda 2.6) ────────────────────────────────────────
+import {
+  normalizeAntenna, windowAllows, activeRotation, rotationSlots, announceDue, announceSlot, spokenTime, announceText,
+  rotationSummary, windowSummary,
+} from '../electron/extensions/onda/lib.js';
+
+test('remplaçant : une autre émission, gardée par la règle', () => {
+  const s = show({ source: { kind: 'links', urls: ['https://a.com/x'], missing: 'show', fallbackShowId: 's123' } });
+  assert.equal(s.source.missing, 'show');
+  assert.equal(s.source.fallbackShowId, 's123');
+  assert.equal(show({ source: { kind: 'links', urls: ['https://a.com/x'], fallbackShowId: '../x' } }).source.fallbackShowId, '');
+  // pickItems seul ne remplace pas : c'est le moteur qui prend l'autre émission.
+  const res = pickItems([], { ...s.source, mode: 'date' }, emptyMemory(), '2026-12-09', { final: true });
+  assert.deepEqual(res.picks, []);
+});
+
+test('antenne : réglages normalisés, rotations et étapes plafonnées', () => {
+  const a = normalizeAntenna({
+    auto: true,
+    rotations: [
+      { id: 'r1', name: 'Jour', steps: [{ kind: 'music', count: 99 }, { kind: 'time', count: 5, sourceId: 'x' }, { kind: 'pub' }], from: '6:00', until: '18:00' },
+      { id: 'r1', name: 'doublon', steps: [] },
+    ],
+    announce: { enabled: true, every: 7, mode: 'over', text: '' },
+  });
+  assert.equal(a.auto, true);
+  assert.equal(a.rotations.length, 1);
+  assert.deepEqual(a.rotations[0].steps, [{ kind: 'music', count: 10, sourceId: '' }, { kind: 'time', count: 1, sourceId: '' }]);
+  assert.equal(a.rotations[0].from, '06:00');
+  assert.equal(a.announce.every, 60);
+  assert.equal(a.announce.mode, 'over');
+  assert.equal(a.announce.text, 'Il est {heure}.');
+  assert.equal(normalizeSettings({}).antenna.rotations.length, 0);
+});
+
+test('antenne : plages (jours, heures, passage de minuit)', () => {
+  const at = (h, m = 0, day = 9) => new Date(2026, 11, day, h, m); // 9 déc. 2026 : mercredi
+  assert.equal(windowAllows({ days: [], from: '', until: '' }, at(3)), true);
+  assert.equal(windowAllows({ from: '06:00', until: '18:00' }, at(17, 59)), true);
+  assert.equal(windowAllows({ from: '06:00', until: '18:00' }, at(18)), false);
+  assert.equal(windowAllows({ from: '22:00', until: '02:00' }, at(23)), true);
+  assert.equal(windowAllows({ from: '22:00', until: '02:00' }, at(1, 30)), true);
+  assert.equal(windowAllows({ from: '22:00', until: '02:00' }, at(12)), false);
+  assert.equal(windowAllows({ days: [0, 6] }, at(12)), false);
+  assert.equal(windowAllows({ days: [3] }, at(12)), true);
+});
+
+test('antenne : la rotation la plus précise l’emporte', () => {
+  const a = normalizeAntenna({
+    rotations: [
+      { id: 'all', steps: [{ kind: 'music' }] },
+      { id: 'soir', steps: [{ kind: 'music' }], from: '18:00', until: '23:00' },
+      { id: 'vide', steps: [], from: '00:00', until: '23:59' },
+    ],
+  });
+  assert.equal(activeRotation(a, new Date(2026, 11, 9, 20)).id, 'soir');
+  assert.equal(activeRotation(a, new Date(2026, 11, 9, 9)).id, 'all');
+  assert.equal(activeRotation(normalizeAntenna({ rotations: [{ id: 'x', steps: [{ kind: 'music' }], from: '18:00', until: '19:00' }] }), new Date(2026, 11, 9, 9)), null);
+  assert.deepEqual(rotationSlots(a.rotations[0]).length, 1);
+  const r = normalizeAntenna({ rotations: [{ id: 'z', steps: [{ kind: 'music', count: 3 }, { kind: 'jingle', sourceId: 'sj' }, { kind: 'time' }] }] }).rotations[0];
+  assert.deepEqual(rotationSlots(r).map((x) => x.kind), ['music', 'music', 'music', 'jingle', 'time']);
+  assert.equal(rotationSummary(r, (id) => (id === 'sj' ? 'Mes jingles' : '')), 'Musique ×3 · Mes jingles · L’heure');
+  assert.equal(windowSummary({ days: [], from: '', until: '' }), 'Toujours');
+  assert.equal(windowSummary({ days: [1, 2, 3, 4, 5], from: '06:00', until: '' }), 'Lun Mar Mer Jeu Ven · 06:00–24:00');
+});
+
+test('antenne : annonce de l’heure (créneau, retard toléré, une seule fois)', () => {
+  const an = { enabled: true, every: 30, from: '', until: '' };
+  const t = (h, m) => new Date(2026, 11, 9, h, m).getTime();
+  assert.equal(announceSlot(t(14, 47), 30), t(14, 30));
+  assert.equal(announceSlot(t(14, 47), 60), t(14, 0));
+  assert.equal(announceDue(an, 0, t(14, 33)), t(14, 30));
+  // Déjà dite, ou trop tard (au-delà de 10 min) : rien.
+  assert.equal(announceDue(an, t(14, 30), t(14, 33)), null);
+  assert.equal(announceDue(an, 0, t(14, 41)), null);
+  assert.equal(announceDue({ ...an, enabled: false }, 0, t(14, 31)), null);
+  // Hors de la plage d'annonce.
+  assert.equal(announceDue({ ...an, from: '07:00', until: '20:00' }, 0, t(21, 1)), null);
+});
+
+test('antenne : l’heure dite par la voix', () => {
+  const d = (h, m) => new Date(2026, 11, 9, h, m);
+  assert.equal(spokenTime(d(14, 0)), '14 heures');
+  assert.equal(spokenTime(d(14, 30)), '14 heures 30');
+  assert.equal(spokenTime(d(1, 5)), '1 heure 5');
+  assert.equal(spokenTime(d(12, 0)), 'midi');
+  assert.equal(spokenTime(d(0, 30)), 'minuit et demie');
+  assert.equal(announceText('Il est {heure}.', d(9, 0)), 'Il est 9 heures.');
+  assert.equal(announceText('{nom}, il est {heure}.', d(9, 15), ''), 'il est 9 heures 15.');
+  assert.equal(announceText('{nom}, il est {heure}.', d(9, 15), 'Léa'), 'Léa, il est 9 heures 15.');
+  assert.equal(announceText('Nous sommes {jour}.', d(9, 0)), 'Nous sommes mercredi 9 décembre.');
+});
+
+test('studio voix : source « Voix », signature, encodage WAV', async () => {
+  const L = await import('../electron/extensions/onda/lib.js');
+  const v = L.normalizeVoiceSpec({ text: ' {station}. ', bed: 'rock', fxStart: 'ding', pre: 99, post: -3, bedLevel: 150 });
+  assert.deepEqual([v.text, v.bed, v.fxStart, v.pre, v.post, v.bedLevel, v.duck], ['{station}.', '', 'ding', 8, 0, 100, 30]);
+  assert.equal(L.normalizeVoiceSpec({ text: '' }), null);
+  for (const t of L.VOICE_TEMPLATES) assert.ok(L.normalizeVoiceSpec(t), t.name);
+  // Une voix est un jingle (ou « autre »), jamais une émission ; sans texte, rien.
+  const s = L.normalizeShow({ name: 'Id', category: 'show', source: { kind: 'voice', voice: { text: 'Tu écoutes {station}.' } } });
+  assert.equal(s.category, 'jingle');
+  assert.equal(s.scheduled, false);
+  assert.equal(s.source.voice.text, 'Tu écoutes {station}.');
+  assert.equal(L.normalizeShow({ name: 'Msg', category: 'other', source: { kind: 'voice', voice: { text: 'x' } } }).category, 'other');
+  assert.equal(L.normalizeShow({ name: 'Vide', category: 'jingle', source: { kind: 'voice', voice: { text: '' } } }), null);
+  // Signature : refaite si le texte, le nom de l'antenne ou (variables du jour) la date changent.
+  const ctx = { day: '2026-12-09', station: 'Onda', userName: '' };
+  assert.equal(L.voiceSignature(v, ctx), L.voiceSignature(v, { ...ctx, day: '2026-12-10' }));
+  assert.notEqual(L.voiceSignature(v, ctx), L.voiceSignature(v, { ...ctx, station: 'Radio Léa' }));
+  const daily = L.normalizeVoiceSpec({ text: 'Nous sommes {jour}.' });
+  assert.equal(L.voiceIsDaily(daily), true);
+  assert.notEqual(L.voiceSignature(daily, ctx), L.voiceSignature(daily, { ...ctx, day: '2026-12-10' }));
+  assert.equal(L.announceText('Tu écoutes {station}.', new Date(), '', 'Radio Léa'), 'Tu écoutes Radio Léa.');
+  assert.equal(L.normalizeAntenna({ station: 'Radio Léa' }).station, 'Radio Léa');
+  assert.equal(L.normalizeAntenna({}).station, 'Onda');
+  // WAV 16 bits stéréo : en-tête et échantillons.
+  const wav = L.encodeWav([new Float32Array([0, 1, -1]), new Float32Array([0.5, 0, 2])], 44100);
+  const dv = new DataView(wav.buffer);
+  assert.equal(wav.length, 44 + 3 * 2 * 2);
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+  assert.equal(dv.getUint16(22, true), 2);
+  assert.equal(dv.getUint32(24, true), 44100);
+  assert.equal(dv.getInt16(44 + 4 * 1, true), 32767);
+  assert.equal(dv.getInt16(44 + 4 * 2, true), -32768);
+  assert.equal(dv.getInt16(44 + 4 * 2 + 2, true), 32767); // saturé à 1
+});

@@ -8,6 +8,22 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.5] — 2026-12-09
+
+### Ajouté
+- Deux outils génériques pour les extensions : `tts.render` (un texte → un
+  fichier WAV, avec la voix choisie dans Réglages → Lecture vocale — Piper,
+  MMS, ou espeak-ng / la voix de macOS ou de Windows — sans couper la lecture
+  en cours) et `files.write` (un fichier audio fabriqué par l'app, 60 Mo au
+  plus). Onda s'en sert pour fabriquer de vrais jingles voix.
+
+### Corrigé
+- Téléchargement vidéo des extensions (Onda « Récupérer la vidéo ») :
+  « Requested format is not available » sur YouTube, qui ne propose presque
+  plus de fichier image et son déjà assemblés. Avec ffmpeg, Orbit prend
+  l'image (720p au plus, H.264 d'abord) et le son séparément et les assemble
+  en MP4 lisible ; sans ffmpeg, il garde les fichiers déjà assemblés.
+
 ## [1.25.4] — 2026-12-09
 
 ### Corrigé

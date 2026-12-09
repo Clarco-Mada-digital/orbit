@@ -16,16 +16,16 @@
 //     précises, période de validité ;
 //   • un DÉPART : demander, lancer tout seul, après ce qui joue, ou en file.
 //
-// Ce n'est PAS une radio : rien ne tourne en continu, pas d'antenne, et les
-// fichiers ne sont gardés que le temps choisi.
+// Les fichiers ne sont gardés que le temps choisi. L'ANTENNE (facultative) fait
+// tourner de la musique en continu selon des rotations (voir plus bas).
 // ---------------------------------------------------------------------------
 
-export const SOURCE_KINDS = ['links', 'rss', 'folder', 'stream'];
+export const SOURCE_KINDS = ['links', 'rss', 'folder', 'stream', 'voice'];
 export const PICK_MODES = ['new', 'newest', 'date', 'sequence', 'random', 'oldest', 'alpha', 'fixed'];
 export const ADVANCES = ['each', 'daily', 'every'];
 // Mode « par date » : où lire la date d'un épisode, et dans quel ordre.
 export const DATE_SOURCES = ['title-first', 'published-first', 'title', 'published'];
-export const MISSING = ['skip', 'newest', 'random', 'fallback'];
+export const MISSING = ['skip', 'newest', 'random', 'fallback', 'show'];
 export const STARTS = ['ask', 'auto', 'after', 'queue'];
 export const FILLERS = ['ask', 'generated', 'music', 'stream', 'none'];
 // Catégories, comme dans Ondaria : ce qu'on récupère n'est pas toujours une
@@ -145,6 +145,7 @@ export const DEFAULT_SETTINGS = {
     musicMinutes: 0,
     autoplay: false,
   },
+  antenna: null, // voir normalizeAntenna
 };
 
 export function normalizeDays(days, fallback = []) {
@@ -203,6 +204,7 @@ export function normalizeSettings(raw) {
       musicMinutes: clampInt(m.musicMinutes, 0, 60, 0),
       autoplay: m.autoplay === true,
     },
+    antenna: normalizeAntenna(s.antenna),
   };
 }
 
@@ -234,6 +236,7 @@ export function normalizeSource(raw) {
     video: kind === 'links' && src.video === true,
     folderId: kind === 'folder' && /^d[0-9a-f]{10}$/.test(String(src.folderId || '')) ? src.folderId : '',
     folderName: kind === 'folder' ? text(src.folderName, 120) : '',
+    voice: kind === 'voice' ? normalizeVoiceSpec(src.voice) : null,
     mode: PICK_MODES.includes(src.mode) ? src.mode : 'new',
     dateOffset: clampInt(src.dateOffset, -30, 30, 0),
     dateFrom: DATE_SOURCES.includes(src.dateFrom) ? src.dateFrom : 'title-first',
@@ -244,6 +247,8 @@ export function normalizeSource(raw) {
     fixedKey: text(src.fixedKey, 600),
     missing: MISSING.includes(src.missing) ? src.missing : 'skip',
     fallbackUrl: safeUrl(src.fallbackUrl) || '',
+    // « Une autre émission à la place » : l'émission de remplacement.
+    fallbackShowId: /^[\w-]{1,40}$/.test(String(src.fallbackShowId || '')) ? src.fallbackShowId : '',
     filters: {
       include: text(f.include, 300),
       exclude: text(f.exclude, 300),
@@ -254,7 +259,7 @@ export function normalizeSource(raw) {
       scan: clampInt(f.scan, 3, 50, 15),
     },
     watch: {
-      enabled: w.enabled === true && kind !== 'stream' && kind !== 'folder',
+      enabled: w.enabled === true && (kind === 'links' || kind === 'rss'),
       everyMinutes: clampInt(w.everyMinutes, 0, 7 * 24 * 60, 0), // 0 = réglage général
       days: normalizeDays(w.days, []),
       from: toHm(w.from) || '',
@@ -271,7 +276,7 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
   const name = text(s.name, 80);
   if (!name) return null;
   const source = normalizeSource(s.source);
-  if (source.kind === 'folder' ? !source.folderId : !source.urls.length) return null;
+  if (source.kind === 'folder' ? !source.folderId : source.kind === 'voice' ? !source.voice : !source.urls.length) return null;
   const sc = s.schedule && typeof s.schedule === 'object' ? s.schedule : {};
   const dayTimes = {};
   if (sc.dayTimes && typeof sc.dayTimes === 'object') {
@@ -292,7 +297,9 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
     until: isYmd(sc.until) ? sc.until : '',
   };
   const hasDayTimes = Object.keys(dayTimes).length > 0;
-  const category = CATEGORIES.includes(s.category) ? s.category : 'show';
+  // Une voix fabriquée est un jingle (ou « autre » : message, annonce…).
+  let category = CATEGORIES.includes(s.category) ? s.category : 'show';
+  if (source.kind === 'voice' && category !== 'other') category = 'jingle';
   // Une émission a toujours un horaire ; une musique ou un jingle seulement si
   // on le veut (sinon : une réserve, jouée entre deux émissions).
   const scheduled = category === 'show' || s.scheduled === true;
@@ -875,6 +882,240 @@ export function matinaleIntro(now, weather, names = [], userName = '') {
   if (weather) s += ` ${weather}`;
   if (names.length) s += ` Au programme : ${names.join(', puis ')}.`;
   return s;
+}
+
+// ── Antenne ──────────────────────────────────────────────────────────────────
+// De la musique en continu, comme une radio, selon des ROTATIONS : une suite
+// d'étapes (musique ×3, jingle, l'heure, musique ×2…) rejouée en boucle. Une
+// rotation peut avoir une plage (jours, heures) : celle qui convient à l'heure
+// passe. Les émissions programmées passent à leur heure ; l'antenne reprend
+// ensuite. L'annonce de l'heure se place entre deux morceaux (ou par-dessus la
+// musique, qui baisse).
+export const STEP_KINDS = ['music', 'jingle', 'other', 'time', 'weather'];
+export const STEP_LABEL = { music: 'Musique', jingle: 'Jingle', other: 'Autre', time: 'L’heure', weather: 'La météo' };
+export const MAX_ROTATIONS = 12;
+export const MAX_STEPS = 30;
+export const ANNOUNCE_EVERY = [60, 30, 15];
+export const DEFAULT_ANNOUNCE_TEXT = 'Il est {heure}.';
+
+const isWord = (v) => /^[\w-]{1,40}$/.test(String(v || ''));
+
+function normalizeStep(raw) {
+  const st = raw && typeof raw === 'object' ? raw : {};
+  if (!STEP_KINDS.includes(st.kind)) return null;
+  const spoken = st.kind === 'time' || st.kind === 'weather';
+  return {
+    kind: st.kind,
+    count: spoken ? 1 : clampInt(st.count, 1, 10, 1),
+    // Une source précise de la catégorie (vide : n'importe laquelle).
+    sourceId: !spoken && isWord(st.sourceId) ? st.sourceId : '',
+  };
+}
+
+export function normalizeRotation(raw, idFactory = () => `r${Date.now().toString(36)}`) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: isWord(r.id) ? r.id : idFactory(),
+    name: text(r.name, 60) || 'Rotation',
+    color: /^#[0-9a-f]{6}$/i.test(String(r.color || '')) ? r.color : '#8b5cf6',
+    steps: (Array.isArray(r.steps) ? r.steps : []).map(normalizeStep).filter(Boolean).slice(0, MAX_STEPS),
+    days: normalizeDays(r.days, []), // vide = tous les jours
+    from: toHm(r.from) || '',
+    until: toHm(r.until) || '',
+  };
+}
+
+export const defaultRotation = (idFactory) => normalizeRotation({
+  name: 'Toute la journée',
+  steps: [{ kind: 'jingle' }, { kind: 'music', count: 3 }, { kind: 'time' }, { kind: 'music', count: 2 }],
+}, idFactory);
+
+// Jingles voix : un texte, un fond musical et des effets composés par Onda.
+export const VOICE_BEDS = ['', 'lofi', 'piano', 'ambient'];
+export const VOICE_FX = ['', 'whoosh', 'signature', 'carillon', 'ding'];
+export const VOICE_TEMPLATES = [
+  { name: 'Jingle d’antenne', text: '{station}. La musique qui t’accompagne.', bed: 'lofi', fxStart: 'whoosh', fxEnd: 'signature', pre: 0.6, post: 1.5 },
+  { name: 'Identification', text: 'Tu écoutes {station}.', bed: '', fxStart: 'signature', fxEnd: '', pre: 0, post: 0 },
+  { name: 'Le journal', text: '{station}, le journal. Nous sommes {jour}.', bed: 'ambient', fxStart: 'carillon', fxEnd: '', pre: 1, post: 1.5 },
+  { name: 'Bonjour', text: 'Bonjour {nom} ! Belle journée sur {station}.', bed: 'piano', fxStart: 'ding', fxEnd: '', pre: 1, post: 2 },
+  { name: 'Promo d’émission', category: 'other', text: 'Ne manque pas ton émission, chaque samedi à 10 heures, sur {station}.', bed: 'lofi', fxStart: 'whoosh', fxEnd: 'signature', pre: 1.5, post: 2 },
+  { name: 'Dédicace', category: 'other', text: 'Joyeux anniversaire à …, de la part de toute l’équipe de {station} !', bed: 'piano', fxStart: 'signature', fxEnd: '', pre: 1.5, post: 3 },
+  { name: 'Bonne nuit', text: 'Il est l’heure de se dire bonne nuit. {station} t’accompagne jusqu’au matin.', bed: 'ambient', fxStart: '', fxEnd: 'ding', pre: 2, post: 3 },
+];
+
+// Réglages d'une source « Voix » : un texte dit par la voix d'Orbit, posé sur
+// un fond musical et des effets composés par Onda, fabriqué en fichier.
+export function normalizeVoiceSpec(raw) {
+  const v = raw && typeof raw === 'object' ? raw : {};
+  const t = text(v.text, 400);
+  if (!t) return null;
+  const secs = (x, max) => Math.max(0, Math.min(max, Math.round((Number(x) || 0) * 10) / 10));
+  return {
+    text: t,
+    bed: VOICE_BEDS.includes(v.bed) ? v.bed : '',
+    fxStart: VOICE_FX.includes(v.fxStart) ? v.fxStart : '',
+    fxEnd: VOICE_FX.includes(v.fxEnd) ? v.fxEnd : '',
+    pre: secs(v.pre, 8),
+    post: secs(v.post, 8),
+    bedLevel: clampInt(v.bedLevel, 0, 100, 60), // %
+    duck: clampInt(v.duck, 0, 100, 30), // % du fond pendant la voix
+  };
+}
+
+// Variables qui changent chaque jour : le fichier est refait le jour même.
+export const voiceIsDaily = (spec) => /\{(jour|date|demain)\}/.test(spec?.text || '');
+
+// Signature d'un fichier fabriqué : refait quand le texte, le mixage, le nom
+// de l'antenne ou le jour (variables du jour) changent.
+export function voiceSignature(spec, { day = '', station = '', userName = '' } = {}) {
+  if (!spec) return '';
+  const { text: t, bed, fxStart, fxEnd, pre, post, bedLevel, duck } = spec;
+  return `voice:${JSON.stringify([t, bed, fxStart, fxEnd, pre, post, bedLevel, duck, station, userName, voiceIsDaily(spec) ? day : ''])}`;
+}
+
+// Fichier WAV 16 bits à partir de canaux Float32 [-1, 1] (mixage d'Onda).
+export function encodeWav(channels, sampleRate) {
+  const n = channels[0]?.length || 0;
+  const ch = channels.length;
+  const buf = new ArrayBuffer(44 + n * ch * 2);
+  const v = new DataView(buf);
+  const str = (o, x) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + n * ch * 2, true);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, ch, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * ch * 2, true);
+  v.setUint16(32, ch * 2, true);
+  v.setUint16(34, 16, true);
+  str(36, 'data');
+  v.setUint32(40, n * ch * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i += 1) {
+    for (let c = 0; c < ch; c += 1) {
+      const x = Math.max(-1, Math.min(1, channels[c][i]));
+      v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+      o += 2;
+    }
+  }
+  return new Uint8Array(buf);
+}
+
+export function normalizeAntenna(raw) {
+  const a = raw && typeof raw === 'object' ? raw : {};
+  const an = a.announce && typeof a.announce === 'object' ? a.announce : {};
+  let n = 0;
+  const seen = new Set();
+  const rotations = (Array.isArray(a.rotations) ? a.rotations : [])
+    .map((r) => normalizeRotation(r, () => `r${(n += 1)}`))
+    .filter((r) => !seen.has(r.id) && seen.add(r.id))
+    .slice(0, MAX_ROTATIONS);
+  return {
+    // S'allume toute seule dans les plages des rotations.
+    auto: a.auto === true,
+    // Nom de l'antenne, dit par {station}.
+    station: text(a.station, 60) || 'Onda',
+    rotations,
+    announce: {
+      enabled: an.enabled === true,
+      every: ANNOUNCE_EVERY.includes(Number(an.every)) ? Number(an.every) : 60,
+      // 'between' : entre deux morceaux ; 'over' : à l'heure pile, par-dessus.
+      mode: an.mode === 'over' ? 'over' : 'between',
+      text: text(an.text, 200) || DEFAULT_ANNOUNCE_TEXT,
+      jingle: an.jingle === true,
+      from: toHm(an.from) || '',
+      until: toHm(an.until) || '',
+    },
+  };
+}
+
+// Une plage { days, from, until } admet-elle ce moment ? Tout vide = toujours ;
+// une plage peut passer minuit (22:00 → 02:00).
+export function windowAllows(w, date) {
+  if (!w) return true;
+  const d = new Date(date);
+  if (w.days?.length && !w.days.includes(d.getDay())) return false;
+  const now = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const { from, until } = w;
+  if (from && until) return from <= until ? now >= from && now < until : now >= from || now < until;
+  if (from) return now >= from;
+  if (until) return now < until;
+  return true;
+}
+
+const specificity = (r) => (r.from || r.until ? 2 : 0) + (r.days?.length ? 1 : 0);
+
+// La rotation qui passe à ce moment : la plus précise parmi celles qui
+// l'admettent (une plage horaire l'emporte sur « toute la journée »).
+export function activeRotation(antenna, date) {
+  const list = (antenna?.rotations || []).filter((r) => r.steps.length && windowAllows(r, date));
+  return list.sort((a, b) => specificity(b) - specificity(a))[0] || null;
+}
+
+// Les étapes à plat : « musique ×3 » → trois créneaux.
+export function rotationSlots(rotation) {
+  const out = [];
+  for (const st of rotation?.steps || []) for (let i = 0; i < st.count; i += 1) out.push({ kind: st.kind, sourceId: st.sourceId });
+  return out;
+}
+
+// Prochaine heure d'annonce passée (ms) : 14:00, 14:30… selon `every`.
+export function announceSlot(now, every = 60) {
+  const d = new Date(now);
+  d.setSeconds(0, 0);
+  d.setMinutes(Math.floor(d.getMinutes() / every) * every);
+  return d.getTime();
+}
+
+// L'annonce est-elle due ? `windowMs` : retard toléré (entre deux morceaux, on
+// attend la fin du morceau en cours).
+export function announceDue(announce, lastAt, now, windowMs = 10 * 60000) {
+  if (!announce?.enabled) return null;
+  const at = announceSlot(now, announce.every);
+  if (at <= (lastAt || 0) || now - at > windowMs) return null;
+  if (!windowAllows({ from: announce.from, until: announce.until }, at)) return null;
+  return at;
+}
+
+// « 14 heures 30 », « midi », « minuit et quart » — pour la voix.
+export function spokenTime(date) {
+  const d = new Date(date);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const base = h === 0 ? 'minuit' : h === 12 ? 'midi' : `${h} heure${h > 1 ? 's' : ''}`;
+  if (!m) return base;
+  if (h === 0 || h === 12) return m === 15 ? `${base} et quart` : m === 30 ? `${base} et demie` : `${base} ${m}`;
+  return `${base} ${m}`;
+}
+
+export function announceText(template, date, userName = '', station = 'Onda') {
+  const d = new Date(date);
+  const out = String(template || DEFAULT_ANNOUNCE_TEXT)
+    .replaceAll('{heure}', spokenTime(d))
+    .replaceAll('{station}', station || 'Onda')
+    .replaceAll('{date}', `${DAYS_FR[d.getDay()]} ${d.getDate() === 1 ? '1er' : d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`)
+    .replaceAll('{demain}', DAYS_FR[(d.getDay() + 1) % 7])
+    .replaceAll('{nom}', userName || '')
+    .replaceAll('{jour}', `${DAYS_FR[d.getDay()]} ${d.getDate() === 1 ? '1er' : d.getDate()} ${MONTHS[d.getMonth()]}`);
+  // « {nom}, il est… » sans prénom : la virgule orpheline part.
+  return out.replace(/\s+/g, ' ').replace(/^[\s,;:—–-]+/, '').replace(/\s+([,.])/g, '$1').trim();
+}
+
+// Résumé d'une rotation : « Musique ×3 · Jingle · L’heure ».
+export function rotationSummary(rotation, sourceName = () => '') {
+  return (rotation?.steps || []).map((st) => {
+    const who = st.sourceId ? sourceName(st.sourceId) : '';
+    return `${who || STEP_LABEL[st.kind]}${st.count > 1 ? ` ×${st.count}` : ''}`;
+  }).join(' · ');
+}
+
+export function windowSummary(w) {
+  const days = w.days?.length && w.days.length < 7 ? [...w.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAY_SHORT[d]).join(' ') : '';
+  const hours = w.from || w.until ? `${w.from || '00:00'}–${w.until || '24:00'}` : '';
+  return [days || (hours ? 'Tous les jours' : ''), hours].filter(Boolean).join(' · ') || 'Toujours';
 }
 
 // ── Affichage ────────────────────────────────────────────────────────────────

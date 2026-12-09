@@ -237,6 +237,17 @@ export const AUDIO_TYPES = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg',
   opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', webm: 'audio/webm',
 };
+// Fichiers qu'une app peut écrire elle-même (files.write) : de l'audio, rien
+// d'exécutable. 60 Mo au plus par fichier.
+export const WRITABLE_EXTENSIONS = ['wav', 'mp3', 'm4a', 'ogg', 'opus', 'webm', 'flac'];
+export const MAX_WRITE_BYTES = 60 * 1024 * 1024;
+export function writableName(name, ext) {
+  const e = String(ext || '').toLowerCase();
+  if (!WRITABLE_EXTENSIONS.includes(e)) return null;
+  const base = safeFileName(name);
+  return base && !base.includes('.') ? `${base}.${e}` : null;
+}
+
 export const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 export const AUDIO_FILE = /\.(mp3|m4a|mp4|aac|ogg|oga|opus|wav|flac|webm)$/i;
 

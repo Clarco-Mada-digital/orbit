@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Onda",
-  "version": "2.5.1",
-  "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale et enchaînements en musique.",
+  "version": "2.6.0",
+  "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale, émission de remplacement, et une antenne : musique en continu selon tes rotations, jingles et heure annoncée.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
   "icons": {
@@ -58,6 +58,25 @@
           "automation": true
         },
         {
+          "id": "antenna",
+          "title": "Onda — allumer / éteindre l’antenne",
+          "subtitle": "Musique en continu selon tes rotations",
+          "keywords": ["antenne", "radio", "continu", "rotation", "musique", "antenna"],
+          "palette": true
+        },
+        {
+          "id": "antennaOn",
+          "title": "Onda — allumer l’antenne",
+          "keywords": ["antenne", "radio", "allumer"],
+          "automation": true
+        },
+        {
+          "id": "antennaOff",
+          "title": "Onda — éteindre l’antenne",
+          "keywords": ["antenne", "radio", "éteindre"],
+          "automation": true
+        },
+        {
           "id": "checkWeek",
           "title": "Onda — vérifier la semaine",
           "subtitle": "Ce qui passera, et ce qui manque",
@@ -70,11 +89,11 @@
       "tools": [
         {
           "name": "onda",
-          "description": "The user's shows played at a set time (podcast RSS, YouTube channels/playlists and other links, live radio, local folders). list = upcoming shows, episodes ready, shows and their rules; schedule = add a show at a time on given days; listen_later = fetch the audio of a link into the queue; play = play now the show named in name (or Ma matinale with name \"matinale\"); stop = stop playback.",
+          "description": "The user's shows played at a set time (podcast RSS, YouTube channels/playlists and other links, live radio, local folders). list = upcoming shows, episodes ready, shows and their rules; schedule = add a show at a time on given days; listen_later = fetch the audio of a link into the queue; play = play now the show named in name (or Ma matinale with name \"matinale\"); stop = stop playback; antenna_on / antenna_off = continuous music from the user's rotations (music, jingles, time announcements), shows still play at their time.",
           "parameters": {
             "type": "object",
             "properties": {
-              "action": { "type": "string", "enum": ["list", "schedule", "listen_later", "play", "stop"] },
+              "action": { "type": "string", "enum": ["list", "schedule", "listen_later", "play", "stop", "antenna_on", "antenna_off"] },
               "name": { "type": "string", "maxLength": 80, "description": "Show name." },
               "url": { "type": "string", "maxLength": 2000, "description": "https:// address of the source (schedule, listen_later)." },
               "at": { "type": "string", "maxLength": 5, "description": "Time HH:MM (schedule)." },

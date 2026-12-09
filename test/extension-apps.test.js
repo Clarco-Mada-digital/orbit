@@ -156,3 +156,22 @@ test('extension renommée : reconnue sous son ancien nom (Sticky Notes → Notes
   assert.ok(!sameExtension({ name: 'Onda' }, { name: 'Notes', formerNames: ['Sticky Notes'] }));
   assert.equal(planExtensionUpdates([notes], [{ name: 'Sticky Notes', version: '1.2.0' }], '1.25.0').length, 1);
 });
+
+test('fichiers écrits par une app : audio seulement, nom sûr ; PCM → WAV', async () => {
+  const { writableName } = await import('../src/lib/extensionApps.js');
+  const { pcmToWav } = await import('../electron/tts.js');
+  assert.equal(writableName('jingle-1', 'wav'), 'jingle-1.wav');
+  assert.equal(writableName('jingle', 'WAV'), 'jingle.wav');
+  assert.equal(writableName('x', 'exe'), null);
+  assert.equal(writableName('../x', 'wav'), null);
+  assert.equal(writableName('a.b', 'wav'), null);
+  assert.equal(writableName('', 'mp3'), null);
+  const pcm = Buffer.from([1, 0, 2, 0, 3, 0, 4, 0]);
+  const wav = pcmToWav(pcm, 22050);
+  assert.equal(wav.length, 52);
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+  assert.equal(wav.readUInt32LE(24), 22050);
+  assert.equal(wav.readUInt32LE(40), 8);
+  assert.equal(wav.readUInt32LE(4), 44);
+});

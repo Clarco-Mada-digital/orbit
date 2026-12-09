@@ -17,7 +17,9 @@ import {
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
+  voiceSignature, announceText,
 } from './lib.js';
+import { renderVoiceFile } from './studio.js';
 
 const TICK = 20_000;
 const RETRY = 10 * 60_000;
@@ -221,15 +223,24 @@ async function downloadInto(ep, item) {
     changed();
     return ep;
   }
-  const video = item.video === true || ep.video === true;
-  const res = await call('files', 'download', { url: item.url, via: item.via === 'media' ? 'media' : 'direct', name: ep.id, jobId: ep.id, mode: video ? 'video' : 'audio' });
+  let video = item.video === true || ep.video === true;
+  const via = item.via === 'media' ? 'media' : 'direct';
+  let res = await call('files', 'download', { url: item.url, via, name: ep.id, jobId: ep.id, mode: video ? 'video' : 'audio' });
+  // Pas de vidéo lisible pour ce lien (YouTube ne propose souvent plus l'image
+  // et le son ensemble ; Orbit < 1.25.5 ne savait pas les assembler) : le son
+  // seul plutôt que rien.
+  if (!res.ok && video && /format is not available|requested format/i.test(String(res.error || ''))) {
+    video = false;
+    res = await call('files', 'download', { url: item.url, via, name: ep.id, jobId: ep.id, mode: 'audio' });
+    if (res.ok) res.note = 'vidéo indisponible pour ce lien : son seul';
+  }
   const e = episodeById(ep.id) || ep;
   if (!res.ok) {
     Object.assign(e, { status: 'error', error: String(res.error || 'échec').slice(0, 300) });
     changed();
     throw new Error(e.error);
   }
-  Object.assign(e, { video, src: { type: 'file', file: res.file }, size: res.size, status: 'ready', error: '', progress: 1 });
+  Object.assign(e, { video, note: res.note || '', src: { type: 'file', file: res.file }, size: res.size, status: 'ready', error: '', progress: 1 });
   changed();
   analyse(e);
   return e;
@@ -282,12 +293,27 @@ export function prepare(show, occ, { final = true } = {}) {
     }
   }
   const job = (async () => {
+    // Une voix fabriquée : son fichier (fait une fois, refait s'il change).
+    if (show.source.kind === 'voice') {
+      const ep = await voiceEpisode(show);
+      state.checks[occ.key] = ep ? { status: 'ok', titles: [show.name], at: Date.now() } : { status: 'error', reason: voiceError(show.id) || 'fabrication impossible', at: Date.now(), retryAt: Date.now() + RETRY };
+      changed();
+      return ep ? [ep] : [];
+    }
     const { items, errors } = await candidates(show, { maxAge: final ? 60_000 : 5 * 60_000 });
     const res = pickItems(items, show.source, state.memory[show.id] || emptyMemory(), day, { final });
     if (!res.picks.length) {
-      const reason = errors.length && !items.length
+      let reason = errors.length && !items.length
         ? `source injoignable : ${errors[0].error}`
         : res.reason === 'empty' ? 'la source ne propose rien (filtres trop stricts ?)' : show.source.mode === 'date' ? `pas d’épisode daté du ${addDays(day, show.source.dateOffset || 0)}` : 'rien de nouveau';
+      // Une autre émission à la place (une seule : si elle n'a rien non plus,
+      // rien ne passe).
+      const alt = final ? replacementOf(show) : null;
+      if (alt) {
+        const out = await prepareReplacement(show, alt, occ, day, reason);
+        if (out.length) return out;
+        reason += ` ; « ${alt.name} » (remplaçant) : rien non plus`;
+      }
       state.checks[occ.key] = { status: 'missing', reason, at: Date.now(), retryAt: Date.now() + RETRY };
       changed();
       return [];
@@ -314,6 +340,40 @@ export function prepare(show, occ, { final = true } = {}) {
   changed();
   job.catch((err) => console.warn('[onda]', show.name, err));
   return job;
+}
+
+// L'émission de remplacement choisie (jamais elle-même, ni un direct).
+export function replacementOf(show) {
+  if (show?.source?.missing !== 'show' || !show.source.fallbackShowId) return null;
+  const alt = state.shows.find((s) => s.id === show.source.fallbackShowId);
+  return alt && alt.id !== show.id && prefetchable(alt) ? alt : null;
+}
+
+// Ce que le remplaçant choisirait, selon SA règle et sa mémoire ; sans son
+// propre repli.
+async function replacementPick(alt, day, { dry = false } = {}) {
+  const { items } = await candidates(alt, { maxAge: 60_000 }).catch(() => ({ items: [] }));
+  return pickItems(items, { ...alt.source, missing: 'skip' }, state.memory[alt.id] || emptyMemory(), day, { final: true, ...(dry ? { rand: () => 0 } : {}) });
+}
+
+async function prepareReplacement(show, alt, occ, day, reason) {
+  const res = await replacementPick(alt, day);
+  if (!res.picks.length) return [];
+  state.memory[alt.id] = res.memory;
+  state.checks[occ.key] = { status: 'ok', titles: res.picks.map((p) => p.title), replacedBy: alt.name, reason, at: Date.now() };
+  const out = [];
+  for (const item of res.picks) {
+    try {
+      const ep = await materialize(alt, item, occ);
+      ep.day = day;
+      ep.replaces = show.id;
+      out.push(ep);
+    } catch (err) {
+      state.checks[occ.key] = { status: 'error', reason: String(err.message || err), at: Date.now(), retryAt: Date.now() + RETRY };
+    }
+  }
+  changed();
+  return out;
 }
 
 // ── Surveillance des liens ───────────────────────────────────────────────────
@@ -359,22 +419,37 @@ export function watchNow(showId) {
 // Une source « Musique » ou « Jingle » sans horaire n'est pas jouée à heure
 // fixe : Onda en garde quelques morceaux prêts, joués entre deux émissions (ou
 // juste avant une émission pour les jingles). Un dossier se lit sur place.
-export const isPoolShow = (s) => s && (s.category === 'music' || s.category === 'jingle');
+// « Autre » sans horaire (chroniques, pubs…) : une réserve pour l'antenne.
+export const isPoolShow = (s) => Boolean(s) && (s.category === 'music' || s.category === 'jingle' || (s.category === 'other' && s.scheduled === false));
 export const poolEpisodes = (category) =>
   state.episodes.filter((e) => e.status === 'ready' && e.origin === 'pool' && showById(e.showId)?.category === category);
-export const poolSources = (category) => state.shows.filter((s) => s.enabled && s.category === category);
+export const poolSources = (category) => state.shows.filter((s) => s.enabled && s.category === category && isPoolShow(s));
 
-function poolWanted(category) {
+// L'antenne se sert-elle de cette catégorie (ou de cette source) ?
+const antennaUses = (category, id) => (state.settings.antenna?.rotations || [])
+  .some((r) => r.steps.some((st) => st.kind === category && (!st.sourceId || st.sourceId === id)))
+  || (category === 'jingle' && state.settings.antenna?.announce.enabled && state.settings.antenna.announce.jingle);
+
+function poolWanted(show) {
   const s = state.settings;
-  if (category === 'music') return s.filler === 'music' || s.filler === 'ask';
-  if (category === 'jingle') return s.jingleBefore;
+  if (antennaUses(show.category, show.id)) return true;
+  if (show.category === 'music') return s.filler === 'music' || s.filler === 'ask';
+  if (show.category === 'jingle') return s.jingleBefore;
   return false;
 }
 
+// En continu, la réserve tourne plus vite : quelques morceaux de plus.
+const ANTENNA_POOL = { music: 12, jingle: 4, other: 4 };
+export const poolSize = (show) => (antennaUses(show.category, show.id) ? ANTENNA_POOL : POOL_SIZE)[show.category] || 3;
+
 async function fillPool(show) {
   poolAt.set(show.id, Date.now());
+  if (show.source.kind === 'voice') {
+    await voiceEpisode(show);
+    return;
+  }
   if (show.source.kind === 'folder' || show.source.kind === 'stream') return;
-  const size = POOL_SIZE[show.category] || 3;
+  const size = poolSize(show);
   const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status !== 'error');
   const fresh = mine.filter((e) => !e.poolPlays);
   if (fresh.length >= size) return;
@@ -395,7 +470,7 @@ async function fillPool(show) {
 
 export function refillPools(force = false) {
   for (const show of state.shows) {
-    if (!show.enabled || !isPoolShow(show) || !poolWanted(show.category)) continue;
+    if (!show.enabled || !isPoolShow(show) || !poolWanted(show)) continue;
     if (!force && Date.now() - (poolAt.get(show.id) || 0) < 30 * 60_000) continue;
     if (jobs.has(`pool:${show.id}`)) continue;
     const job = fillPool(show).finally(() => jobs.delete(`pool:${show.id}`));
@@ -405,20 +480,13 @@ export function refillPools(force = false) {
 
 // Un morceau à jouer maintenant : { url, title, episodeId? } ou null.
 const folderCache = new Map(); // folderId → { at, files }
-export async function nextPoolTrack(category, avoid = []) {
-  const sources = poolSources(category);
+export async function nextPoolTrack(category, avoid = [], sourceId = '') {
+  const sources = poolSources(category).filter((s) => !sourceId || s.id === sourceId);
   if (!sources.length) return null;
-  const options = [];
-  for (const e of poolEpisodes(category)) if (!avoid.includes(e.key)) options.push({ type: 'episode', e, weight: e.poolPlays ? 1 : 3 });
-  for (const show of sources.filter((s) => s.source.kind === 'folder')) {
-    let cached = folderCache.get(show.source.folderId);
-    if (!cached || Date.now() - cached.at > 10 * 60_000) {
-      const res = await call('folders', 'list', { id: show.source.folderId, depth: 3 });
-      cached = { at: Date.now(), files: res.ok ? applyFilters(res.files.map((f) => ({ key: f.rel, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), rel: f.rel })), show.source.filters) : [] };
-      folderCache.set(show.source.folderId, cached);
-    }
-    for (const f of cached.files) if (!avoid.includes(f.rel)) options.push({ type: 'folder', show, f, weight: 1 });
-  }
+  const ids = new Set(sources.map((s) => s.id));
+  const options = await poolOptions(category, sources, ids, avoid);
+  // Tout a déjà tourné : on reprend, sans rejouer les tout derniers.
+  if (!options.length && avoid.length) options.push(...await poolOptions(category, sources, ids, avoid.slice(-2)));
   if (!options.length) return null;
   // Tirage pondéré : ce qui n'a pas encore été joué passe d'abord.
   let r = Math.random() * options.reduce((t, o) => t + o.weight, 0);
@@ -429,10 +497,74 @@ export async function nextPoolTrack(category, avoid = []) {
     pick.e.poolPlays = (pick.e.poolPlays || 0) + 1;
     changed();
     setTimeout(() => refillPools(true), 5000);
-    return { url: res.url, title: pick.e.title, key: pick.e.key, showId: pick.e.showId, meanDb: pick.e.analysis?.meanDb };
+    return { url: res.url, title: pick.e.title, key: pick.e.key, showId: pick.e.showId, image: pick.e.image || '', meanDb: pick.e.analysis?.meanDb };
   }
   const res = await call('folders', 'url', { id: pick.show.source.folderId, rel: pick.f.rel });
   return res.ok ? { url: res.url, title: pick.f.title, key: pick.f.rel, showId: pick.show.id } : null;
+}
+
+async function poolOptions(category, sources, ids, avoid) {
+  const options = [];
+  for (const e of poolEpisodes(category)) if (ids.has(e.showId) && !avoid.includes(e.key)) options.push({ type: 'episode', e, weight: e.poolPlays ? 1 : 3 });
+  for (const show of sources.filter((s) => s.source.kind === 'folder')) {
+    let cached = folderCache.get(show.source.folderId);
+    if (!cached || Date.now() - cached.at > 10 * 60_000) {
+      const res = await call('folders', 'list', { id: show.source.folderId, depth: 3 });
+      cached = { at: Date.now(), files: res.ok ? applyFilters(res.files.map((f) => ({ key: f.rel, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), rel: f.rel })), show.source.filters) : [] };
+      folderCache.set(show.source.folderId, cached);
+    }
+    for (const f of cached.files) if (!avoid.includes(f.rel)) options.push({ type: 'folder', show, f, weight: 1 });
+  }
+  return options;
+}
+
+// ── Voix fabriquées (Studio) ─────────────────────────────────────────────────
+const voiceJobs = new Map(); // showId → Promise
+export const voiceError = (id) => state.checks[`voice:${id}`]?.reason || '';
+const voiceContext = () => ({ day: ymd(new Date()), station: state.settings.antenna.station, userName: state.settings.userName });
+export const voiceText = (spec) => announceText(spec.text, Date.now(), state.settings.userName, state.settings.antenna.station);
+export const voiceReady = (show) => state.episodes.find((e) => e.showId === show.id && e.status === 'ready' && e.key === voiceSignature(show.source.voice, voiceContext())) || null;
+export const isMakingVoice = (id) => voiceJobs.has(id);
+
+// Le fichier d'une source « Voix » : prêt, ou fabriqué maintenant.
+export function voiceEpisode(show) {
+  const ready = voiceReady(show);
+  if (ready) return Promise.resolve(ready);
+  if (voiceJobs.has(show.id)) return voiceJobs.get(show.id);
+  const job = (async () => {
+    const spec = show.source.voice;
+    const sig = voiceSignature(spec, voiceContext());
+    const res = await renderVoiceFile(spec, voiceText(spec), newId('v')).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+    if (!res.ok) {
+      state.checks[`voice:${show.id}`] = { status: 'error', reason: res.error, unsupported: res.unsupported === true, at: Date.now() };
+      changed();
+      return null;
+    }
+    delete state.checks[`voice:${show.id}`];
+    // L'ancienne version de ce jingle laisse la place.
+    for (const e of state.episodes.filter((x) => x.showId === show.id)) removeEpisode(e.id, false);
+    return addEpisode({
+      showId: show.id, key: sig, title: show.name, origin: 'pool', status: 'ready', progress: 1,
+      src: { type: 'file', file: res.file }, size: res.size, duration: res.duration, engine: res.engine,
+    });
+  })().finally(() => {
+    voiceJobs.delete(show.id);
+    changed();
+  });
+  voiceJobs.set(show.id, job);
+  changed();
+  return job;
+}
+
+// Écoute dans l'éditeur : le vrai fichier, fabriqué à part. → { ok, url } | { ok: false, error }
+export async function previewVoice(rawSpec) {
+  const spec = normalizeShow({ name: 'Essai', category: 'jingle', source: { kind: 'voice', voice: rawSpec } })?.source.voice;
+  if (!spec) return { ok: false, error: 'texte vide' };
+  const res = await renderVoiceFile(spec, voiceText(spec), `essai${Date.now().toString(36)}`);
+  if (!res.ok) return res;
+  const url = await call('files', 'url', { file: res.file });
+  setTimeout(() => call('files', 'remove', { file: res.file }), 10 * 60_000);
+  return url.ok ? { ok: true, url: url.url, duration: res.duration, engine: res.engine } : { ok: false, error: url.error };
 }
 
 // Onda 2.0 avait UN dossier de musique dans ses réglages : il devient une
@@ -608,7 +740,10 @@ export async function checkWeek(days = 7) {
     if (!memo.has(show.id)) memo.set(show.id, await candidates(show, { maxAge: 10 * 60_000 }).catch((err) => ({ items: [], errors: [{ error: String(err.message || err) }] })));
     const { items, errors } = memo.get(show.id);
     const res = pickItems(items, show.source, state.memory[show.id] || emptyMemory(), day, { final: true, rand: () => 0 });
+    const alt = res.picks.length ? null : replacementOf(show);
+    const altPick = alt ? await replacementPick(alt, day, { dry: true }) : null;
     if (res.picks.length) rows[occ.key] = { status: res.reason === 'fallback' ? 'fallback' : 'ok', titles: res.picks.map((p) => p.title) };
+    else if (altPick?.picks.length) rows[occ.key] = { status: 'fallback', titles: altPick.picks.map((p) => `${alt.name} : ${p.title}`), reason: `remplaçant : ${alt.name}` };
     else {
       rows[occ.key] = {
         status: 'missing',
@@ -652,7 +787,7 @@ export async function cleanup(playingId = player?.playingEpisodeId?.()) {
   for (const show of state.shows.filter(isPoolShow)) {
     const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status === 'ready')
       .sort((a, b) => (a.poolPlays || 0) - (b.poolPlays || 0) || b.addedAt - a.addedAt);
-    const size = (POOL_SIZE[show.category] || 3) + 2;
+    const size = poolSize(show) + 2;
     mine.slice(0, size).forEach((e) => keep.push(e.id));
     poolExtra.push(...mine.slice(size).map((e) => e.id));
   }
@@ -700,12 +835,16 @@ export function saveShow(raw) {
   sourceCache.delete(clean.id);
   state.week = null;
   changed();
+  if (clean.source.kind === 'voice' && clean.enabled) voiceEpisode(clean);
   return { ok: true, show: clean };
 }
 
 export function deleteShow(id) {
   state.shows = state.shows.filter((s) => s.id !== id);
   state.settings.matinale.showIds = state.settings.matinale.showIds.filter((x) => x !== id);
+  // Plus de remplaçant ni d'étape d'antenne vers une source disparue.
+  for (const s of state.shows) if (s.source.fallbackShowId === id) s.source = { ...s.source, fallbackShowId: '', missing: 'skip' };
+  for (const r of state.settings.antenna.rotations) r.steps = r.steps.map((st) => (st.sourceId === id ? { ...st, sourceId: '' } : st));
   delete state.memory[id];
   delete state.watch[id];
   changed();
@@ -844,18 +983,29 @@ export async function geocode(city) {
 }
 
 // Ma matinale : texte d'ouverture (météo) + épisodes prêts de ses émissions.
+// Météo du jour, dite par la voix (ville de Ma matinale) ; gardée 30 min.
+let weatherCache = { at: 0, key: '', text: '' };
+export const hasWeatherCity = () => Number.isFinite(state.settings.matinale.lat) && Number.isFinite(state.settings.matinale.lon);
+export async function weatherNow() {
+  const m = state.settings.matinale;
+  if (!hasWeatherCity()) return '';
+  const key = `${m.lat},${m.lon}`;
+  if (weatherCache.key === key && Date.now() - weatherCache.at < 30 * 60_000) return weatherCache.text;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${m.lat}&longitude=${m.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`;
+  const res = await call('net', 'fetch', { url, maxBytes: 256 * 1024 });
+  let text = '';
+  try {
+    if (res.ok) text = weatherSentence(JSON.parse(res.text), m.city);
+  } catch {
+    text = '';
+  }
+  if (text) weatherCache = { at: Date.now(), key, text };
+  return text;
+}
+
 export async function matinalePlan() {
   const m = state.settings.matinale;
-  let weather = '';
-  if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${m.lat}&longitude=${m.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`;
-    const res = await call('net', 'fetch', { url, maxBytes: 256 * 1024 });
-    try {
-      if (res.ok) weather = weatherSentence(JSON.parse(res.text), m.city);
-    } catch {
-      weather = '';
-    }
-  }
+  const weather = await weatherNow();
   const now = Date.now();
   const today = ymd(new Date(now));
   const episodes = [];

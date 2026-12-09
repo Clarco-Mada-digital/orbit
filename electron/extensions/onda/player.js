@@ -6,16 +6,23 @@
 //   stream  : une radio en direct, jusqu'à une heure donnée ;
 //   speech  : un texte lu par la voix d'Orbit (Ma matinale) ;
 //   filler  : de la musique entre deux émissions, jusqu'à une heure donnée ;
-//   occurrence : un passage, résolu au moment de jouer.
+//   occurrence : un passage, résolu au moment de jouer ;
+//   track   : un morceau de l'antenne (réserve musique, jingle, autre).
+// L'ANTENNE (allumée) joue en continu ses rotations ; quand la file est vide,
+// elle reprend. Les émissions passent à leur heure, puis l'antenne revient.
 // Quand une émission se termine et que la suivante est proche, le lecteur
 // propose (ou applique, selon le réglage) de la musique pour enchaîner — ce
 // n'est jamais obligatoire.
 // ---------------------------------------------------------------------------
 import { call } from './host.js';
-import { state, changed } from './store.js';
-import { normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, classifyUrl } from './lib.js';
+import { state, changed, save } from './store.js';
+import {
+  normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, classifyUrl, ymd,
+  activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL,
+} from './lib.js';
 import * as engine from './engine.js';
 import { createMusic } from './music.js';
+import { performVoiceJingle } from './voice.js';
 
 export const ps = {
   item: null,
@@ -26,6 +33,8 @@ export const ps = {
   error: '',
   sleepUntil: null,
   sleepAtEnd: false,
+  antennaOn: false,
+  antennaIdle: false,
 };
 const listeners = new Set();
 export const onPlayer = (fn) => {
@@ -36,6 +45,7 @@ export const onPlayer = (fn) => {
 let audio = null;
 let video = null;
 let filler = null; // { stop } — musique d'enchaînement
+let voicePerf = null; // jingle voix en cours
 let fillerAudio = null;
 let fadeTimer = null;
 let untilTimer = null;
@@ -202,6 +212,7 @@ async function streamUrl(url) {
 // ── Éléments ─────────────────────────────────────────────────────────────────
 async function startPlain(next, { fadeIn = false } = {}) {
   stopFiller(0.6);
+  stopVoice();
   clearTimeout(untilTimer);
   ps.item = next;
   publish({ error: '', duration: 0, position: 0 });
@@ -233,11 +244,11 @@ async function startPlain(next, { fadeIn = false } = {}) {
     if (fadeIn) fadeTo(media, vol, 12);
     return;
   }
-  if (next.kind === 'jingle') {
+  if (next.kind === 'jingle' || next.kind === 'track') {
     media.src = next.url;
     media.playbackRate = 1;
     media.volume = Math.min(1, settings().volume * (settings().normalize ? normalizeGain(next.meanDb) : 1));
-    await media.play().catch(() => finishItem(true));
+    await media.play().catch(() => ps.item === next && finishItem(next.kind === 'jingle'));
     return;
   }
   if (next.kind === 'stream') {
@@ -247,6 +258,16 @@ async function startPlain(next, { fadeIn = false } = {}) {
     await media.play().catch(() => publish({ playing: false }));
     if (fadeIn) fadeTo(media, baseVolume(null), 12);
     if (next.until) untilTimer = setTimeout(() => fadeTo(media, 0, 4, () => finishItem(true)), Math.max(0, next.until - Date.now()));
+    return;
+  }
+  if (next.kind === 'voice') {
+    media.pause();
+    publish({ playing: true });
+    const perf = performVoiceJingle(next.def, say(next.def.text), { volume: Math.min(1, settings().volume) });
+    voicePerf = perf;
+    await perf.done.catch(() => {});
+    if (voicePerf === perf) voicePerf = null;
+    if (ps.item === next) finishItem(true);
     return;
   }
   if (next.kind === 'speech') {
@@ -271,6 +292,7 @@ function finishItem(completed) {
     return;
   }
   if (done?.kind === 'episode' && completed) engine.listened(done.id);
+  if (done?.antenna) air.errors = completed ? 0 : air.errors + 1;
   if (done?.occKey && !ps.queue.some((q) => q.occKey === done.occKey)) chainedOccurrences.delete(done.occKey);
   if (ps.queue.length) {
     const next = ps.queue.shift();
@@ -278,6 +300,12 @@ function finishItem(completed) {
     return;
   }
   ps.item = null;
+  // L'antenne reprend la main (pas besoin de musique d'enchaînement).
+  if (air.on) {
+    publish();
+    antennaNext();
+    return;
+  }
   publish({ playing: false });
   if (completed && done?.occKey) offerChain(done);
 }
@@ -429,8 +457,9 @@ export function onDue(show, occ, episodes) {
     || ps.item?.occKey === occ.key
     || ps.queue.some((q) => (q.kind === 'occurrence' && q.occ.key === occ.key) || q.occKey === occ.key)) return;
   const full = engine.view().upcoming.find((o) => o.key === occ.key) || { ...occ, episodes: episodes.map((e) => e.id) };
+  const replaced = state.checks[occ.key]?.replacedBy;
   const what = episodes.length
-    ? episodes.map((e) => e.title).join(' · ')
+    ? `${replaced ? `À la place, ${replaced} : ` : ''}${episodes.map((e) => e.title).join(' · ')}`
     : show.source.kind === 'stream'
       ? 'En direct'
       : show.id === MATINALE_ID
@@ -494,10 +523,10 @@ export async function playOccurrence(occ, opts = {}) {
     return;
   }
   const items = ids.map((id) => ({ kind: 'episode', id, title: engine.episodeById(id)?.title || show.name, occKey: occ.key, showId: show.id }));
-  // Habillage : un jingle juste avant l'émission (Réglages).
+  // Habillage : un jingle (fichier ou voix) juste avant l'émission (Réglages).
   if (settings().jingleBefore && show.category === 'show') {
-    const jingle = await engine.nextPoolTrack('jingle');
-    if (jingle) items.unshift({ kind: 'jingle', url: jingle.url, title: jingle.title, showId: jingle.showId, meanDb: jingle.meanDb });
+    const jingle = await jingleItem('', { antenna: false });
+    if (jingle) items.unshift(jingle);
   }
   ps.queue = [...items.slice(1), ...(opts.queued ? ps.queue : [])];
   return startPlain(items[0], opts);
@@ -618,6 +647,9 @@ export function setSleep(minutes) {
 
 export function stop() {
   clearTimeout(sleepTimer);
+  if (air.on) markOff();
+  air.on = false;
+  air.idle = false;
   if (ps.item?.kind === 'episode' && currentMedia()) engine.progress(ps.item.id, currentMedia().currentTime);
   if (ps.item?.kind === 'speech') call('tts', 'stop');
   ps.queue = [];
@@ -626,6 +658,7 @@ export function stop() {
   clearTimeout(untilTimer);
   clearInterval(fadeTimer);
   stopFiller(0.8);
+  stopVoice();
   if (audio) {
     audio.pause();
     audio.removeAttribute('src');
@@ -636,7 +669,7 @@ export function stop() {
     video.removeAttribute('src');
     video.load();
   }
-  publish({ playing: false, sleepUntil: null, sleepAtEnd: false });
+  publish({ playing: false, sleepUntil: null, sleepAtEnd: false, antennaOn: false, antennaIdle: false });
 }
 
 // Un élément « occurrence » dans la file se résout au moment de jouer :
@@ -682,3 +715,286 @@ function updateMediaSession() {
 
 // État modifié ailleurs (épisode supprimé…) : on rafraîchit les abonnés.
 export const touch = () => changed();
+
+// ── Antenne ──────────────────────────────────────────────────────────────────
+// En continu : les créneaux de la rotation du moment, l'un après l'autre. Les
+// morceaux viennent des réserves (musique, jingles, autre) ; l'heure et la
+// météo sont dites par la voix d'Orbit. Sans aucune source, Onda compose.
+const air = {
+  on: false,
+  idle: false, // allumée, mais aucune rotation à cette heure
+  auto: false, // allumée d'elle-même (plage d'une rotation)
+  rotationId: null,
+  sig: '',
+  slots: [],
+  index: 0,
+  played: [],
+  lastAnnounce: 0,
+  errors: 0,
+  ducking: false,
+};
+let airBusy = null;
+let airTimer = null;
+
+const antenna = () => settings().antenna;
+const sourceName = (id) => engine.showById(id)?.name || '';
+
+function syncAir(patch = {}) {
+  publish({ antennaOn: air.on, antennaIdle: air.on && air.idle, ...patch });
+}
+
+async function trackItem(category, sourceId = '') {
+  const t = await engine.nextPoolTrack(category, air.played, sourceId);
+  if (!t) return null;
+  air.played.push(t.key);
+  if (air.played.length > 80) air.played.shift();
+  return { kind: 'track', category, url: t.url, title: t.title, showId: t.showId, meanDb: t.meanDb, image: t.image || '', antenna: true };
+}
+
+// Texte avec {heure}, {jour}, {nom}, {station}.
+const say = (template, at = Date.now()) => announceText(template, at, settings().userName, antenna().station);
+
+function stopVoice() {
+  if (!voicePerf) return;
+  voicePerf.stop();
+  voicePerf = null;
+}
+
+// Un jingle de tes sources « Jingle » (fichiers, ou voix fabriquées). Une
+// voix pas encore fabriquée (ou Orbit trop ancien pour fabriquer) est dite en
+// direct. `id` : une source en particulier (vide : au hasard).
+async function jingleItem(id = '', { antenna: onAir = true } = {}) {
+  const t = await trackItem('jingle', id);
+  if (t) return { ...t, antenna: onAir };
+  const voices = engine.poolSources('jingle').filter((x) => x.source.kind === 'voice' && (!id || x.id === id));
+  if (!voices.length) return null;
+  const v = voices[Math.floor(Math.random() * voices.length)];
+  return { kind: 'voice', def: v.source.voice, title: v.name, showId: v.id, antenna: onAir };
+}
+
+const speechItem = (text, title) => ({ kind: 'speech', text, title, antenna: true });
+const timeItem = (at = Date.now()) => speechItem(say(antenna().announce.text, at), `Il est ${new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
+const composedItem = (minutes = 5) => ({ kind: 'filler', mode: 'generated', until: Date.now() + minutes * 60000, title: 'Musique composée par Onda', antenna: true });
+
+async function slotItem(slot) {
+  if (slot.kind === 'time') {
+    // L'heure vient d'être dite : l'annonce régulière n'y revient pas.
+    air.lastAnnounce = Math.max(air.lastAnnounce, announceSlot(Date.now(), antenna().announce.every));
+    return timeItem();
+  }
+  if (slot.kind === 'weather') {
+    const text = await engine.weatherNow();
+    return text ? speechItem(text, 'La météo') : null;
+  }
+  if (slot.kind === 'jingle') return jingleItem(slot.sourceId);
+  return trackItem(slot.kind, slot.sourceId);
+}
+
+// Ce que l'antenne joue maintenant : [éléments] (vide = rien à cette heure).
+async function antennaItems() {
+  const a = antenna();
+  const now = Date.now();
+  const due = announceDue(a.announce, air.lastAnnounce, now);
+  if (due) {
+    air.lastAnnounce = due;
+    const out = [];
+    if (a.announce.jingle) {
+      const j = await jingleItem();
+      if (j) out.push(j);
+    }
+    out.push(timeItem(now));
+    return out;
+  }
+  const rot = activeRotation(a, new Date(now));
+  if (!rot) return [];
+  const sig = `${rot.id}|${JSON.stringify(rot.steps)}`;
+  if (sig !== air.sig) {
+    air.sig = sig;
+    air.rotationId = rot.id;
+    air.slots = rotationSlots(rot);
+    air.index = 0;
+  }
+  // Des échecs à la suite (fichiers illisibles…) : un moment de musique
+  // composée, puis on réessaie.
+  if (air.errors >= 4) {
+    air.errors = 0;
+    return [composedItem(3)];
+  }
+  for (let tries = 0; tries < air.slots.length; tries += 1) {
+    const slot = air.slots[air.index % air.slots.length];
+    air.index = (air.index + 1) % air.slots.length;
+    const item = await slotItem(slot);
+    if (item) return [item];
+  }
+  // Aucune source ne répond : Onda compose, l'antenne ne se tait pas.
+  return [composedItem(5)];
+}
+
+// Le verrou ne couvre que le choix : la lecture (une annonce dure quelques
+// secondes) ne doit pas empêcher l'élément suivant de partir aussitôt.
+function antennaNext() {
+  if (!air.on) return Promise.resolve();
+  if (airBusy) return airBusy;
+  airBusy = antennaItems().catch((err) => {
+    console.warn('[onda] antenne', err);
+    return [composedItem(3)];
+  });
+  return airBusy.then((items) => {
+    airBusy = null;
+    if (!air.on || ps.item) return null; // autre chose a démarré entre-temps
+    if (!items.length) {
+      // Fin des plages : allumée d'elle-même, elle s'éteint ; allumée à la
+      // main, elle attend la prochaine plage.
+      if (air.auto) air.on = false;
+      air.idle = air.on;
+      syncAir({ playing: false });
+      return null;
+    }
+    air.idle = false;
+    ps.queue = [...items.slice(1), ...ps.queue];
+    syncAir();
+    return startPlain(items[0]);
+  });
+}
+
+export function antennaOn({ auto = false } = {}) {
+  // Rallumée à la main : la plage n'est plus « éteinte par toi ».
+  if (!auto) {
+    const rot = activeRotation(antenna(), new Date());
+    if (rot) delete state.notified[windowKey(rot, Date.now())];
+  }
+  air.on = true;
+  air.auto = auto;
+  air.errors = 0;
+  air.idle = false;
+  syncAir();
+  if (!ps.item) antennaNext();
+}
+
+export function antennaOff() {
+  if (air.on) markOff();
+  air.on = false;
+  air.idle = false;
+  const playingAir = ps.item?.antenna;
+  ps.queue = ps.queue.filter((q) => !q.antenna);
+  if (playingAir) stop();
+  else syncAir();
+}
+
+export const antennaToggle = () => (air.on ? antennaOff() : antennaOn());
+
+// État pour l'interface : rotation du moment et créneaux à venir.
+export function antennaState(n = 6) {
+  const a = antenna();
+  const rot = activeRotation(a, new Date());
+  const slots = rot ? rotationSlots(rot) : [];
+  const start = air.on && rot && air.rotationId === rot.id ? air.index : 0;
+  const next = slots.length ? Array.from({ length: Math.min(n, slots.length * 2) }, (_, i) => slots[(start + i) % slots.length]) : [];
+  const playingSlot = air.on && !air.idle && ps.item?.antenna && rot && air.rotationId === rot.id && slots.length ? (air.index - 1 + slots.length) % slots.length : -1;
+  return {
+    on: air.on,
+    idle: air.on && air.idle,
+    auto: air.auto,
+    rotation: rot,
+    slots,
+    current: playingSlot,
+    next: next.map((sl) => ({ kind: sl.kind, label: (sl.sourceId && sourceName(sl.sourceId)) || STEP_LABEL[sl.kind] })),
+  };
+}
+
+// Essai de l'annonce, depuis les réglages.
+export function sayTimeNow() {
+  return call('tts', 'speak', { text: say(antenna().announce.text) });
+}
+
+// Écoute d'un fichier à part (essai du Studio), sans toucher à la lecture.
+let trial = null;
+export function playTrial(url) {
+  trial?.pause();
+  trial = new Audio(url);
+  trial.volume = Math.min(1, settings().volume);
+  return new Promise((resolve) => {
+    trial.addEventListener('ended', resolve, { once: true });
+    trial.addEventListener('error', resolve, { once: true });
+    trial.play().catch(resolve);
+  });
+}
+
+function ramp(media, target, seconds) {
+  return new Promise((resolve) => {
+    const start = media.volume;
+    const steps = Math.max(1, Math.round(seconds * 20));
+    let n = 0;
+    const t = setInterval(() => {
+      n += 1;
+      media.volume = Math.min(1, Math.max(0, start + ((target - start) * n) / steps));
+      if (n >= steps) {
+        clearInterval(t);
+        resolve();
+      }
+    }, 50);
+  });
+}
+
+// Annonce par-dessus : la musique baisse, la voix dit l'heure, la musique
+// remonte.
+async function duckAndSpeak(text) {
+  const media = currentMedia();
+  const item = ps.item;
+  if (!media || air.ducking) return;
+  air.ducking = true;
+  const vol = media.volume;
+  try {
+    await ramp(media, vol * 0.25, 0.8);
+    await call('tts', 'speak', { text });
+  } finally {
+    if (ps.item === item) await ramp(media, vol, 1.5);
+    air.ducking = false;
+  }
+}
+
+// Début de plage (allumage automatique) : la clé du jour de la plage, pour ne
+// pas rallumer une antenne éteinte à la main dans la même plage.
+function windowKey(rot, now) {
+  const d = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // Plage qui passe minuit : après minuit, c'est encore la plage de la veille.
+  if (rot.from && rot.until && rot.from > rot.until && hm < rot.until) d.setDate(d.getDate() - 1);
+  return `air:${rot.id}@${ymd(d)}${rot.from ? `T${rot.from}` : ''}`;
+}
+
+// Éteinte à la main : la plage en cours ne la rallume pas.
+function markOff() {
+  const rot = activeRotation(antenna(), new Date());
+  if (!rot) return;
+  state.notified[windowKey(rot, Date.now())] = Date.now();
+  save();
+}
+
+function antennaTick() {
+  const a = antenna();
+  const now = Date.now();
+  const rot = activeRotation(a, new Date(now));
+  // Allumage automatique, sauf si on l'a éteinte pendant cette plage (même
+  // après un redémarrage d'Orbit).
+  if (a.auto && rot && !air.on && !state.notified[windowKey(rot, now)] && !(settings().respectFocus && engine.focusState().playing)) {
+    antennaOn({ auto: true });
+    if (settings().notify && !ps.item) call('notify', 'show', { title: 'Onda — antenne allumée', body: rot.name, tag: 'antenna', silent: true });
+  }
+  // En attente d'une plage, ou rien ne joue : on relance.
+  if (air.on && !ps.item && !airBusy && (rot || !air.idle)) antennaNext();
+  // Annonce par-dessus la musique, à l'heure pile.
+  if (air.on && a.announce.enabled && a.announce.mode === 'over' && ps.item?.kind === 'track' && ps.playing && !air.ducking) {
+    const due = announceDue(a.announce, air.lastAnnounce, now, 90_000);
+    if (due) {
+      air.lastAnnounce = due;
+      duckAndSpeak(say(a.announce.text, now));
+    }
+  }
+}
+
+export function startAntenna() {
+  clearInterval(airTimer);
+  airTimer = setInterval(antennaTick, 10_000);
+  antennaTick();
+}

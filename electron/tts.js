@@ -193,3 +193,72 @@ function launch(engine, content, lang, onEnd, rate = 1) {
 export function isSpeaking() {
   return Boolean(current || pending);
 }
+
+// Synthèse vers un fichier WAV, sans toucher à la lecture en cours. speech-
+// dispatcher ne sait pas écrire de fichier : espeak-ng / espeak à sa place.
+// → Promise<{ success, error? }>
+export function renderToFile(text, file, { lang = 'fr', rate = 1, timeoutMs = 120_000 } = {}) {
+  const content = String(text || '').trim().slice(0, 5000);
+  if (!content) return Promise.resolve({ success: false, error: 'empty' });
+  const r = clampRate(rate);
+  let cmd;
+  let args;
+  if (process.platform === 'darwin') {
+    if (!has('say')) return Promise.resolve({ success: false, error: 'no-engine' });
+    cmd = 'say';
+    args = ['-r', String(Math.round(175 * r)), '--file-format=WAVE', '--data-format=LEI16@22050', '-o', file, '-f', '-'];
+  } else if (process.platform === 'win32') {
+    cmd = 'powershell';
+    // Le chemin passe par une variable d'environnement : jamais collé dans le script.
+    args = ['-NoProfile', '-NonInteractive', '-Command',
+      '$t = [Console]::In.ReadToEnd(); Add-Type -AssemblyName System.Speech; ' +
+      '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ' +
+      `$s.Rate = ${Math.max(-10, Math.min(10, Math.round((r - 1) * 10)))}; ` +
+      '$s.SetOutputToWaveFile($env:ORBIT_TTS_OUT); $s.Speak($t); $s.Dispose()'];
+  } else {
+    const engine = has('espeak-ng') ? 'espeak-ng' : has('espeak') ? 'espeak' : null;
+    if (!engine) return Promise.resolve({ success: false, error: 'no-render-engine', hint: 'Pour fabriquer un fichier, installez espeak-ng (« sudo apt install espeak-ng ») ou une voix Piper (Réglages → Lecture vocale).' });
+    cmd = engine;
+    args = ['-v', lang, '-s', String(Math.round(175 * r)), '-w', file, '--stdin'];
+  }
+  return new Promise((resolve) => {
+    let proc;
+    try {
+      proc = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ORBIT_TTS_OUT: file } });
+    } catch {
+      resolve({ success: false, error: 'spawn-failed' });
+      return;
+    }
+    const timer = setTimeout(() => proc.kill('SIGTERM'), timeoutMs);
+    proc.stdin.on('error', () => {});
+    proc.on('error', () => {
+      clearTimeout(timer);
+      resolve({ success: false, error: 'spawn-failed' });
+    });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? { success: true } : { success: false, error: `code ${code}` });
+    });
+    proc.stdin.end(content, 'utf8');
+  });
+}
+
+// PCM 16 bits signé mono → fichier WAV (en-tête RIFF de 44 octets).
+export function pcmToWav(pcm, sampleRate) {
+  const rate = Math.max(8000, Math.min(96000, Math.round(Number(sampleRate) || 22050)));
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}

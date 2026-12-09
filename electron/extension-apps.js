@@ -37,6 +37,8 @@ import {
   parseRange,
   AUDIO_TYPES,
   VIDEO_TYPES,
+  writableName,
+  MAX_WRITE_BYTES,
   AUDIO_FILE,
   audioExtFrom,
   parseAudioAnalysis,
@@ -69,6 +71,8 @@ export function createExtensionApps({
   sendToUi,
   keepNotificationAlive = () => {},
   speak = async () => ({ success: false }),
+  // Texte → fichier WAV (voix d'Orbit) : (text, file, lang) → { success }.
+  renderSpeech = null,
   isSpeaking = () => false,
   stopSpeaking = () => {},
   focusState = () => ({ playing: false }),
@@ -408,6 +412,16 @@ export function createExtensionApps({
     })();
   }
 
+  // Vidéo lisible par Chromium. YouTube ne propose presque plus de fichier
+  // image+son déjà assemblé (« Requested format is not available ») : avec
+  // ffmpeg, on prend l'image (720p au plus, H.264 d'abord) et le son à part,
+  // assemblés en MP4 ; sans ffmpeg, seuls les fichiers déjà assemblés.
+  function videoFormat(canMerge) {
+    const muxed = 'b[ext=mp4][vcodec^=avc1][acodec^=mp4a]/b[ext=mp4]/b[ext=webm]';
+    if (!canMerge) return `${muxed}/b`;
+    return `bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/bv*[height<=720][ext=mp4]+ba[ext=m4a]/${muxed}/bv*[height<=720]+ba/b`;
+  }
+
   function downloadWithYtDlp(url, target, { onProgress, onProc, mode = 'audio', cookies = null }) {
     return new Promise((resolve, reject) => {
       downloader.downloadMedia(
@@ -417,10 +431,8 @@ export function createExtensionApps({
           mode,
           cookies,
           outputTemplate: `${target}.%(ext)s`,
-          // Pour la vidéo, choisir un fichier audio+image déjà muxé et lisible
-          // par Chromium. Le mode audio conserve le téléchargement existant.
           format: mode === 'video'
-            ? 'best[ext=mp4][vcodec^=avc1][acodec^=mp4a]/best[ext=mp4]/best[ext=webm]'
+            ? videoFormat(Boolean(downloader.ffmpegLocation?.()))
             : 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio/best',
           extractAudio: false,
         },
@@ -723,6 +735,19 @@ export function createExtensionApps({
         fs.rmSync(ownFile(entry.app.id, file), { force: true });
         return { ok: true };
       },
+      // Un fichier audio fabriqué par l'app (mixage d'un jingle…), en base64.
+      // Seulement de l'audio, 60 Mo au plus. → { ok, file, size }
+      write(entry, { name, ext, data } = {}) {
+        const fileName = writableName(name, ext);
+        if (!fileName) return { ok: false, error: 'nom ou type de fichier refusé' };
+        const b64 = String(data || '');
+        if (!b64 || b64.length > Math.ceil(MAX_WRITE_BYTES / 3) * 4) return { ok: false, error: 'fichier vide ou trop gros' };
+        const buf = Buffer.from(b64, 'base64');
+        fs.mkdirSync(filesDir(entry.app.id), { recursive: true });
+        const target = ownFile(entry.app.id, fileName);
+        fs.writeFileSync(target, buf);
+        return { ok: true, file: fileName, size: buf.length };
+      },
       list(entry) {
         const dir = filesDir(entry.app.id);
         let names = [];
@@ -851,6 +876,23 @@ export function createExtensionApps({
       stop() {
         stopSpeaking();
         return { ok: true };
+      },
+      // Un texte → un fichier WAV dans le dossier de l'app (jingle, message…),
+      // avec la voix choisie dans Orbit. → { ok, file, size, engine }
+      async render(entry, { text, name, lang } = {}) {
+        const value = String(text || '').trim().slice(0, 5000);
+        if (!value) return { ok: false, error: 'empty' };
+        if (!renderSpeech) return { ok: false, error: 'unsupported' };
+        const fileName = writableName(name, 'wav');
+        if (!fileName) return { ok: false, error: 'nom de fichier invalide' };
+        fs.mkdirSync(filesDir(entry.app.id), { recursive: true });
+        const target = ownFile(entry.app.id, fileName);
+        const res = await renderSpeech(value, target, /^[a-z]{2}$/.test(String(lang || '')) ? lang : 'fr');
+        if (!res?.success || !fs.existsSync(target)) {
+          fs.rmSync(target, { force: true });
+          return { ok: false, error: res?.hint || res?.error || 'synthèse impossible' };
+        }
+        return { ok: true, file: fileName, size: fs.statSync(target).size, engine: res.engine };
       },
     },
 

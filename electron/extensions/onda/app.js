@@ -9,6 +9,10 @@ import * as L from './lib.js';
 import * as engine from './engine.js';
 import * as player from './player.js';
 import { h, icon, svg, toast, confirmBox } from './ui.js';
+import { FX, BEDS } from './voice.js';
+
+const FX_LABEL = Object.fromEntries(Object.entries(FX).map(([k, v]) => [k, v.label]));
+const BED_LABEL = BEDS;
 
 const DAYS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -18,6 +22,7 @@ const KIND = {
   rss: { label: 'Podcast', icon: 'rss', hint: 'L’adresse du flux RSS du podcast.' },
   folder: { label: 'Dossier', icon: 'folder', hint: 'Un dossier de ton ordinateur : les fichiers y sont lus sur place, jamais copiés ni supprimés.' },
   stream: { label: 'Radio en direct', icon: 'live', hint: 'L’adresse d’un flux (MP3, AAC, .m3u, .pls, HLS…).' },
+  voice: { label: 'Voix (TTS)', icon: 'volume', hint: 'Un texte dit par la voix d’Orbit, sur un fond et des effets composés par Onda — fabriqué en vrai fichier audio, comme le Studio d’Ondaria.' },
 };
 const MODES = [
   ['new', 'Le nouveau', 'Le plus récent pas encore pris'],
@@ -38,9 +43,9 @@ const STARTS = [
 const CATEGORY_ICON = { show: 'radio', music: 'music', jingle: 'wand', other: 'list' };
 const CATEGORY_HINT = {
   show: 'Programmée à heure fixe : Onda la prépare et te prévient.',
-  music: 'Une réserve de morceaux, jouée entre deux émissions (Réglages). Un horaire est possible mais pas obligatoire.',
-  jingle: 'Un court habillage, joué juste avant une émission si tu l’actives dans les Réglages.',
-  other: 'Tout le reste : livres audio, cours, conférences…',
+  music: 'Une réserve de morceaux, jouée par l’antenne et entre deux émissions. Un horaire est possible mais pas obligatoire.',
+  jingle: 'Un court habillage : dans les rotations de l’antenne, avant l’heure, ou juste avant une émission (Réglages).',
+  other: 'Tout le reste : livres audio, cours, chroniques… Sans horaire, une réserve pour l’antenne.',
 };
 let showFilter = 'all';
 const ORIGIN = { pool: ['Réserve', 'violet'], watch: ['Surveillance', 'info'], link: ['Écouter plus tard', 'violet'], recording: ['Enregistrement', 'live'], show: ['', ''] };
@@ -139,6 +144,7 @@ function rail() {
       h('button', { class: 'icon-btn', title: 'Fermer Onda (la lecture continue)', onclick: () => call('app', 'close') }, icon('x')),
     ),
     item('today', 'Aujourd’hui', 'sun'),
+    item('antenna', 'Antenne', 'live', player.ps.antennaOn ? '●' : null),
     item('week', 'Semaine', 'calendar', missing || null),
     item('shows', 'Émissions', 'radio', state.shows.length || null),
     item('queue', 'À écouter', 'list', ready || null),
@@ -175,6 +181,7 @@ function occStatus(o, now) {
     const eps = o.episodes.map(engine.episodeById).filter(Boolean);
     const dl = eps.find((e) => e.status === 'downloading');
     if (dl) return { cls: 'info', label: `Téléchargement ${Math.round((dl.progress || 0) * 100)} %`, icon: 'loader', spin: true };
+    if (o.check?.replacedBy) return { cls: 'violet', label: `Remplacée : ${o.check.replacedBy}`, icon: 'refresh', title: `${o.check.reason || ''}\n${eps.map((e) => e.title).join(' · ')}`.trim() };
     return { cls: 'ok', label: 'Prêt', icon: 'check', title: eps.map((e) => e.title).join(' · ') };
   }
   if (show?.source.kind === 'stream') return { cls: 'live', label: show.record ? 'Sera enregistré' : 'En direct', icon: show.record ? 'rec' : 'live' };
@@ -408,7 +415,8 @@ function showCard(s, v, now) {
   const next = v.upcoming.find((o) => o.showId === s.id && o.at > now);
   const w = state.watch[s.id];
   const src = s.source;
-  const sources = src.kind === 'folder' ? src.folderName : [...new Set(src.urls.map(L.siteOf))].join(', ');
+  const sources = src.kind === 'folder' ? src.folderName : src.kind === 'voice' ? `« ${src.voice?.text || ''} »` : [...new Set(src.urls.map(L.siteOf))].join(', ');
+  const voiceErr = src.kind === 'voice' ? engine.voiceError(s.id) : '';
   return h('article', { class: `show ${s.enabled ? '' : 'off'}`, vars: { '--c': s.color } },
     h('div', { class: 'row' },
       showCover(s, 44),
@@ -425,8 +433,8 @@ function showCard(s, v, now) {
     h('div', { class: 'meta' },
       h('div', {}, icon(KIND[src.kind].icon), h('span', { class: 'ellipsis' }, `${KIND[src.kind].label}${src.kind === 'links' && src.urls.length > 1 ? ` (${src.urls.length})` : ''} · ${sources}`)),
       h('div', {}, icon('calendar'), h('span', {}, L.scheduleSummary(s))),
-      src.kind !== 'stream' ? h('div', {}, icon('wand'), h('span', {}, L.pickSummary(src))) : s.record ? h('div', {}, icon('rec'), h('span', {}, `Enregistré ${s.duration} min`)) : null,
-      engine.isPoolShow(s) ? h('div', {}, icon('download'), h('span', {}, src.kind === 'folder' ? 'Lue sur place, au hasard' : `Réserve : ${state.episodes.filter((e) => e.showId === s.id && e.origin === 'pool' && e.status === 'ready' && !e.poolPlays).length} morceau(x) prêts`)) : null,
+      src.kind === 'voice' ? h('div', {}, icon(voiceErr ? 'alert' : engine.isMakingVoice(s.id) ? 'loader' : 'check', engine.isMakingVoice(s.id) ? 'spin' : ''), h('span', { class: voiceErr ? 'err' : '' }, voiceErr || (engine.isMakingVoice(s.id) ? 'Fabrication du fichier…' : engine.voiceReady(s) ? `Fichier prêt · ${L.clock(engine.voiceReady(s).duration)}` : 'Fichier fabriqué à la première utilisation'))) : src.kind !== 'stream' ? h('div', {}, icon('wand'), h('span', {}, L.pickSummary(src))) : s.record ? h('div', {}, icon('rec'), h('span', {}, `Enregistré ${s.duration} min`)) : null,
+      engine.isPoolShow(s) && src.kind !== 'voice' ? h('div', {}, icon('download'), h('span', {}, src.kind === 'folder' ? 'Lue sur place, au hasard' : `Réserve : ${state.episodes.filter((e) => e.showId === s.id && e.origin === 'pool' && e.status === 'ready' && !e.poolPlays).length} morceau(x) prêts`)) : null,
       src.watch.enabled ? h('div', {}, icon('eye'), h('span', {}, `Surveillé${w?.at ? ` · vu ${L.hm(w.at)}` : ''}${w?.error ? ` · ${w.error}` : ''}`)) : null,
       next ? h('div', {}, icon('clock'), h('span', {}, `Prochain : ${new Date(next.at).toLocaleDateString('fr-FR', { weekday: 'short' })} ${L.hm(next.at)} (${L.untilLabel(next.at, now)})`)) : null,
     ),
@@ -451,10 +459,14 @@ async function importOpml() {
 }
 
 // ── Éditeur ──────────────────────────────────────────────────────────────────
-function openEditor(show = null, url = '', category = 'show') {
+function openEditor(show = null, url = '', category = 'show', preset = null) {
   tab = 'shows';
   if (show) draft = JSON.parse(JSON.stringify(show));
-  else {
+  else if (preset) {
+    // Un modèle du Studio voix.
+    draft = L.normalizeShow({ name: preset.name, category: preset.category || 'jingle', color: '#f59e0b', source: { kind: 'voice', voice: preset } });
+    draft.id = '';
+  } else {
     const kind = url ? ({ rss: 'rss', stream: 'stream' })[L.classifyUrl(url)] || 'links' : 'links';
     draft = L.normalizeShow({ name: 'Nouvelle émission', category, source: { kind, urls: [url || 'https://example.com'], mode: category === 'show' ? 'new' : 'random' }, schedule: { days: [1, 2, 3, 4, 5], times: ['08:00'] } });
     draft.id = '';
@@ -492,6 +504,7 @@ function editorView() {
   const s = draft;
   const src = s.source;
   const isStream = src.kind === 'stream';
+  const isVoice = src.kind === 'voice';
   let n = 0;
   const next = () => String((n += 1));
   return h('div', { class: 'editor' },
@@ -505,6 +518,7 @@ function editorView() {
           onclick: () => {
             s.category = c;
             if (c === 'show') s.scheduled = true;
+            if (c === 'show' && src.kind === 'voice') src.kind = 'links';
             else if (!s.id) s.scheduled = false;
             if (c !== 'show' && src.mode === 'new' && !s.id) src.mode = 'random';
             renderEditor();
@@ -514,23 +528,35 @@ function editorView() {
       h('div', { class: 'colors' }, COLORS.map((c) => h('button', { class: s.color === c ? 'on' : '', style: { background: c }, title: c, onclick: () => set('color', c, true) }))),
     ),
     step(next(), 'Source', KIND[src.kind].hint,
-      h('div', { class: 'seg', style: { marginBottom: '14px' } }, Object.entries(KIND).map(([k, v]) =>
-        h('button', { class: src.kind === k ? 'on' : '', onclick: () => { src.kind = k; if (k !== 'links') src.urls = src.urls.slice(0, 1); draftPreview = null; renderEditor(); } }, icon(v.icon), v.label))),
+      h('div', { class: 'seg', style: { marginBottom: '14px' } }, Object.entries(KIND).filter(([k]) => k !== 'voice' || s.category !== 'show').map(([k, v]) =>
+        h('button', {
+          class: src.kind === k ? 'on' : '',
+          onclick: () => {
+            src.kind = k;
+            if (k !== 'links') src.urls = src.urls.slice(0, 1);
+            if (k === 'voice') {
+              src.voice ||= L.normalizeVoiceSpec(L.VOICE_TEMPLATES[0]);
+              if (!s.id) s.scheduled = false;
+            }
+            draftPreview = null;
+            renderEditor();
+          },
+        }, icon(v.icon), v.label))),
       sourceFields(src),
       src.kind === 'links' ? h('label', { class: 'check video-choice', style: { marginTop: '12px' } },
         h('input', { type: 'checkbox', checked: src.video, onchange: (e) => set('source.video', e.target.checked) }),
         h('div', {}, h('b', {}, 'Récupérer la vidéo quand elle est disponible'), h('small', {}, 'Les prochains épisodes seront téléchargés avec l’image et lus dans Onda. Les vidéos prennent plus de place.')),
       ) : null,
-      !isStream ? h('div', { class: 'row', style: { marginTop: '10px' } },
+      !isStream && !isVoice ? h('div', { class: 'row', style: { marginTop: '10px' } },
         h('button', { class: 'btn sm', onclick: runPreview, disabled: draftPreview === 'loading' }, icon(draftPreview === 'loading' ? 'loader' : 'eye', draftPreview === 'loading' ? 'spin' : ''), 'Tester la source'),
         h('span', { class: 'small muted' }, 'Montre ce que la source propose et ce qu’Onda choisirait aujourd’hui.'),
       ) : null,
       previewBox(),
     ),
-    step(next(), 'Lecture', null,
+    isVoice ? null : step(next(), 'Lecture', null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.video, onchange: (e) => set('video', e.target.checked) }), h('div', {}, h('b', {}, 'Afficher la vidéo quand elle est disponible'), h('small', {}, 'Pour les fichiers vidéo du dossier et les flux compatibles. Les liens YouTube et similaires restent récupérés en audio par Orbit.'))),
     ),
-    !isStream ? step(next(), 'Quel épisode ?', L.pickSummary(src),
+    !isStream && !isVoice ? step(next(), 'Quel épisode ?', L.pickSummary(src),
       h('div', { class: 'options' }, MODES.map(([id, label, hint]) => h('button', { class: `option ${src.mode === id ? 'on' : ''}`, onclick: () => set('source.mode', id, true) }, h('b', {}, label), h('small', {}, hint)))),
       modeFields(src),
       h('div', { class: 'cols', style: { marginTop: '14px' } },
@@ -547,9 +573,11 @@ function editorView() {
             h('option', { value: 'skip', selected: src.missing === 'skip' }, 'Ne rien jouer'),
             h('option', { value: 'newest', selected: src.missing === 'newest' }, 'Prendre le plus récent'),
             h('option', { value: 'random', selected: src.missing === 'random' }, 'En prendre un au hasard'),
-            h('option', { value: 'fallback', selected: src.missing === 'fallback' }, 'Jouer un lien de secours'))),
+            h('option', { value: 'fallback', selected: src.missing === 'fallback' }, 'Jouer un lien de secours'),
+            h('option', { value: 'show', selected: src.missing === 'show' }, 'Une autre émission à la place'))),
       ),
       src.missing === 'fallback' ? h('label', { class: 'field' }, h('span', {}, 'Lien de secours'), h('input', { class: 'input mono', value: src.fallbackUrl, placeholder: 'https://…', onchange: (e) => set('source.fallbackUrl', e.target.value) })) : null,
+      src.missing === 'show' ? replacementField(s) : null,
       h('details', { class: 'more', open: Boolean(src.filters.include || src.filters.exclude || src.filters.maxAgeDays || src.filters.minMinutes || src.filters.maxMinutes) },
         h('summary', {}, 'Filtres'),
         h('div', { class: 'cols' },
@@ -570,7 +598,7 @@ function editorView() {
     s.category !== 'show' ? step(next(), 'Horaire', null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.scheduled, onchange: (e) => set('scheduled', e.target.checked, true) }), h('div', {}, h('b', {}, 'La jouer aussi à heure fixe'), h('small', {}, s.category === 'music' ? 'Sinon, elle sert seulement entre deux émissions.' : s.category === 'jingle' ? 'Sinon, elle sert seulement juste avant une émission.' : 'Sinon, ses épisodes arrivent dans « À écouter » (avec la surveillance).'))),
     ) : null,
-    !s.scheduled ? null : step(next(), 'Horaire', L.scheduleSummary(L.normalizeShow({ ...s, name: s.name || 'x', source: { ...src, urls: src.urls.filter(Boolean).length ? src.urls : ['https://x.y'], folderId: src.folderId || 'd0000000000' } }) || s), scheduleFields(s.schedule)),
+    !s.scheduled ? null : step(next(), 'Horaire', L.scheduleSummary(L.normalizeShow({ ...s, name: s.name || 'x', source: { ...src, urls: src.urls.filter(Boolean).length ? src.urls : ['https://x.y'], folderId: src.folderId || 'd0000000000', voice: src.voice || { text: 'x' } } }) || s), scheduleFields(s.schedule)),
     !s.scheduled ? null : step(next(), 'Au moment venu', null,
       h('div', { class: 'options' }, STARTS.map(([id, label, hint]) => h('button', { class: `option ${s.start === id ? 'on' : ''}`, onclick: () => set('start', id, true) }, h('b', {}, label), h('small', {}, hint)))),
       h('div', { class: 'cols', style: { marginTop: '14px' } },
@@ -586,7 +614,21 @@ function editorView() {
   );
 }
 
+// Remplaçant : une autre source (pas un direct), prise avec SA règle.
+function replacementField(s) {
+  const options = state.shows.filter((x) => x.id !== s.id && x.source.kind !== 'stream' && !x.record);
+  const alt = options.find((x) => x.id === s.source.fallbackShowId);
+  return h('label', { class: 'field' }, h('span', {}, 'Émission de remplacement'),
+    h('select', { class: 'input', onchange: (e) => set('source.fallbackShowId', e.target.value, true) },
+      h('option', { value: '', selected: !alt }, options.length ? '— choisir —' : 'Aucune autre émission'),
+      options.map((x) => h('option', { value: x.id, selected: x.id === s.source.fallbackShowId }, `${x.name} · ${L.CATEGORY_LABEL[x.category]}${x.enabled ? '' : ' (en pause)'}`))),
+    h('div', { class: 'hint' }, alt
+      ? `Rien pour ce passage : Onda prend « ${alt.name} » selon sa propre règle (${L.pickSummary(alt.source)}). Si elle n’a rien non plus, rien ne passe.`
+      : 'Elle est prise selon sa propre règle ; si elle n’a rien non plus, rien ne passe. Une émission en pause peut servir de remplaçante.'));
+}
+
 function sourceFields(src) {
+  if (src.kind === 'voice') return voiceFields(src);
   if (src.kind === 'folder') {
     return h('div', { class: 'row wrap' },
       h('button', {
@@ -756,7 +798,7 @@ function previewBox() {
 
 function saveDraft() {
   const raw = { ...draft, source: { ...draft.source, urls: draft.source.urls.filter(Boolean) } };
-  if (!raw.name.trim()) raw.name = raw.source.kind === 'folder' ? raw.source.folderName : L.siteOf(raw.source.urls[0]) || '';
+  if (!raw.name.trim()) raw.name = raw.source.kind === 'folder' ? raw.source.folderName : raw.source.kind === 'voice' ? 'Jingle voix' : L.siteOf(raw.source.urls[0]) || '';
   if (raw.schedule._perDay === false) raw.schedule.dayTimes = {};
   delete raw.schedule._perDay;
   const res = engine.saveShow(raw);
@@ -792,7 +834,7 @@ function queueView() {
       h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Ajouter'),
     ),
     player.ps.queue.length ? [h('h2', {}, 'À suivre'), h('div', { class: 'list' }, player.ps.queue.map((q, i) =>
-      h('div', { class: 'item' }, h('span', { class: 'bar' }), h('div', { class: 'grow' }, h('div', { class: 't ellipsis' }, q.title), h('div', { class: 'small muted' }, q.kind === 'filler' ? 'Musique' : q.kind === 'occurrence' ? 'Émission' : 'Épisode')),
+      h('div', { class: 'item' }, h('span', { class: 'bar' }), h('div', { class: 'grow' }, h('div', { class: 't ellipsis' }, q.title), h('div', { class: 'small muted' }, q.kind === 'filler' ? 'Musique' : q.kind === 'occurrence' ? 'Émission' : q.antenna ? 'Antenne' : q.kind === 'jingle' ? 'Jingle' : 'Épisode')),
         h('div', { class: 'acts' }, h('button', { class: 'icon-btn', title: 'Retirer', onclick: () => { player.removeFromQueue(i); render(); } }, icon('x'))))))] : null,
     downloading.length ? [h('h2', {}, 'En cours de récupération'), h('div', { class: 'list' }, downloading.map(episodeRow))] : null,
     h('h2', {}, 'Prêts', h('span', { class: 'sub' }, ready.length ? String(ready.length) : '')),
@@ -813,7 +855,7 @@ function episodeRow(e) {
     h('span', { class: 'bar' }),
     h('div', { class: 'grow' },
       h('div', { class: 'row' }, h('span', { class: 't ellipsis' }, e.title), originLabel ? h('span', { class: `badge ${originCls}` }, originLabel) : null, e.pinned ? h('span', { class: 'badge' }, icon('pin'), 'Gardé') : null),
-      h('div', { class: 'small muted ellipsis' }, e.status === 'error' ? h('span', { class: 'err' }, e.error) : sub),
+      h('div', { class: 'small muted ellipsis' }, e.status === 'error' ? h('span', { class: 'err' }, e.error) : e.note ? `${sub} · ${e.note}` : sub),
       e.status === 'downloading' ? h('div', { class: 'progress-thin', style: { marginTop: '6px' } }, h('i', { style: { width: `${Math.round((e.progress || 0) * 100)}%` } })) : null,
     ),
     h('div', { class: 'acts' },
@@ -830,11 +872,11 @@ function episodeRow(e) {
 
 // Sources d'une catégorie, avec un raccourci pour en ajouter une.
 function sourceList(category, emptyText) {
-  const list = state.shows.filter((x) => x.category === category);
+  const list = state.shows.filter((x) => x.category === category && (category !== 'other' || !x.scheduled));
   return h('div', { class: 'field' },
     h('div', { class: 'chips', style: { alignItems: 'center' } },
       list.length ? list.map((x) => h('span', { class: `chip ${x.enabled ? 'on' : ''}`, title: 'Modifier', onclick: () => { tab = 'shows'; openEditor(x); } }, icon(KIND[x.source.kind].icon), x.name)) : h('span', { class: 'small muted' }, emptyText),
-      h('button', { class: 'btn sm', onclick: () => { tab = 'shows'; openEditor(null, '', category); } }, icon('plus'), category === 'music' ? 'Source de musique' : 'Source de jingles'),
+      h('button', { class: 'btn sm', onclick: () => { tab = 'shows'; openEditor(null, '', category); } }, icon('plus'), { music: 'Source de musique', jingle: 'Source de jingles', other: 'Autre source' }[category]),
     ),
   );
 }
@@ -930,7 +972,287 @@ function settingsView() {
   );
 }
 
-const views = { today: todayView, week: weekView, shows: showsView, queue: queueView, settings: settingsView };
+// ── Antenne ──────────────────────────────────────────────────────────────────
+const STEP_ICON = { music: 'music', jingle: 'wand', other: 'list', time: 'clock', weather: 'sun' };
+
+const STEP_COLOR = { music: '#a78bfa', jingle: '#f59e0b', other: '#14b8a6', time: '#38bdf8', weather: '#84cc16' };
+
+// La roue : un anneau découpé en créneaux, celui qui joue est allumé.
+function rotationWheel(slots, current, size = 196) {
+  const n = slots.length;
+  const c = size / 2;
+  const r = c - 12;
+  const gap = n > 1 ? Math.min(0.08, (Math.PI * 2) / n / 5) : 0;
+  const pt = (a, rad) => `${(c + rad * Math.sin(a)).toFixed(2)} ${(c - rad * Math.cos(a)).toFixed(2)}`;
+  const arcs = slots.map((sl, i) => {
+    const a0 = (i / n) * Math.PI * 2 + gap / 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2 - gap / 2;
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const on = i === current;
+    const d = n === 1 ? `M ${pt(0, r)} A ${r} ${r} 0 1 1 ${pt(Math.PI * 1.999, r)}` : `M ${pt(a0, r)} A ${r} ${r} 0 ${large} 1 ${pt(a1, r)}`;
+    return `<path d="${d}" fill="none" stroke="${STEP_COLOR[sl.kind] || '#888'}" stroke-width="${on ? 16 : 10}" stroke-linecap="round" opacity="${current < 0 || on ? 1 : 0.38}"/>`;
+  }).join('');
+  const el = svg(`<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".07" stroke-width="10"/>${arcs}`);
+  el.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  el.setAttribute('class', 'wheel-ring');
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
+
+function antennaView() {
+  const a = state.settings.antenna;
+  const st = player.antennaState(6);
+  const saveA = (patch) => {
+    engine.saveSettings({ antenna: { ...state.settings.antenna, ...patch } });
+    render();
+  };
+  const setRot = (id, patch) => saveA({ rotations: state.settings.antenna.rotations.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  const item = player.ps.item;
+  const onAir = item?.antenna;
+  const rot = st.rotation;
+  const color = rot?.color || '#8b5cf6';
+  const kicker = !st.on ? 'Éteinte' : st.idle ? 'En attente d’une plage' : onAir ? 'À l’antenne' : 'Reprend après ce qui joue';
+  const counts = Object.fromEntries(['music', 'jingle', 'other'].map((c) => [c, engine.poolSources(c).length]));
+  const usesMusic = a.rotations.some((r) => r.steps.some((x) => x.kind === 'music'));
+  const nowLabel = onAir ? item.title : st.on && !st.idle ? '…' : '';
+  const showName = onAir ? engine.showById(item.showId)?.name : '';
+  const now = new Date();
+  return h('div', { class: 'antenna-page' },
+    h('div', { class: 'head' },
+      h('div', {}, h('p', { class: 'eyebrow', style: { color } }, a.station), h('h1', { class: 'display' }, 'Antenne'), h('p', { class: 'lead' }, 'De la musique en continu, selon tes rotations. Les émissions passent à leur heure, puis l’antenne reprend.')),
+    ),
+    h('section', { class: `hero on-air ${st.on ? 'is-on' : ''}`, vars: { '--c': color } },
+      h('div', { class: 'air-grid' },
+        h('div', { class: 'wheel' },
+          st.slots.length ? rotationWheel(st.slots, st.current) : rotationWheel([{ kind: 'music' }], -1),
+          h('div', { class: 'wheel-center' },
+            h('b', {}, now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })),
+            h('small', {}, st.current >= 0 ? `créneau ${st.current + 1}/${st.slots.length}` : now.toLocaleDateString('fr-FR', { weekday: 'long' }))),
+        ),
+        h('div', { class: 'air-body' },
+          h('div', { class: 'kicker' }, st.on ? h('span', { class: 'air-dot' }) : null, kicker),
+          h('div', { class: 'title' }, rot ? rot.name : a.rotations.length ? 'Aucune rotation à cette heure' : 'Pas encore de rotation'),
+          nowLabel ? h('div', { class: 'air-now' }, h('span', { class: `eq ${player.ps.playing ? '' : 'still'}` }, h('i'), h('i'), h('i')), h('span', { class: 'ellipsis' }, nowLabel), showName ? h('span', { class: 'muted ellipsis' }, `· ${showName}`) : null)
+            : h('div', { class: 'what' }, rot ? L.windowSummary(rot) : a.rotations.length ? 'Les plages de tes rotations ne couvrent pas ce moment.' : 'Crée une rotation : une suite d’étapes rejouée en boucle.'),
+          st.next.length ? h('div', { class: 'air-next' }, h('span', { class: 'small muted' }, st.on && !st.idle ? 'Ensuite' : 'Au menu'),
+            st.next.map((x) => h('span', { class: 'air-step', vars: { '--k': STEP_COLOR[x.kind] } }, icon(STEP_ICON[x.kind]), x.label))) : null,
+          h('div', { class: 'row wrap air-actions' },
+            h('button', { class: `btn ${st.on ? '' : 'primary'} big`, disabled: !a.rotations.length, onclick: () => { player.antennaToggle(); render(); } }, icon(st.on ? 'stop' : 'live'), st.on ? 'Éteindre' : 'Allumer l’antenne'),
+            onAir ? h('button', { class: 'btn', onclick: () => player.next() }, icon('next'), 'Passer') : null,
+            h('label', { class: 'switch-line', title: 'Au début de la plage d’une rotation (une rotation « toujours » : dès qu’Orbit est ouvert). Éteinte à la main, elle attend la plage suivante.' },
+              h('input', { type: 'checkbox', class: 'switch', checked: a.auto, onchange: (e) => saveA({ auto: e.target.checked }) }), 'S’allume toute seule'),
+          ),
+        ),
+      ),
+    ),
+    usesMusic && !counts.music ? h('div', { class: 'banner' }, icon('music'), h('div', { class: 'grow' }, h('b', {}, 'Aucune source « Musique » : '), 'Onda compose la musique elle-même. Ajoute un dossier ou des liens pour jouer la tienne.'),
+      h('button', { class: 'btn sm primary', onclick: () => openEditor(null, '', 'music') }, icon('plus'), 'Source de musique')) : null,
+    h('div', { class: 'legend air-legend' }, L.STEP_KINDS.map((k) => h('span', {}, h('i', { class: 'dot', style: { background: STEP_COLOR[k] } }), L.STEP_LABEL[k]))),
+    h('h2', {}, 'Rotations', h('span', { class: 'sub' }, 'la plus précise pour l’heure l’emporte'),
+      h('button', { class: 'btn sm', style: { marginLeft: 'auto' }, disabled: a.rotations.length >= L.MAX_ROTATIONS, onclick: () => saveA({ rotations: [...a.rotations, newRotation(a.rotations.length)] }) }, icon('plus'), 'Nouvelle rotation')),
+    a.rotations.length ? h('div', { class: 'rotations' }, a.rotations.map((r) => rotationCard(r, rot?.id === r.id && st.on, setRot, saveA))) : h('p', { class: 'muted' }, 'Aucune rotation. « Nouvelle rotation » en propose une à adapter : jingle, musique ×3, l’heure, musique ×2.'),
+    h('h2', {}, 'Studio voix', h('span', { class: 'sub' }, 'jingles et messages fabriqués avec la voix d’Orbit')),
+    studioSection(),
+    h('h2', {}, 'Annonce de l’heure'),
+    announceCard(a.announce, (patch) => saveA({ announce: { ...state.settings.antenna.announce, ...patch } })),
+    h('h2', {}, 'Ce que l’antenne fait tourner'),
+    h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' } },
+      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('radio'), 'Nom de l’antenne'),
+        h('input', { class: 'input', value: a.station, placeholder: 'Onda', onchange: (e) => saveA({ station: e.target.value }) }),
+        h('div', { class: 'hint' }, 'Dit par {station} dans les jingles voix et l’annonce de l’heure.')),
+      [['music', 'Musique', 'Aucune : Onda compose.'], ['jingle', 'Jingles (fichiers)', 'Aucun : les jingles voix suffisent.'], ['other', 'Autre (sans horaire)', 'Chroniques, pubs, extraits…']].map(([c, title, empty]) =>
+        h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon(STEP_ICON[c]), title), sourceList(c, empty)))),
+  );
+}
+
+// Studio voix : les sources « Voix » (jingles, messages), et les modèles.
+function studioSection() {
+  const list = state.shows.filter((x) => x.source.kind === 'voice');
+  return h('div', {},
+    h('div', { class: 'chips', style: { marginBottom: '12px' } },
+      h('span', { class: 'small muted', style: { alignSelf: 'center' } }, 'Nouveau, d’après un modèle :'),
+      L.VOICE_TEMPLATES.map((t) => h('button', { class: 'chip', onclick: () => openEditor(null, '', t.category || 'jingle', t) }, icon('wand'), t.name)),
+      h('button', { class: 'chip', onclick: () => openEditor(null, '', 'jingle', { name: 'Mon jingle', text: '{station}.' }) }, icon('plus'), 'Vierge')),
+    list.length ? h('div', { class: 'voice-grid' }, list.map(voiceCard)) : h('p', { class: 'muted' }, 'Aucun jingle voix. Choisis un modèle : Onda le fabrique en fichier audio, et il passe dans les étapes « Jingle », avant l’heure ou avant une émission.'),
+  );
+}
+
+function voiceCard(x) {
+  const spec = x.source.voice;
+  const ready = engine.voiceReady(x);
+  const err = engine.voiceError(x.id);
+  const making = engine.isMakingVoice(x.id);
+  const listen = async (e) => {
+    const b = e.currentTarget;
+    b.classList.add('busy');
+    try {
+      const ep = await engine.voiceEpisode(x);
+      const url = ep ? await call('files', 'url', { file: ep.src.file }) : null;
+      if (url?.ok) await player.playTrial(url.url);
+      else toast(engine.voiceError(x.id) || 'Fabrication impossible');
+    } finally {
+      b.classList.remove('busy');
+    }
+  };
+  return h('section', { class: `card voice-card ${x.enabled ? '' : 'off'}` },
+    h('div', { class: 'row' },
+      h('button', { class: 'voice-play', title: 'Écouter le fichier', onclick: listen }, icon('play')),
+      h('div', { class: 'grow', style: { minWidth: 0 } },
+        h('b', { class: 'ellipsis', style: { display: 'block' } }, x.name),
+        h('div', { class: 'small muted ellipsis' }, `« ${engine.voiceText(spec)} »`)),
+      h('button', { class: 'icon-btn', title: 'Modifier', onclick: () => openEditor(x) }, icon('edit')),
+    ),
+    h('div', { class: 'voice-tags' },
+      h('span', { class: `badge ${err ? 'warn' : ready ? 'ok' : 'info'}`, title: err || '' }, icon(err ? 'alert' : making ? 'loader' : ready ? 'check' : 'clock', making ? 'spin' : ''), err ? 'À voir' : making ? 'Fabrication…' : ready ? `Fichier · ${L.clock(ready.duration)}` : 'À fabriquer'),
+      x.category === 'other' ? h('span', { class: 'badge' }, 'Message') : null,
+      spec.bed ? h('span', { class: 'badge violet' }, icon('music'), BED_LABEL[spec.bed]) : null,
+      spec.fxStart ? h('span', { class: 'badge' }, '▶ ', FX_LABEL[spec.fxStart]) : null,
+      spec.fxEnd ? h('span', { class: 'badge' }, FX_LABEL[spec.fxEnd], ' ■') : null),
+    err ? h('div', { class: 'small err', style: { marginTop: '8px' } }, err) : null,
+  );
+}
+
+// Éditeur d'une source « Voix ».
+let voiceTry = { busy: false, msg: '' };
+const VOICE_VARS = [['{station}', 'nom de l’antenne'], ['{nom}', 'ton prénom'], ['{jour}', 'mardi 9 décembre'], ['{date}', 'avec l’année'], ['{demain}', 'demain'], ['{heure}', 'heure de fabrication']];
+function voiceFields(src) {
+  const v = src.voice || (src.voice = L.normalizeVoiceSpec(L.VOICE_TEMPLATES[0]));
+  let area;
+  const insert = (token) => {
+    const a = area.selectionStart ?? v.text.length;
+    const b = area.selectionEnd ?? a;
+    v.text = v.text.slice(0, a) + token + v.text.slice(b);
+    area.value = v.text;
+    area.focus();
+    area.setSelectionRange(a + token.length, a + token.length);
+  };
+  const fx = (key, label) => h('label', { class: 'field' }, h('span', {}, label), h('select', { class: 'input', onchange: (e) => set(`source.voice.${key}`, e.target.value) },
+    L.VOICE_FX.map((f) => h('option', { value: f, selected: v[key] === f }, f ? FX_LABEL[f] : 'Aucun'))));
+  const range = (key, label, hint) => h('label', { class: 'field' }, h('span', {}, `${label} : `, h('b', { 'data-out': key }, `${v[key]} %`)),
+    h('input', { type: 'range', min: 0, max: 100, value: v[key], oninput: (e) => { v[key] = Number(e.target.value); e.target.closest('.field').querySelector(`[data-out=${key}]`).textContent = `${v[key]} %`; } }),
+    hint ? h('div', { class: 'hint' }, hint) : null);
+  const trial = async () => {
+    voiceTry = { busy: true, msg: '' };
+    renderEditor();
+    const res = await engine.previewVoice(v);
+    voiceTry = { busy: false, msg: res.ok ? `Fabriqué (${L.clock(res.duration)}, voix : ${{ piper: 'Piper', 'mms-tts': 'MMS', system: 'système' }[res.engine] || 'Orbit'}).` : res.error };
+    renderEditor();
+    if (res.ok) player.playTrial(res.url);
+  };
+  return h('div', { class: 'studio' },
+    h('div', { class: 'chips', style: { marginBottom: '12px' } }, L.VOICE_TEMPLATES.map((t) => h('button', {
+      class: 'chip',
+      title: t.text,
+      onclick: () => {
+        src.voice = L.normalizeVoiceSpec(t);
+        if (!draft.name) draft.name = t.name;
+        renderEditor();
+      },
+    }, icon('wand'), t.name))),
+    h('label', { class: 'field' }, h('span', {}, 'Texte dit par la voix'),
+      (area = h('textarea', { class: 'input studio-text', rows: 3, maxlength: 400, oninput: (e) => { v.text = e.target.value; } }, v.text)),
+      h('div', { class: 'chips', style: { marginTop: '6px' } }, VOICE_VARS.map(([token, label]) => h('button', { class: 'chip', title: label, onclick: () => insert(token) }, token)))),
+    h('div', { class: 'cols' },
+      h('label', { class: 'field' }, h('span', {}, 'Fond musical'), h('select', { class: 'input', onchange: (e) => set('source.voice.bed', e.target.value, true) },
+        L.VOICE_BEDS.map((b) => h('option', { value: b, selected: v.bed === b }, b ? BED_LABEL[b] : 'Aucun')))),
+      fx('fxStart', 'Effet d’ouverture'),
+      fx('fxEnd', 'Effet de fin'),
+      h('label', { class: 'field' }, h('span', {}, 'Avant la voix (s)'), h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: v.pre, onchange: (e) => set('source.voice.pre', Number(e.target.value)) })),
+      h('label', { class: 'field' }, h('span', {}, 'Après la voix (s)'), h('input', { class: 'input', type: 'number', min: 0, max: 8, step: 0.1, value: v.post, onchange: (e) => set('source.voice.post', Number(e.target.value)) })),
+    ),
+    v.bed ? h('div', { class: 'cols' }, range('bedLevel', 'Volume du fond'), range('duck', 'Fond pendant la voix', 'La musique baisse sous la voix, puis remonte.')) : null,
+    h('div', { class: 'row wrap', style: { marginTop: '6px' } },
+      h('button', { class: 'btn primary sm', disabled: voiceTry.busy || !v.text.trim(), onclick: trial }, icon(voiceTry.busy ? 'loader' : 'play', voiceTry.busy ? 'spin' : ''), voiceTry.busy ? 'Fabrication…' : 'Fabriquer et écouter'),
+      h('span', { class: `small ${voiceTry.msg && !/^Fabriqué/.test(voiceTry.msg) ? 'err' : 'muted'}` }, voiceTry.msg || 'Avec la voix choisie dans Orbit (Réglages → Lecture vocale) ; Piper donne le plus beau résultat.'),
+    ),
+  );
+}
+
+// La première : « toute la journée » ; les suivantes, une plage à régler.
+let rotSeq = 0;
+function newRotation(n) {
+  const r = L.defaultRotation(() => `r${Date.now().toString(36)}${(rotSeq += 1).toString(36)}`);
+  return n ? { ...r, name: `Rotation ${n + 1}`, color: COLORS[(n + 2) % COLORS.length], from: '18:00', until: '23:00' } : r;
+}
+
+function rotationCard(r, live, setRot, saveA) {
+  const setSteps = (steps) => setRot(r.id, { steps });
+  const move = (i, d) => {
+    const steps = [...r.steps];
+    const [x] = steps.splice(i, 1);
+    steps.splice(Math.max(0, Math.min(steps.length, i + d)), 0, x);
+    setSteps(steps);
+  };
+  const total = r.steps.reduce((t, x) => t + x.count, 0);
+  return h('section', { class: `card rotation ${live ? 'live' : ''}`, vars: { '--c': r.color } },
+    h('div', { class: 'row rot-head' },
+      h('span', { class: 'rot-color' }),
+      h('input', { class: 'input rot-name', value: r.name, 'aria-label': 'Nom de la rotation', onchange: (e) => setRot(r.id, { name: e.target.value }) }),
+      live ? h('span', { class: 'badge live' }, h('span', { class: 'air-dot' }), 'En cours') : h('span', { class: 'badge' }, L.windowSummary(r)),
+      h('button', { class: 'icon-btn danger', title: 'Supprimer la rotation', onclick: () => confirmBox(`Supprimer la rotation « ${r.name} » ?`) && saveA({ rotations: state.settings.antenna.rotations.filter((x) => x.id !== r.id) }) }, icon('trash')),
+    ),
+    h('div', { class: 'cols rot-window' },
+      h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours (aucun : tous)'), dayChips(r.days, (days) => setRot(r.id, { days }))),
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'flex-end' } },
+        h('label', { class: 'field' }, h('span', {}, 'De'), h('input', { class: 'input', type: 'time', value: r.from, onchange: (e) => setRot(r.id, { from: e.target.value }) })),
+        h('label', { class: 'field' }, h('span', {}, 'À'), h('input', { class: 'input', type: 'time', value: r.until, onchange: (e) => setRot(r.id, { until: e.target.value }) })),
+      ),
+    ),
+    h('div', { class: 'small muted', style: { margin: '2px 0 8px' } }, `${total} créneau${total > 1 ? 'x' : ''}, rejoués en boucle. Heures vides : toute la journée ; « 22:00 → 02:00 » passe minuit.`),
+    h('ol', { class: 'steps' }, r.steps.map((x, i) => stepRow(r, x, i, setSteps, move))),
+    h('div', { class: 'chips', style: { marginTop: '10px' } },
+      L.STEP_KINDS.map((k) => h('button', {
+        class: 'chip',
+        disabled: r.steps.length >= L.MAX_STEPS,
+        onclick: () => setSteps([...r.steps, { kind: k, count: 1, sourceId: '' }]),
+      }, icon('plus'), L.STEP_LABEL[k]))),
+  );
+}
+
+function stepRow(r, x, i, setSteps, move) {
+  const spoken = x.kind === 'time' || x.kind === 'weather';
+  const update = (patch) => setSteps(r.steps.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+  const sources = spoken ? [] : engine.poolSources(x.kind).map((src) => ({ id: src.id, name: src.source.kind === 'voice' ? `${src.name} (voix)` : src.name }));
+  const note = x.kind === 'weather' && !engine.hasWeatherCity() ? 'Ville à choisir dans Réglages → Ma matinale' : x.kind === 'time' ? 'Texte de l’annonce ci-dessous' : !sources.length ? (x.kind === 'music' ? 'Aucune source : musique composée' : 'Aucune source : passé') : '';
+  return h('li', { class: 'step-row', 'data-kind': x.kind },
+    h('span', { class: 'step-ic' }, icon(STEP_ICON[x.kind])),
+    h('select', { class: 'input', 'aria-label': 'Étape', onchange: (e) => update({ kind: e.target.value, sourceId: '' }) }, L.STEP_KINDS.map((k) => h('option', { value: k, selected: k === x.kind }, L.STEP_LABEL[k]))),
+    !spoken ? h('select', { class: 'input grow', 'aria-label': 'Source', onchange: (e) => update({ sourceId: e.target.value }) },
+      h('option', { value: '', selected: !x.sourceId }, sources.length > 1 ? 'N’importe laquelle' : sources.length ? sources[0].name : '—'),
+      sources.length > 1 ? sources.map((src) => h('option', { value: src.id, selected: src.id === x.sourceId }, src.name)) : null) : h('span', { class: 'grow' }),
+    !spoken ? h('label', { class: 'step-count', title: 'Combien à la suite' }, '×', h('input', { class: 'input', type: 'number', min: 1, max: 10, value: x.count, onchange: (e) => update({ count: Number(e.target.value) || 1 }) })) : null,
+    note ? h('span', { class: 'small muted step-note' }, note) : null,
+    h('div', { class: 'acts' },
+      h('button', { class: 'icon-btn', title: 'Monter', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+      h('button', { class: 'icon-btn', title: 'Descendre', disabled: i === r.steps.length - 1, onclick: () => move(i, 1) }, '↓'),
+      h('button', { class: 'icon-btn danger', title: 'Retirer', onclick: () => setSteps(r.steps.filter((_, j) => j !== i)) }, icon('x')),
+    ),
+  );
+}
+
+function announceCard(an, save) {
+  return h('section', { class: 'card' },
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: an.enabled, onchange: (e) => save({ enabled: e.target.checked }) }),
+      h('div', {}, h('b', {}, 'Dire l’heure régulièrement'), h('small', {}, 'Par la voix d’Orbit, quand l’antenne est allumée. Une étape « L’heure » d’une rotation la dit aussi.'))),
+    h('div', { class: 'cols' },
+      h('label', { class: 'field' }, h('span', {}, 'Quand'), h('select', { class: 'input', onchange: (e) => save({ every: Number(e.target.value) }) },
+        [[60, 'à chaque heure pile'], [30, 'toutes les demi-heures'], [15, 'tous les quarts d’heure']].map(([v, l]) => h('option', { value: v, selected: an.every === v }, l)))),
+      h('label', { class: 'field' }, h('span', {}, 'Comment'), h('select', { class: 'input', onchange: (e) => save({ mode: e.target.value }) },
+        h('option', { value: 'between', selected: an.mode === 'between' }, 'Entre deux morceaux (jusqu’à 10 min après)'),
+        h('option', { value: 'over', selected: an.mode === 'over' }, 'À l’heure pile, par-dessus la musique'))),
+      h('label', { class: 'field' }, h('span', {}, 'De'), h('input', { class: 'input', type: 'time', value: an.from, onchange: (e) => save({ from: e.target.value }) })),
+      h('label', { class: 'field' }, h('span', {}, 'À'), h('input', { class: 'input', type: 'time', value: an.until, onchange: (e) => save({ until: e.target.value }) })),
+    ),
+    h('label', { class: 'field' }, h('span', {}, 'Texte'), h('input', { class: 'input', value: an.text, placeholder: L.DEFAULT_ANNOUNCE_TEXT, onchange: (e) => save({ text: e.target.value }) }),
+      h('div', { class: 'hint' }, '{heure} : « 14 heures 30 » · {nom} : ton prénom · {jour} : « mardi 9 décembre ». Ex. : « Onda, il est {heure}. »')),
+    h('div', { class: 'row wrap' },
+      h('label', { class: 'check', style: { margin: 0 } }, h('input', { type: 'checkbox', checked: an.jingle, onchange: (e) => save({ jingle: e.target.checked }) }), h('div', {}, h('b', {}, 'Un jingle juste avant'), h('small', {}, 'Entre deux morceaux seulement.'))),
+      h('button', { class: 'btn sm', style: { marginLeft: 'auto' }, onclick: () => player.sayTimeNow() }, icon('volume'), 'Écouter un essai'),
+    ),
+  );
+}
+
+const views = { today: todayView, antenna: antennaView, week: weekView, shows: showsView, queue: queueView, settings: settingsView };
 
 // ── Lecteur ──────────────────────────────────────────────────────────────────
 let playerEl = null;
@@ -940,14 +1262,14 @@ function playerBar() {
   const show = item ? engine.showById(item.showId) : null;
   const isEp = item?.kind === 'episode';
   const s = state.settings;
-  const sub = !item ? '' : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? 'En direct' : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
+  const sub = !item ? '' : item.antenna ? `Antenne${show ? ` · ${show.name}` : ''}` : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? 'En direct' : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
   const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
   const pos = h('span', {}, L.clock(p.position));
   playerEl = { seek, pos };
   const isVideo = player.isVideoPlaying();
   return h('footer', { class: `player ${item || p.error ? '' : 'hidden'}` },
     h('div', { class: 'now' },
-      item?.kind === 'filler' ? cover({ color: '#8b5cf6', icon: 'music' }, 48) : item?.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 48) : showCover(show || { name: item?.title, color: '#0ea5e9' }, 48),
+      item?.kind === 'filler' ? cover({ color: '#8b5cf6', icon: 'music' }, 48) : item?.kind === 'speech' && item.antenna ? cover({ color: '#38bdf8', icon: 'clock' }, 48) : item?.kind === 'voice' ? cover({ color: '#f59e0b', icon: 'wand' }, 48) : item?.kind === 'track' ? cover({ image: item.image || state.images[item.showId] || '', color: show?.color || '#8b5cf6', name: show?.name || item.title }, 48) : item?.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 48) : showCover(show || { name: item?.title, color: '#0ea5e9' }, 48),
       h('div', { class: 'grow' },
         h('div', { class: 'ellipsis', style: { fontWeight: 600 }, title: item?.title || '' }, item?.title || ''),
         h('div', { class: 'small muted ellipsis' }, p.error ? h('span', { class: 'msg' }, p.error) : `${sub}${p.queue.length ? ` · ensuite : ${p.queue[0].title}` : ''}`),
@@ -1115,6 +1437,15 @@ async function runCommand(command, args, origin, context) {
     case 'stop':
       player.stop();
       return { ok: true };
+    case 'antenna':
+      player.antennaToggle();
+      return { ok: true, result: player.ps.antennaOn ? 'antenne allumée' : 'antenne éteinte' };
+    case 'antennaOn':
+      player.antennaOn();
+      return { ok: true };
+    case 'antennaOff':
+      player.antennaOff();
+      return { ok: true };
     case 'checkWeek':
       go('week');
       await engine.checkWeek(7);
@@ -1167,6 +1498,12 @@ async function assistantTool({ action, name, url, at, days, record, minutes }, o
     player.stop();
     return { ok: true, result: 'stopped' };
   }
+  if (action === 'antenna_on' || action === 'antenna_off') {
+    if (action === 'antenna_on' && !state.settings.antenna.rotations.length) return { ok: false, error: 'no rotation yet: the user creates one in Onda → Antenne' };
+    if (action === 'antenna_on') player.antennaOn();
+    else player.antennaOff();
+    return { ok: true, result: action === 'antenna_on' ? 'antenna on (continuous music from the rotations)' : 'antenna off' };
+  }
   return { ok: false, error: 'unknown action' };
 }
 
@@ -1189,6 +1526,7 @@ async function boot() {
       else if (tag === 'missed') go('today');
       else if (tag === 'week') go('week');
       else if (tag === 'queue') go('queue');
+      else if (tag === 'antenna') go('antenna');
     } else if (ev.type === 'visibility') { player.setAppVisible(ev.visible); if (ev.visible) schedule(); }
     else engine.onHostEvent(ev);
   });
@@ -1198,7 +1536,7 @@ async function boot() {
   subscribe(schedule);
   player.onPlayer(() => {
     // Position seule : mise à jour sur place ; le reste, un rendu complet.
-    const sig = `${player.ps.item?.title}|${player.ps.playing}|${player.ps.queue.length}|${player.ps.error}|${player.ps.duration}|${player.ps.sleepUntil}|${player.ps.sleepAtEnd}`;
+    const sig = `${player.ps.item?.title}|${player.ps.playing}|${player.ps.queue.length}|${player.ps.error}|${player.ps.duration}|${player.ps.sleepUntil}|${player.ps.sleepAtEnd}|${player.ps.antennaOn}|${player.ps.antennaIdle}`;
     if (sig !== lastSig) {
       lastSig = sig;
       if (!draft) schedule();
@@ -1212,6 +1550,7 @@ async function boot() {
   });
   render();
   await engine.start();
+  player.startAntenna();
   // « Aujourd'hui » suit l'heure qui avance.
   setInterval(schedule, 30_000);
   // Fermeture : la position de lecture est gardée.

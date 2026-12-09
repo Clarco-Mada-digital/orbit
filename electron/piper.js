@@ -265,6 +265,37 @@ export function isSpeaking() {
   return Boolean(current);
 }
 
+// Synthèse vers la mémoire, SANS toucher à la lecture en cours (processus à
+// part) : pour fabriquer un fichier (jingle d'une extension…).
+// → { pcm: Buffer (PCM 16 bits signé mono), sampleRate }
+export function synthesizeToPcm(text, { voiceId, rate = 1, timeoutMs = 120_000 } = {}) {
+  const { model } = voiceFiles(voiceId);
+  if (!isInstalled()) return Promise.reject(new Error('not-installed'));
+  if (!fs.existsSync(model)) return Promise.reject(new Error('voice-missing'));
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      binaryPath(),
+      ['--model', model, '--output-raw', '--length_scale', (1 / Math.min(2.5, Math.max(0.5, Number(rate) || 1))).toFixed(3)],
+      { stdio: ['pipe', 'pipe', 'ignore'] }
+    );
+    const chunks = [];
+    const timer = setTimeout(() => proc.kill('SIGTERM'), timeoutMs);
+    proc.stdout.on('data', (c) => chunks.push(c));
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      const pcm = Buffer.concat(chunks);
+      if (!pcm.length) reject(new Error(`piper: aucun son (code ${code})`));
+      else resolve({ pcm, sampleRate: sampleRateOf(voiceId) });
+    });
+    proc.stdin.on('error', () => {});
+    proc.stdin.end(String(text).replace(/\s*\n+\s*/g, ' ') + '\n', 'utf8');
+  });
+}
+
 // `onAudio(chunk)` reçoit du PCM 16 bits signé, mono, petit-boutiste.
 // `onEnd()` est appelé à la fin (ou à l'arrêt).
 export function speak(text, { voiceId, onStart, onAudio, onEnd, rate = 1 } = {}) {

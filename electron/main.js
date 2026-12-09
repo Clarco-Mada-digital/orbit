@@ -780,6 +780,7 @@ const extensionApps = createExtensionApps({
   sendToUi,
   keepNotificationAlive: (n) => keepNotificationAlive(n),
   speak: (text) => speakText(null, text),
+  renderSpeech: (text, file) => renderSpeechFile(text, file),
   isSpeaking: () => speakingNow(),
   stopSpeaking: () => stopSpeaking(),
   focusState: () => ({ ...airFocusState }),
@@ -2451,6 +2452,36 @@ async function speakText(wc, text, lang = null) {
   const entry = beginSpeech({ frame: null, id: 0, timer: null });
   const textLang = lang || (wc ? await pageLangOf(wc) : '');
   return runSpeech(entry, text, ttsPrefs.rate, wc, textLang);
+}
+
+// Un texte → un fichier WAV, avec le moteur et la voix choisis dans Réglages →
+// Lecture vocale ; sans couper ce qui est en train d'être lu. Pour les
+// extensions (jingles, messages…). → { success, error?, hint? }
+async function renderSpeechFile(text, file, lang = 'fr') {
+  const { pcmToWav } = tts;
+  if (ttsPrefs.engine === 'piper' && ttsPrefs.voiceId) {
+    try {
+      const piper = await loadPiper();
+      const voiceId = pickVoiceFor(lang, ttsPrefs.voiceId, piper.installedVoices());
+      const { pcm, sampleRate } = await piper.synthesizeToPcm(text, { voiceId, rate: ttsPrefs.rate });
+      fs.writeFileSync(file, pcmToWav(pcm, sampleRate));
+      return { success: true, engine: 'piper' };
+    } catch (err) {
+      console.error('[orbit] piper (fichier) :', err.message);
+    }
+  } else if (ttsPrefs.engine === 'mms-tts') {
+    try {
+      const res = await (await loadMms()).synthesize(text);
+      if (res?.pcm?.length) {
+        fs.writeFileSync(file, pcmToWav(res.pcm, res.sampleRate));
+        return { success: true, engine: 'mms-tts' };
+      }
+    } catch (err) {
+      console.error('[orbit] mms-tts (fichier) :', err.message);
+    }
+  }
+  const res = await tts.renderToFile(text, file, { lang: baseLang(lang) || 'fr', rate: ttsPrefs.rate });
+  return res.success ? { ...res, engine: 'system' } : res;
 }
 
 // Langue de ce que la page AFFICHE : la langue cible si on l'a traduite,

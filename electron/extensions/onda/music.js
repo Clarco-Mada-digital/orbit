@@ -15,22 +15,18 @@ const SHAPES = { maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], 7: [0, 4, 7, 10], sus: 
 const freq = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-export function createMusic({ volume = 0.6, style = pick(['lofi', 'piano', 'ambient']) } = {}) {
-  const ctx = new AudioContext();
-  const master = ctx.createGain();
-  master.gain.value = 0;
+// Le compositeur : écrit dans un contexte audio donné (en direct, ou hors
+// ligne pour fabriquer un fichier). `out` : nœud de sortie.
+export function composer(ctx, out, style = pick(['lofi', 'piano', 'ambient'])) {
   const tone = ctx.createBiquadFilter();
   tone.type = 'lowpass';
   tone.frequency.value = style === 'ambient' ? 2400 : 3200;
-  tone.connect(master);
-  master.connect(ctx.destination);
+  tone.connect(out);
 
   const root = 48 + Math.floor(Math.random() * 7); // C3…F#3
   const prog = pick(PROGRESSIONS);
   const bar = style === 'ambient' ? 8 : 60 / (68 + Math.random() * 14) * 4;
   let step = 0;
-  let timer = null;
-  let noise = null;
 
   function chordNotes([degree, shape]) {
     const base = root + SCALE[(degree - 1) % 7];
@@ -67,7 +63,7 @@ export function createMusic({ volume = 0.6, style = pick(['lofi', 'piano', 'ambi
     osc.stop(at + 1.8);
   }
 
-  function vinyl() {
+  function vinyl(at = ctx.currentTime, until = null) {
     const len = ctx.sampleRate * 2;
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -80,13 +76,13 @@ export function createMusic({ volume = 0.6, style = pick(['lofi', 'piano', 'ambi
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
     f.frequency.value = 2500;
-    src.connect(f).connect(g).connect(master);
-    src.start();
+    src.connect(f).connect(g).connect(out);
+    src.start(at);
+    if (until) src.stop(until);
     return src;
   }
 
-  function scheduleBar() {
-    const at = ctx.currentTime + 0.1;
+  function scheduleBar(at) {
     const notes = chordNotes(prog[step % prog.length]);
     if (style !== 'piano') pad(notes, at, bar);
     if (style !== 'ambient') {
@@ -98,13 +94,33 @@ export function createMusic({ volume = 0.6, style = pick(['lofi', 'piano', 'ambi
     step += 1;
   }
 
+  return { style, bar, scheduleBar, vinyl };
+}
+
+// Tout un fond, d'avance, dans un contexte hors ligne (fichier).
+export function renderBed(ctx, out, style, seconds) {
+  const c = composer(ctx, out, style);
+  // Ambient : des mesures longues — on démarre une mesure plus tôt.
+  for (let at = style === 'ambient' ? -c.bar / 2 : 0; at < seconds; at += c.bar) c.scheduleBar(Math.max(0, at));
+  if (style === 'lofi') c.vinyl(0, seconds);
+}
+
+export function createMusic({ volume = 0.6, style = pick(['lofi', 'piano', 'ambient']) } = {}) {
+  const ctx = new AudioContext();
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+  const c = composer(ctx, master, style);
+  let timer = null;
+  let noise = null;
+
   return {
-    style,
+    style: c.style,
     async start() {
       await ctx.resume();
-      if (style === 'lofi') noise = vinyl();
-      scheduleBar();
-      timer = setInterval(scheduleBar, bar * 1000);
+      if (c.style === 'lofi') noise = c.vinyl();
+      c.scheduleBar(ctx.currentTime + 0.1);
+      timer = setInterval(() => c.scheduleBar(ctx.currentTime + 0.1), c.bar * 1000);
       master.gain.setTargetAtTime(volume, ctx.currentTime, 1.2);
     },
     setVolume(v) {

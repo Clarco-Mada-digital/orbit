@@ -9,15 +9,16 @@ indépendantes.
 
 ## Ce que fait Onda
 
-Ce n’est **pas une radio** : pas d’antenne, rien ne tourne en continu, et les
-fichiers ne sont gardés que le temps choisi. On choisit ce qu’on veut écouter
-et quand ; Onda le récupère à l’avance et le joue à l’heure.
+On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance et le
+joue à l’heure. Les fichiers ne sont gardés que le temps choisi. Pour écouter
+en continu, comme une radio, on allume l’**antenne** (facultative).
 
 - **Sources** : plusieurs liens par émission (YouTube, Facebook, SoundCloud,
   Mixcloud, Vimeo… via yt-dlp, fichiers audio, flux RSS), podcast, dossier de
   l’ordinateur (lu sur place), radio en direct.
 - **Vidéo** : option par émission pour récupérer l’image avec le son lorsque la
-  source propose une vidéo compatible. Les fichiers vidéo prennent plus de
+  source propose une vidéo compatible (Orbit ≥ 1.25.5 assemble image et son
+  YouTube ; avant, Onda se replie sur le son seul). Les fichiers vidéo prennent plus de
   place que l’audio. À l’écoute, trois affichages : **Cinéma** (la zone de
   contenu, plein écran possible), **Vignette** (petite fenêtre déplaçable,
   place gardée) ou **image masquée** (son seul). Onda fermée, le mini-lecteur
@@ -26,7 +27,9 @@ et quand ; Onda le récupère à l’avance et le joue à l’heure.
   date (dans le titre, avec décalage pour les rediffusions), dans l’ordre (n°
   d’épisode), au hasard sans répétition, le plus ancien, alphabétique, toujours
   le même ; plusieurs à la suite ; le même toute la journée ou N passages ;
-  repli si rien ne correspond ; filtres (mots, exclusions, âge, durée).
+  repli si rien ne correspond (le plus récent, au hasard, un lien de secours,
+  ou **une autre émission à la place** — prise selon sa propre règle ; si elle
+  n’a rien non plus, rien ne passe) ; filtres (mots, exclusions, âge, durée).
 - **Surveillance** des liens : fréquence, jours, plage horaire, une
   publication par jour.
 - **Horaire** : jours + heures, heures selon le jour, dates précises, période
@@ -34,6 +37,27 @@ et quand ; Onda le récupère à l’avance et le joue à l’heure.
 - **Départ** : demander, lancer tout seul, après ce qui joue, dans la file.
 - **Semaine** : ce qui passera et ce qui manque ; vérification automatique du
   lendemain chaque soir.
+- **Antenne** : de la musique en continu selon des **rotations** (suite
+  d’étapes rejouée en boucle : musique ×3, jingle, l’heure, la météo, autre…),
+  chacune avec sa plage (jours, heures, y compris après minuit) ; la plus
+  précise pour l’heure l’emporte. Les morceaux viennent des sources
+  « Musique », « Jingle » et « Autre » sans horaire (réserve renouvelée d’elle-
+  même ; sans source, Onda compose). **Annonce de l’heure** à l’heure pile, à
+  la demi-heure ou au quart, entre deux morceaux ou par-dessus la musique, avec
+  un jingle avant si on veut et un texte libre (`{heure}`, `{nom}`, `{jour}`).
+  **Studio voix** (idée du Studio d’Ondaria) : une source « Voix (TTS) »
+  (catégorie Jingle, ou Autre pour un message) — un texte (`{station}`,
+  `{nom}`, `{jour}`, `{date}`, `{demain}`, `{heure}`) dit par la voix d’Orbit,
+  posé sur un fond musical et des effets (souffle, signature, carillon, ding)
+  composés par Onda, volumes et temps réglables, sept modèles. Onda en
+  fabrique un **vrai fichier** (Orbit ≥ 1.25.5 : `tts.render` puis mixage
+  hors ligne et `files.write`), refait quand le texte, le mixage ou le jour
+  (variables du jour) changent ; il passe comme tout jingle. Orbit plus ancien
+  ou aucune voix capable d’écrire un fichier : dit en direct.
+  Les émissions passent à leur heure, puis l’antenne reprend. Allumage
+  automatique au début des plages (éteinte à la main, elle attend la plage
+  suivante) ; commandes « allumer / éteindre l’antenne » pour la palette et les
+  automatisations d’Orbit.
 - **Enchaînements** au choix (musique composée, dossier, webradio), **Ma
   matinale**, **magnétoscope**, **écouter plus tard**, minuterie de sommeil,
   reprise, vitesse, saut des silences, volume égalisé, conservation réglable.
@@ -46,7 +70,7 @@ et quand ; Onda le récupère à l’avance et le joue à l’heure.
 | `app.html`, `styles.css`, `app.js`, `ui.js` | Interface |
 | `lib.js` | Logique pure (horaires, choix, filtres, flux…) — testée par `test/onda-extension.test.js` |
 | `engine.js` | Horloge, récupération, surveillance, semaine, conservation |
-| `player.js`, `music.js` | Lecteur et musique d’enchaînement |
+| `player.js`, `music.js`, `voice.js`, `studio.js` | Lecteur (antenne comprise), musique composée (en direct ou hors ligne), effets et voix en direct, fabrication des jingles voix |
 | `store.js`, `host.js` | Mémoire (`data.json` de l’app) et pont vers Orbit |
 
 ## Publier
