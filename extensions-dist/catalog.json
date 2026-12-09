@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-09T09:29:50.694Z",
+  "generatedAt": "2026-12-09T09:55:04.441Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -49,13 +49,13 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale et enchaînements en musique.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 88309,
-      "sha256": "13dd13fb927678ca42cefb211a3c0cee44f740ed3c39d8bfd04ab6c2abe31fbb"
+      "size": 88718,
+      "sha256": "d640ab006d5004b936a2a6659b29b7f1c4042769000221deaaf251a3c31fca7a"
     },
     {
       "file": "orbit-api.zip",

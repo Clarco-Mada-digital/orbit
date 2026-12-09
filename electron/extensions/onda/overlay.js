@@ -58,12 +58,29 @@ function place() {
   mini.style.bottom = `${Math.max(0, Math.min(pos.bottom, Math.max(0, innerHeight - mini.offsetHeight)))}px`;
 }
 
+// Chromium zoome par origine : si la page Onda est zoomée (Ctrl+molette…),
+// cette surface l'est aussi, et ses pixels ne sont plus ceux de la fenêtre
+// d'Orbit, où les zones cliquables sont comparées au curseur. On ramène donc
+// les zones aux pixels de la fenêtre. devicePixelRatio = échelle de l'écran ×
+// zoom, exactement ; outerWidth (pixels de la fenêtre) / innerWidth donne le
+// zoom à la bordure près, de quoi retrouver l'échelle de l'écran (un multiple
+// de 0,25) puis le zoom exact.
+function pageZoom() {
+  const dpr = Number(window.devicePixelRatio) || 1;
+  if (!(outerWidth > 0 && innerWidth > 0)) return 1;
+  const rough = outerWidth / innerWidth;
+  const screenScale = Math.max(1, Math.round((dpr / rough) * 4) / 4);
+  const zoom = dpr / screenScale;
+  return Number.isFinite(zoom) && zoom > 0.2 && zoom < 5 && Math.abs(zoom - 1) > 0.01 ? zoom : 1;
+}
+
 let hover = false;
 let pressed = false;
 let last = '';
 function hits() {
   const r = mini.getBoundingClientRect();
-  const zones = mini.hidden ? [] : [{ x: r.left, y: r.top, w: r.width, h: r.height }];
+  const z = pageZoom();
+  const zones = mini.hidden ? [] : [{ x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z }];
   const sig = JSON.stringify([zones, hover || pressed]);
   if (sig !== last) {
     last = sig;
