@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-09T06:46:06.191Z",
+  "generatedAt": "2026-12-09T07:07:46.887Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -54,8 +54,8 @@
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 82296,
-      "sha256": "361be46b57efeae4862c7f415318c2e54161899a1db037377e8c4c6ca3a85028"
+      "size": 84636,
+      "sha256": "a6a64d2347e07c5c8a1ddcb0e2b2ad80dc6a124d43e14282abb9a1b9d4762f40"
     },
     {
       "file": "orbit-api.zip",

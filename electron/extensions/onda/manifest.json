@@ -13,11 +13,12 @@
     "app": {
       "id": "onda",
       "page": "app.html",
+      "overlay": "overlay.html",
       "title": "Onda",
       "background": true,
       "color": "#0ea5e9"
     },
-    "permissions": ["net", "media", "files", "folders", "dialog", "notify", "tts", "focus"],
+    "permissions": ["net", "media", "files", "folders", "dialog", "notify", "tts", "focus", "overlay"],
     "contributes": {
       "commands": [
         {

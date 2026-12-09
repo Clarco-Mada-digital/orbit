@@ -101,6 +101,15 @@ export function videoElement() {
 }
 
 // ── Diffusion de l'état (interface d'Onda, mini-lecteur d'Orbit) ─────────────
+const channel = new BroadcastChannel('onda-player');
+let appVisible = false;
+export function setAppVisible(visible) { appVisible = visible; pushStatus(); }
+channel.onmessage = (event) => {
+  if (event.data?.type === 'sync') pushStatus();
+  if (event.data?.type === 'toggle') togglePause();
+  if (event.data?.type === 'next') next();
+  if (event.data?.type === 'stop') stop();
+};
 let statusTimer = null;
 function publish(patch = {}) {
   Object.assign(ps, patch);
@@ -111,24 +120,8 @@ function publish(patch = {}) {
 }
 
 function pushStatus() {
-  if (!ps.item) {
-    call('app', 'setStatus', { status: null });
-    return;
-  }
-  const ep = ps.item.kind === 'episode' ? engine.episodeById(ps.item.id) : null;
-  const sub = ps.item.kind === 'filler' ? 'Musique d’enchaînement' : ps.item.kind === 'stream' ? 'En direct' : ps.item.kind === 'speech' ? 'Ma matinale' : `${ep?.video ? 'Vidéo · ' : ''}${engine.showById(ps.item.showId)?.name || 'Onda'}`;
-  call('app', 'setStatus', {
-    status: {
-      title: ps.item.title,
-      subtitle: ps.queue.length ? `${sub} · ensuite : ${ps.queue[0].title}` : sub,
-      playing: ps.playing,
-      actions: [
-        { id: 'toggle', label: ps.playing ? 'Pause' : 'Lecture', icon: ps.playing ? 'pause' : 'play' },
-        { id: 'next', label: 'Suivant', icon: 'next' },
-        { id: 'stop', label: 'Arrêter', icon: 'x' },
-      ],
-    },
-  });
+  channel.postMessage({ type: 'state', item: ps.item ? { title: ps.item.title, playing: ps.playing } : null, visible: appVisible });
+  call('app', 'setStatus', { status: null });
 }
 
 export const playingEpisodeId = () => (ps.item?.kind === 'episode' ? ps.item.id : null);
@@ -399,6 +392,13 @@ export function answerPrompt(promptId, action) {
   if (!ctx) return;
   if (ctx.kind === 'due') {
     if (action === 'listen') playOccurrence(ctx.occ);
+    if (action === 'after') {
+      if (!ps.item) playOccurrence(ctx.occ);
+      else if (!ps.queue.some((q) => q.kind === 'occurrence' && q.occ.key === ctx.occ.key)) {
+        ps.queue.unshift({ kind: 'occurrence', occ: ctx.occ, title: engine.showById(ctx.occ.showId)?.name || 'Émission' });
+        publish();
+      }
+    }
     return;
   }
   if (ctx.kind === 'chain') {
@@ -444,7 +444,7 @@ export function onDue(show, occ, episodes) {
   prompt({ kind: 'due', occ: full }, {
     title: `C’est l’heure : ${show.name}`,
     body: what,
-    actions: playable ? [{ id: 'later', label: 'Plus tard' }, { id: 'listen', label: 'Écouter', icon: 'play', primary: true }] : [{ id: 'later', label: 'OK' }],
+    actions: playable ? [{ id: 'later', label: 'Plus tard' }, ...(busy ? [{ id: 'after', label: 'Juste après' }] : []), { id: 'listen', label: 'Écouter', icon: 'play', primary: true }] : [{ id: 'later', label: 'OK' }],
     timeout: 30 * 60,
   });
   if (settings().notify) call('notify', 'show', { title: `C’est l’heure : ${show.name}`, body: what, tag: `occ:${occ.key}` });
@@ -464,8 +464,8 @@ export async function playOccurrence(occ, opts = {}) {
   if (!chainedOccurrences.has(occ.key)) chainedOccurrences.clear();
   if (show.id === MATINALE_ID) return playMatinale({ ...opts, occKey: occ.key });
   if (show.source.kind === 'stream') {
-    ps.queue = [];
-    return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: occ.at + show.duration * 60000, occKey: occ.key, showId: show.id }, opts);
+    if (!opts.queued) ps.queue = [];
+    return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: (opts.queued ? Date.now() : occ.at) + show.duration * 60000, occKey: occ.key, showId: show.id }, opts);
   }
   let ids = (occ.episodes || []).filter((id) => engine.episodeById(id)?.status === 'ready');
   if (!ids.length) ids = state.episodes.filter((e) => (e.occ === occ.key || e.alsoOcc?.includes(occ.key)) && e.status === 'ready').map((e) => e.id);
@@ -485,7 +485,7 @@ export async function playOccurrence(occ, opts = {}) {
     const jingle = await engine.nextPoolTrack('jingle');
     if (jingle) items.unshift({ kind: 'jingle', url: jingle.url, title: jingle.title, showId: jingle.showId, meanDb: jingle.meanDb });
   }
-  ps.queue = items.slice(1);
+  ps.queue = [...items.slice(1), ...(opts.queued ? ps.queue : [])];
   return startPlain(items[0], opts);
 }
 
@@ -499,7 +499,7 @@ export async function playMatinale(opts = {}) {
   }
   if (res.musicMinutes) items.push({ kind: 'filler', mode: fillerMode(), minutes: res.musicMinutes, title: 'Musique' });
   const first = items.shift();
-  ps.queue = items;
+  ps.queue = [...items, ...(opts.queued ? ps.queue : [])];
   return startItem(first, opts);
 }
 
@@ -630,7 +630,7 @@ export function stop() {
 function startItem(next, opts) {
   if (next?.kind === 'occurrence') {
     const occ = engine.view().upcoming.find((o) => o.key === next.occ.key) || next.occ;
-    return playOccurrence(occ, opts);
+    return playOccurrence(occ, { ...opts, queued: true });
   }
   if (next?.kind === 'filler' && !next.until && next.minutes) next.until = Date.now() + next.minutes * 60000;
   return startPlain(next, opts);

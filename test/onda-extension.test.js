@@ -311,3 +311,11 @@ test('filtres : apostrophes typographiques et accents équivalents', () => {
   assert.deepEqual(applyFilters(items, { include: 'Mofon’aina' }).map((i) => i.key), ['a']);
   assert.deepEqual(applyFilters(items, { include: 'fizarana' }).map((i) => i.key), ['b']);
 });
+
+
+test('émission : la vidéo est facultative et désactivée par défaut', () => {
+  const base = { name: 'Journal', source: { kind: 'links', urls: ['https://example.com'] }, schedule: { days: [1], times: ['08:00'] } };
+  assert.equal(normalizeShow(base).video, false);
+  assert.equal(normalizeShow({ ...base, video: true }).video, true);
+  assert.equal(normalizeShow({ ...base, video: 'true' }).video, false);
+});

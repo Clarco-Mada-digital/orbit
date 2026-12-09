@@ -1350,3 +1350,7 @@ h1.display {
 .player .now .cover {
   border-radius: 11px;
 }
+
+/* Vidéo optionnelle, conservée pendant les rafraîchissements de l’interface. */
+.onda-video { position: fixed; z-index: 20; top: 18px; right: 18px; width: min(36vw, 480px); max-height: 32vh; background: #000; border-radius: 10px; box-shadow: 0 4px 20px #0008; }
+.onda-video[hidden] { display: none; }

@@ -299,6 +299,7 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
     scheduled,
     color: /^#[0-9a-f]{6}$/i.test(String(s.color || '')) ? s.color : '#0ea5e9',
     enabled: s.enabled !== false,
+    video: s.video === true,
     source,
     schedule,
     start,

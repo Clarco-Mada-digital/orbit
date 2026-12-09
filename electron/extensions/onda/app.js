@@ -526,6 +526,9 @@ function editorView() {
       ) : null,
       previewBox(),
     ),
+    step(next(), 'Lecture', null,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.video, onchange: (e) => set('video', e.target.checked) }), h('div', {}, h('b', {}, 'Afficher la vidéo quand elle est disponible'), h('small', {}, 'Pour les fichiers vidéo du dossier et les flux compatibles. Les liens YouTube et similaires restent récupérés en audio par Orbit.'))),
+    ),
     !isStream ? step(next(), 'Quel épisode ?', L.pickSummary(src),
       h('div', { class: 'options' }, MODES.map(([id, label, hint]) => h('button', { class: `option ${src.mode === id ? 'on' : ''}`, onclick: () => set('source.mode', id, true) }, h('b', {}, label), h('small', {}, hint)))),
       modeFields(src),
@@ -1095,7 +1098,7 @@ async function boot() {
       else if (tag === 'missed') go('today');
       else if (tag === 'week') go('week');
       else if (tag === 'queue') go('queue');
-    } else if (ev.type === 'visibility' && ev.visible) schedule();
+    } else if (ev.type === 'visibility') { player.setAppVisible(ev.visible); if (ev.visible) schedule(); }
     else engine.onHostEvent(ev);
   });
   call('app', 'hello');
