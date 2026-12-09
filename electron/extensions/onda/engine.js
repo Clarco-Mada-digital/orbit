@@ -221,14 +221,15 @@ async function downloadInto(ep, item) {
     changed();
     return ep;
   }
-  const res = await call('files', 'download', { url: item.url, via: item.via === 'media' ? 'media' : 'direct', name: ep.id, jobId: ep.id });
+  const video = item.video === true || ep.video === true;
+  const res = await call('files', 'download', { url: item.url, via: item.via === 'media' ? 'media' : 'direct', name: ep.id, jobId: ep.id, mode: video ? 'video' : 'audio' });
   const e = episodeById(ep.id) || ep;
   if (!res.ok) {
     Object.assign(e, { status: 'error', error: String(res.error || 'échec').slice(0, 300) });
     changed();
     throw new Error(e.error);
   }
-  Object.assign(e, { src: { type: 'file', file: res.file }, size: res.size, status: 'ready', error: '', progress: 1 });
+  Object.assign(e, { video, src: { type: 'file', file: res.file }, size: res.size, status: 'ready', error: '', progress: 1 });
   changed();
   analyse(e);
   return e;
@@ -251,6 +252,7 @@ async function materialize(show, item, occ, origin = 'show') {
     url: item.url || '',
     image: item.image || '',
     duration: item.duration || 0,
+    video: show.source.video === true && item.via === 'media',
     origin,
   });
   return downloadInto(ep, { ...item, folderId: show.source.folderId });
@@ -776,7 +778,7 @@ export function retry(id) {
   if (!ep || ep.status !== 'error' || !ep.url) return;
   Object.assign(ep, { status: 'downloading', error: '', progress: 0 });
   changed();
-  downloadInto(ep, { key: ep.key, url: ep.url, via: classifyUrl(ep.url) === 'media' ? 'media' : 'direct' }).catch(() => {});
+  downloadInto(ep, { key: ep.key, url: ep.url, via: classifyUrl(ep.url) === 'media' ? 'media' : 'direct', video: ep.video }).catch(() => {});
 }
 
 export function importOpml(xml) {

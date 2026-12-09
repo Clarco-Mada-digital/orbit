@@ -1294,8 +1294,8 @@
    Colonne de lecture centrée pour le texte : une ligne de 200 caractères ne
    se lit pas. Le code garde toute la largeur. */
 .orbit-editor[data-narrow='true'] .cm-content {
-  flex: 0 1 820px;
-  max-width: 820px;
+  flex: 0 1 1200px;
+  max-width: 1200px;
   margin: 0 auto;
 }
 .orbit-editor[data-zen='true'] {

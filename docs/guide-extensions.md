@@ -240,7 +240,7 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 | `ipc` *(toujours, mais filtré)* | `invoke` d’un canal d’Orbit — **seulement** ceux qu’ouvre une permission (`notes`, `documents`, `database`, `api`, `phone` : liste nominative, `IPC_PERMISSIONS`) |
 | `net` | `fetch` (texte, 5 Mo, sans CORS), `probe` (type de contenu) |
 | `media` | `list` (entrées d’une chaîne/playlist via yt-dlp), `title`, `tools` |
-| `files` | `download` (direct ou yt-dlp, audio seul), `record` (direct), `analyse` (ffmpeg), `url` (adresse à jeton), `list`, `remove`, `cancel` |
+| `files` | `download` (direct ou yt-dlp, audio ou vidéo), `record` (direct), `analyse` (ffmpeg), `url` (adresse à jeton), `list`, `remove`, `cancel` |
 | `folders` | `pick` (choix de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule, liens symboliques sortants refusés |
 | `dialog` | `openText`, `saveText` |
 | `notify` | `show` — un clic ouvre l’app et lui renvoie `{ type: 'notification', tag }` |
@@ -248,6 +248,8 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 | `focus` | `state`, `stop`, `publish` (une app fournit l’état de concentration — Air Focus) ; événement `{ type: 'focus' }` |
 | `dnd` | `get` / `set` (« Ne pas déranger » d’Orbit), `dim` (mode concentration : la barre latérale s’estompe) |
 | `overlay` | autorise la **surface flottante** (`orbit.app.overlay`) : une page transparente sur toute la fenêtre, qui ne prend la souris que sur ses zones déclarées (60 % de la fenêtre au plus) |
+
+Pour `files.download`, `mode: 'video'` demande un fichier vidéo quand `via: 'media'` ; le mode audio reste la valeur par défaut. `files.url` accepte `kind: 'video'` pour servir le fichier avec son type vidéo. Les appels `media` et les téléchargements yt-dlp peuvent utiliser la session Orbit si « Utiliser ma session » est actif ; Orbit ne transmet que les cookies du domaine demandé.
 
 Contributions (`orbit.contributes`), toutes rendues par Orbit sans code propre à l’app :
 

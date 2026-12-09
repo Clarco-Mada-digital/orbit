@@ -34,6 +34,7 @@ export const onPlayer = (fn) => {
 };
 
 let audio = null;
+let video = null;
 let filler = null; // { stop } — musique d'enchaînement
 let fillerAudio = null;
 let fadeTimer = null;
@@ -41,26 +42,62 @@ let untilTimer = null;
 let sleepTimer = null;
 let lastSaved = 0;
 const prompts = new Map(); // id de carte → { kind, occ?, pair? }
+const chainedOccurrences = new Set();
 let promptSeq = 0;
 
 const settings = () => state.settings;
 
-function el() {
-  if (audio) return audio;
-  audio = new Audio();
-  audio.preload = 'auto';
-  audio.preservesPitch = true;
-  audio.addEventListener('timeupdate', onTime);
-  audio.addEventListener('ended', () => finishItem(true));
-  audio.addEventListener('error', () => {
-    if (!ps.item || ps.item.kind === 'speech' || ps.item.kind === 'filler') return;
+function wantsVideo() {
+  return ps.item?.kind === 'episode' && engine.episodeById(ps.item.id)?.video === true;
+}
+
+function currentMedia() {
+  return wantsVideo() ? video : audio;
+}
+
+function makeMedia(kind) {
+  const media = kind === 'video' ? document.createElement('video') : new Audio();
+  media.preload = 'auto';
+  media.preservesPitch = true;
+  if (kind === 'video') {
+    media.playsInline = true;
+    media.controls = true;
+    media.className = 'onda-video';
+  }
+  media.addEventListener('timeupdate', onTime);
+  media.addEventListener('ended', () => media === currentMedia() && finishItem(true));
+  media.addEventListener('error', () => {
+    if (media !== currentMedia() || !ps.item || ps.item.kind === 'speech' || ps.item.kind === 'filler') return;
     publish({ error: 'Lecture impossible : le fichier ou le flux ne répond pas.' });
     finishItem(false);
   });
-  audio.addEventListener('loadedmetadata', () => publish({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }));
-  audio.addEventListener('play', () => publish({ playing: true }));
-  audio.addEventListener('pause', () => publish({ playing: false }));
-  return audio;
+  media.addEventListener('loadedmetadata', () => {
+    if (media === currentMedia()) publish({ duration: Number.isFinite(media.duration) ? media.duration : 0 });
+  });
+  media.addEventListener('play', () => media === currentMedia() && publish({ playing: true }));
+  media.addEventListener('pause', () => media === currentMedia() && publish({ playing: false }));
+  return media;
+}
+
+function el() {
+  const kind = wantsVideo() ? 'video' : 'audio';
+  if (kind === 'video' && !video) video = makeMedia('video');
+  if (kind === 'audio' && !audio) audio = makeMedia('audio');
+  const media = kind === 'video' ? video : audio;
+  const other = kind === 'video' ? audio : video;
+  if (other) {
+    if (!other.paused) other.pause();
+    if (other.hasAttribute('src')) {
+      other.removeAttribute('src');
+      other.load();
+    }
+  }
+  return media;
+}
+
+export function videoElement() {
+  if (!video) video = makeMedia('video');
+  return video;
 }
 
 // ── Diffusion de l'état (interface d'Onda, mini-lecteur d'Orbit) ─────────────
@@ -78,7 +115,8 @@ function pushStatus() {
     call('app', 'setStatus', { status: null });
     return;
   }
-  const sub = ps.item.kind === 'filler' ? 'Musique d’enchaînement' : ps.item.kind === 'stream' ? 'En direct' : ps.item.kind === 'speech' ? 'Ma matinale' : engine.showById(ps.item.showId)?.name || 'Onda';
+  const ep = ps.item.kind === 'episode' ? engine.episodeById(ps.item.id) : null;
+  const sub = ps.item.kind === 'filler' ? 'Musique d’enchaînement' : ps.item.kind === 'stream' ? 'En direct' : ps.item.kind === 'speech' ? 'Ma matinale' : `${ep?.video ? 'Vidéo · ' : ''}${engine.showById(ps.item.showId)?.name || 'Onda'}`;
   call('app', 'setStatus', {
     status: {
       title: ps.item.title,
@@ -117,13 +155,15 @@ function fadeTo(media, target, seconds, done) {
   }, 100);
 }
 
-function onTime() {
+function onTime(event) {
   if (!ps.item || ps.item.kind !== 'episode') return;
-  const t = audio.currentTime;
+  const media = event.currentTarget;
+  if (media !== currentMedia()) return;
+  const t = media.currentTime;
   const ep = engine.episodeById(ps.item.id);
-  if (settings().skipSilence && ep?.analysis?.silences?.length) {
+  if (!ep?.video && settings().skipSilence && ep?.analysis?.silences?.length) {
     const target = skipTarget(ep.analysis.silences, t);
-    if (target !== null) audio.currentTime = target;
+    if (target !== null) media.currentTime = target;
   }
   const now = Date.now();
   if (now - lastSaved > 10000) {
@@ -140,7 +180,7 @@ function quietOthers() {
 }
 
 async function mediaUrl(ep) {
-  if (ep.src?.type === 'file') return (await call('files', 'url', { file: ep.src.file })).url || null;
+  if (ep.src?.type === 'file') return (await call('files', 'url', { file: ep.src.file, kind: ep.video ? 'video' : 'audio' })).url || null;
   if (ep.src?.type === 'folder') return (await call('folders', 'url', { id: ep.src.folderId, rel: ep.src.rel })).url || null;
   return null;
 }
@@ -224,6 +264,7 @@ function finishItem(completed) {
     return;
   }
   if (done?.kind === 'episode' && completed) engine.listened(done.id);
+  if (done?.occKey && !ps.queue.some((q) => q.occKey === done.occKey)) chainedOccurrences.delete(done.occKey);
   if (ps.queue.length) {
     const next = ps.queue.shift();
     startItem(next);
@@ -333,9 +374,13 @@ function offerChain(done) {
 function chainTo(pair) {
   const next = pair.to;
   ps.queue = [];
+  chainedOccurrences.clear();
   startItem({ kind: 'filler', mode: fillerMode(), until: next.at, title: 'Musique d’enchaînement' });
   // À l'heure, l'émission suivante démarre toute seule (si réglé ainsi).
-  if (settings().autoChain !== false) ps.queue.push({ kind: 'occurrence', occ: next, title: engine.showById(next.showId)?.name || 'Émission' });
+  if (settings().autoChain !== false) {
+    chainedOccurrences.add(next.key);
+    ps.queue.push({ kind: 'occurrence', occ: next, title: engine.showById(next.showId)?.name || 'Émission' });
+  }
   publish();
 }
 
@@ -364,8 +409,11 @@ export function answerPrompt(promptId, action) {
 
 // ── L'heure est venue (appelé par le moteur) ─────────────────────────────────
 export function onDue(show, occ, episodes) {
-  // Déjà en train d'enchaîner vers ce passage : rien à demander.
-  if (ps.queue.some((q) => q.kind === 'occurrence' && q.occ.key === occ.key)) return;
+  // Un enchaînement automatique a déjà réservé ce passage. L'horloge ne doit
+  // ni le redemander ni l'ajouter une seconde fois pendant son démarrage.
+  if (chainedOccurrences.has(occ.key)
+    || ps.item?.occKey === occ.key
+    || ps.queue.some((q) => (q.kind === 'occurrence' && q.occ.key === occ.key) || q.occKey === occ.key)) return;
   const full = engine.view().upcoming.find((o) => o.key === occ.key) || { ...occ, episodes: episodes.map((e) => e.id) };
   const what = episodes.length
     ? episodes.map((e) => e.title).join(' · ')
@@ -406,13 +454,15 @@ export function onDue(show, occ, episodes) {
 export function playEpisode(id, opts = {}) {
   const ep = engine.episodeById(id);
   ps.queue = [];
+  chainedOccurrences.clear();
   return startItem({ kind: 'episode', id, title: ep?.title || 'Épisode', occKey: opts.occKey || ep?.occ || null, showId: ep?.showId || null }, opts);
 }
 
 export async function playOccurrence(occ, opts = {}) {
   const show = engine.showById(occ.showId);
   if (!show) return;
-  if (show.id === MATINALE_ID) return playMatinale(opts);
+  if (!chainedOccurrences.has(occ.key)) chainedOccurrences.clear();
+  if (show.id === MATINALE_ID) return playMatinale({ ...opts, occKey: occ.key });
   if (show.source.kind === 'stream') {
     ps.queue = [];
     return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: occ.at + show.duration * 60000, occKey: occ.key, showId: show.id }, opts);
@@ -426,6 +476,7 @@ export async function playOccurrence(occ, opts = {}) {
   }
   if (!ids.length) {
     publish({ error: `« ${show.name} » : aucun épisode disponible pour l’instant.` });
+    chainedOccurrences.delete(occ.key);
     return;
   }
   const items = ids.map((id) => ({ kind: 'episode', id, title: engine.episodeById(id)?.title || show.name, occKey: occ.key, showId: show.id }));
@@ -441,10 +492,10 @@ export async function playOccurrence(occ, opts = {}) {
 export async function playMatinale(opts = {}) {
   const res = await engine.matinalePlan();
   const names = res.episodes.map((e) => e.show);
-  const items = [{ kind: 'speech', text: matinaleIntro(Date.now(), res.weather, names, res.name), title: 'Ma matinale' }];
+  const items = [{ kind: 'speech', text: matinaleIntro(Date.now(), res.weather, names, res.name), title: 'Ma matinale', occKey: opts.occKey || null }];
   for (const e of res.episodes) {
-    if (e.id) items.push({ kind: 'episode', id: e.id, title: e.show });
-    else if (e.stream) items.push({ kind: 'stream', url: e.stream, title: e.show, until: Date.now() + e.minutes * 60000 });
+    if (e.id) items.push({ kind: 'episode', id: e.id, title: e.show, occKey: opts.occKey || null });
+    else if (e.stream) items.push({ kind: 'stream', url: e.stream, title: e.show, until: Date.now() + e.minutes * 60000, occKey: opts.occKey || null });
   }
   if (res.musicMinutes) items.push({ kind: 'filler', mode: fillerMode(), minutes: res.musicMinutes, title: 'Musique' });
   const first = items.shift();
@@ -507,20 +558,21 @@ export function seekTo(seconds) {
 
 export function setSpeed(speed) {
   engine.saveSettings({ speed });
-  if (audio) audio.playbackRate = speed;
+  if (currentMedia()) currentMedia().playbackRate = speed;
 }
 
 export function setVolume(volume) {
   engine.saveSettings({ volume });
   const v = Math.min(1, Math.max(0, volume));
-  if (audio && ps.item && ps.item.kind !== 'filler') audio.volume = Math.min(1, v * (ps.item.kind === 'episode' && settings().normalize ? normalizeGain(engine.episodeById(ps.item.id)?.analysis?.meanDb) : 1));
+  const media = currentMedia();
+  if (media && ps.item && ps.item.kind !== 'filler') media.volume = Math.min(1, v * (ps.item.kind === 'episode' && settings().normalize ? normalizeGain(engine.episodeById(ps.item.id)?.analysis?.meanDb) : 1));
   filler?.setVolume(v * 0.7);
   if (fillerAudio) fillerAudio.volume = v * 0.7;
 }
 
 export function next() {
   if (!ps.item) return;
-  audio?.pause();
+  currentMedia()?.pause();
   finishItem(ps.item.kind !== 'episode');
 }
 
@@ -544,7 +596,7 @@ export function setSleep(minutes) {
   publish({ sleepUntil: until });
   sleepTimer = setTimeout(() => {
     clearSleep();
-    const media = fillerAudio || audio;
+    const media = fillerAudio || currentMedia();
     if (media && !media.paused) fadeTo(media, 0, 8, () => stop());
     else stop();
   }, m * 60000);
@@ -552,9 +604,10 @@ export function setSleep(minutes) {
 
 export function stop() {
   clearTimeout(sleepTimer);
-  if (ps.item?.kind === 'episode' && audio) engine.progress(ps.item.id, audio.currentTime);
+  if (ps.item?.kind === 'episode' && currentMedia()) engine.progress(ps.item.id, currentMedia().currentTime);
   if (ps.item?.kind === 'speech') call('tts', 'stop');
   ps.queue = [];
+  chainedOccurrences.clear();
   ps.item = null;
   clearTimeout(untilTimer);
   clearInterval(fadeTimer);
@@ -563,6 +616,11 @@ export function stop() {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
+  }
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
   }
   publish({ playing: false, sleepUntil: null, sleepAtEnd: false });
 }

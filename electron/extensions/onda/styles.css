@@ -1058,6 +1058,25 @@ details.more summary {
 .player.hidden {
   display: none;
 }
+.player.video-playing {
+  grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr) minmax(160px, 1fr);
+}
+.player .video-stage {
+  grid-column: 1 / -1;
+  width: min(100%, 960px);
+  aspect-ratio: 16 / 9;
+  max-height: 58vh;
+  justify-self: center;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.player .onda-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .player .now {
   display: flex;
   align-items: center;

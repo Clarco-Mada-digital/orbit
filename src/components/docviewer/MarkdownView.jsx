@@ -368,7 +368,7 @@ export default function MarkdownView({ text, doc, showToc = true }) {
         </nav>
       ) : null}
 
-      <div className="min-w-0 max-w-4xl flex-1">
+      <div className="min-w-0 flex-1">
         {!showSidebar && showToc && toc.length >= 3 ? (
           <button className="mb-2 flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary" onClick={() => setTocOpen(true)}>
             <ListTree size={12} /> Afficher le sommaire

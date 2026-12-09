@@ -411,11 +411,9 @@ export default function DocumentEditor({
 
         {isMd && view !== 'edit' && (
           <div ref={previewRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-8 py-6" data-doc-scroll>
-            <div className={prefs.narrow ? 'mx-auto max-w-3xl' : ''}>
-              <Suspense fallback={null}>
-                <MarkdownView text={value} doc={doc || {}} showToc={false} />
-              </Suspense>
-            </div>
+            <Suspense fallback={null}>
+              <MarkdownView text={value} doc={doc || {}} showToc={false} />
+            </Suspense>
           </div>
         )}
       </div>

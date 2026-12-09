@@ -228,7 +228,7 @@ function ExtensionIcon({ ext, onAction, onOpenMenu }) {
         e.preventDefault();
         onOpenMenu(ext, info);
       }}
-      className="w-9 h-9 flex items-center justify-center rounded-lg transition-colors hover:bg-bg-hover"
+      className="w-10 h-10 flex items-center justify-center rounded-lg transition-colors hover:bg-bg-hover"
       title={
         info?.hasPopup
           ? `${info?.name || ext.name} — clic droit pour les options`
@@ -239,14 +239,14 @@ function ExtensionIcon({ ext, onAction, onOpenMenu }) {
         <img
           src={info.iconUrl}
           alt=""
-          className="w-4 h-4 object-contain"
+          className="w-6 h-6 object-contain"
           draggable={false}
           onError={(e) => {
             e.currentTarget.style.display = 'none';
           }}
         />
       ) : (
-        <Puzzle size={16} className="text-text-muted" />
+        <Puzzle size={20} className="text-text-muted" />
       )}
     </button>
   );

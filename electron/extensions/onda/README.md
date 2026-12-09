@@ -1,10 +1,11 @@
 # Onda — tes émissions, à l’heure
 
-App d’extension d’Orbit (≥ 1.25.0). **Tout le code est ici** : Orbit n’affiche
-que la page (`app.html`) et prête ses outils génériques (`window.orbit`, voir
-`docs/guide-extensions.md` §5). Une correction ou une nouveauté d’Onda se livre
-donc par une nouvelle version de cette extension — elle arrive toute seule chez
-les utilisateurs —, sans nouvelle version d’Orbit.
+App d’extension d’Orbit (≥ 1.25.2). **L’interface et la logique d’Onda sont
+livrées dans cette extension** : les nouveautés qui utilisent les outils déjà
+fournis par Orbit se publient sans nouvelle version d’Orbit. Une nouvelle
+capacité native (comme choisir audio ou vidéo lors d’un téléchargement) demande
+une mise à niveau du pont d’Orbit ; les évolutions suivantes restent ensuite
+indépendantes.
 
 ## Ce que fait Onda
 
@@ -15,6 +16,9 @@ et quand ; Onda le récupère à l’avance et le joue à l’heure.
 - **Sources** : plusieurs liens par émission (YouTube, Facebook, SoundCloud,
   Mixcloud, Vimeo… via yt-dlp, fichiers audio, flux RSS), podcast, dossier de
   l’ordinateur (lu sur place), radio en direct.
+- **Vidéo** : option par émission pour récupérer l’image avec le son lorsque la
+  source propose une vidéo compatible. Les fichiers vidéo prennent plus de
+  place que l’audio.
 - **Choix de l’épisode** (repris d’Ondaria) : le nouveau, le plus récent, par
   date (dans le titre, avec décalage pour les rediffusions), dans l’ordre (n°
   d’épisode), au hasard sans répétition, le plus ancien, alphabétique, toujours

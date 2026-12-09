@@ -224,6 +224,7 @@ export function normalizeSource(raw) {
   return {
     kind,
     urls,
+    video: kind === 'links' && src.video === true,
     folderId: kind === 'folder' && /^d[0-9a-f]{10}$/.test(String(src.folderId || '')) ? src.folderId : '',
     folderName: kind === 'folder' ? text(src.folderName, 120) : '',
     mode: PICK_MODES.includes(src.mode) ? src.mode : 'new',

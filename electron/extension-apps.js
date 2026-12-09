@@ -36,6 +36,7 @@ import {
   safeRelPath,
   parseRange,
   AUDIO_TYPES,
+  VIDEO_TYPES,
   AUDIO_FILE,
   audioExtFrom,
   parseAudioAnalysis,
@@ -63,6 +64,7 @@ export function createExtensionApps({
   dialog,
   Notification,
   downloader,
+  getMediaCookies = async () => null,
   getMainWindow,
   sendToUi,
   keepNotificationAlive = () => {},
@@ -267,7 +269,7 @@ export function createExtensionApps({
     return t;
   }
 
-  const fileUrl = (file, extId) => `${APP_FILE_SCHEME}://${tokenFor(file, extId)}/${encodeURIComponent(path.basename(file))}`;
+  const fileUrl = (file, extId, kind = 'audio') => `${APP_FILE_SCHEME}://${tokenFor(file, extId)}/${encodeURIComponent(path.basename(file))}?kind=${kind === 'video' ? 'video' : 'audio'}`;
 
   async function serveFile(request) {
     let url;
@@ -287,7 +289,7 @@ export function createExtensionApps({
     }
     const ext = path.extname(file).slice(1).toLowerCase();
     const headers = {
-      'Content-Type': AUDIO_TYPES[ext] || 'application/octet-stream',
+      'Content-Type': (url.searchParams.get('kind') === 'video' ? VIDEO_TYPES[ext] : AUDIO_TYPES[ext]) || 'application/octet-stream',
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
       'Access-Control-Allow-Origin': `chrome-extension://${extId}`,
@@ -315,6 +317,16 @@ export function createExtensionApps({
       return null;
     }
   };
+
+  async function cookiesFor(url) {
+    try {
+      return await getMediaCookies(url);
+    } catch {
+      // Les cookies facilitent l'accès aux médias, mais ne doivent pas
+      // empêcher yt-dlp d'essayer une vidéo publique.
+      return null;
+    }
+  }
 
   async function readLimited(res, limit) {
     if (Number(res.headers.get('content-length')) > limit) throw new Error('réponse trop volumineuse');
@@ -369,13 +381,17 @@ export function createExtensionApps({
     return full;
   }
 
-  function downloadDirect(url, target, { onProgress, signal }) {
+  function downloadDirect(url, target, { onProgress, signal, mode = 'audio' }) {
     return (async () => {
       const res = await net.fetch(url, { redirect: 'follow', signal });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const size = Number(res.headers.get('content-length')) || 0;
       if (size > MAX_FILE) throw new Error('fichier trop volumineux');
-      const file = `${target}.${audioExtFrom(res.url || url, res.headers.get('content-type') || '')}`;
+      const type = res.headers.get('content-type') || '';
+      const ext = mode === 'video'
+        ? ((String(res.url || url).split(/[?#]/)[0].match(/\.(mp4|m4v|webm|mov)$/i) || [])[1]?.toLowerCase() || (/webm/i.test(type) ? 'webm' : 'mp4'))
+        : audioExtFrom(res.url || url, type);
+      const file = `${target}.${ext}`;
       let total = 0;
       let last = 0;
       const body = Readable.fromWeb(res.body);
@@ -392,16 +408,20 @@ export function createExtensionApps({
     })();
   }
 
-  function downloadWithYtDlp(url, target, { onProgress, onProc }) {
+  function downloadWithYtDlp(url, target, { onProgress, onProc, mode = 'audio', cookies = null }) {
     return new Promise((resolve, reject) => {
       downloader.downloadMedia(
         {
           id: `app-${path.basename(target)}`,
           url,
-          mode: 'audio',
+          mode,
+          cookies,
           outputTemplate: `${target}.%(ext)s`,
-          // Audio seul, dans un format que Chromium lit sans conversion.
-          format: 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio/best',
+          // Pour la vidéo, choisir un fichier audio+image déjà muxé et lisible
+          // par Chromium. Le mode audio conserve le téléchargement existant.
+          format: mode === 'video'
+            ? 'best[ext=mp4][vcodec^=avc1][acodec^=mp4a]/best[ext=mp4]/best[ext=webm]'
+            : 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=mp3]/bestaudio/best',
           extractAudio: false,
         },
         (ev) => {
@@ -655,22 +675,26 @@ export function createExtensionApps({
       async list(_entry, { url, limit } = {}) {
         const href = webUrl(url);
         if (!href) return { ok: false, error: 'invalid-url' };
-        const items = await downloader.listMediaEntries(href, { limit: Math.min(50, Math.max(1, Number(limit) || 10)) });
+        const cookies = await cookiesFor(href);
+        const items = await downloader.listMediaEntries(href, { limit: Math.min(50, Math.max(1, Number(limit) || 10)), cookies });
         return { ok: true, items };
       },
       async title(_entry, { url } = {}) {
         const href = webUrl(url);
         if (!href) return { ok: false, error: 'invalid-url' };
-        return { ok: true, title: (await downloader.fetchMediaTitle(href)) || '' };
+        const cookies = await cookiesFor(href);
+        return { ok: true, title: (await downloader.fetchMediaTitle(href, { cookies })) || '' };
       },
       tools: () => ({ ok: true, ffmpeg: Boolean(downloader.ffmpegLocation?.()), ytdlp: true }),
     },
 
     files: {
-      async download(entry, { url, via, name, jobId } = {}) {
+      async download(entry, { url, via, name, jobId, mode } = {}) {
         const href = webUrl(url);
         if (!href) return { ok: false, error: 'invalid-url' };
         const target = ownFile(entry.app.id, name);
+        const mediaMode = mode === 'video' ? 'video' : 'audio';
+        const cookies = via === 'media' ? await cookiesFor(href) : null;
         fs.mkdirSync(filesDir(entry.app.id), { recursive: true });
         const key = `${entry.app.id}:${jobId || name}`;
         const controller = new AbortController();
@@ -679,8 +703,8 @@ export function createExtensionApps({
         const onProgress = (received, total) => emit(entry.app.id, { type: 'job', jobId: jobId || name, received, total });
         try {
           const file = via === 'media'
-            ? await downloadWithYtDlp(href, target, { onProgress, onProc: (p) => { proc = p; } })
-            : await downloadDirect(href, target, { onProgress, signal: controller.signal });
+            ? await downloadWithYtDlp(href, target, { onProgress, onProc: (p) => { proc = p; }, mode: mediaMode, cookies })
+            : await downloadDirect(href, target, { onProgress, signal: controller.signal, mode: mediaMode });
           if (!file || !fs.existsSync(file) || !path.resolve(file).startsWith(path.resolve(filesDir(entry.app.id)) + path.sep)) {
             return { ok: false, error: 'fichier introuvable après téléchargement' };
           }
@@ -719,10 +743,10 @@ export function createExtensionApps({
         }
         return { ok: true, files };
       },
-      url(entry, { file } = {}) {
+      url(entry, { file, kind } = {}) {
         const full = ownFile(entry.app.id, file);
         if (!fs.existsSync(full)) return { ok: false, error: 'not-found' };
-        return { ok: true, url: fileUrl(full, entry.extId) };
+        return { ok: true, url: fileUrl(full, entry.extId, kind) };
       },
     },
 

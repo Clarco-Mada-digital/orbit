@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Onda",
-  "version": "2.3.1",
-  "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Choix de l'épisode comme une radio (par date, dans l'ordre, au hasard sans répétition…), surveillance des liens, vérification de la semaine, Ma matinale, enchaînements en musique au choix, magnétoscope — et rien n'est gardé plus longtemps que voulu.",
+  "version": "2.4.0",
+  "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale et enchaînements en musique.",
   "author": "Orbit",
   "homepage_url": "https://orbit.app",
   "icons": {
     "128": "icon128.png"
   },
   "orbit": {
-    "minOrbitVersion": "1.25.0",
+    "minOrbitVersion": "1.25.2",
     "app": {
       "id": "onda",
       "page": "app.html",

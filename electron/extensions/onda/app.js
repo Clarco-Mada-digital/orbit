@@ -289,14 +289,14 @@ function episodeCard(e) {
   const [originLabel, originCls] = ORIGIN[e.origin] || ['', ''];
   const pct = e.duration && e.position ? Math.min(100, (e.position / e.duration) * 100) : 0;
   return h('div', { class: 'ep-card', vars: { '--c': show?.color || '#64748b' } },
-    h('div', { class: 'ep-art' }, episodeCover(e, 64), h('button', { class: 'ep-play', title: 'Écouter', onclick: () => player.playEpisode(e.id) }, icon('play'))),
+    h('div', { class: 'ep-art' }, episodeCover(e, 64), h('button', { class: 'ep-play', title: e.video ? 'Regarder' : 'Écouter', onclick: () => player.playEpisode(e.id) }, icon('play'))),
     h('div', { class: 'row small muted' }, show ? h('span', { class: 'ellipsis' }, show.name) : h('span', {}, 'Ajouté par toi'), originLabel ? h('span', { class: `badge ${originCls}` }, originLabel) : null),
     h('div', { class: 't', title: e.title }, e.title),
     pct ? h('div', { class: 'progress-thin' }, h('i', { style: { width: `${pct}%` } })) : null,
     h('div', { class: 'row' },
       h('span', { class: 'small muted grow' }, e.duration ? L.clock(e.duration) : ''),
       h('button', { class: 'icon-btn', title: 'Ajouter à la suite', onclick: () => player.enqueueEpisode(e.id) }, icon('queue')),
-      h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), pct ? 'Reprendre' : 'Écouter'),
+      h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), e.video ? (pct ? 'Reprendre' : 'Regarder') : (pct ? 'Reprendre' : 'Écouter')),
     ),
   );
 }
@@ -516,6 +516,10 @@ function editorView() {
       h('div', { class: 'seg', style: { marginBottom: '14px' } }, Object.entries(KIND).map(([k, v]) =>
         h('button', { class: src.kind === k ? 'on' : '', onclick: () => { src.kind = k; if (k !== 'links') src.urls = src.urls.slice(0, 1); draftPreview = null; renderEditor(); } }, icon(v.icon), v.label))),
       sourceFields(src),
+      src.kind === 'links' ? h('label', { class: 'check video-choice', style: { marginTop: '12px' } },
+        h('input', { type: 'checkbox', checked: src.video, onchange: (e) => set('source.video', e.target.checked) }),
+        h('div', {}, h('b', {}, 'Récupérer la vidéo quand elle est disponible'), h('small', {}, 'Les prochains épisodes seront téléchargés avec l’image et lus dans Onda. Les vidéos prennent plus de place.')),
+      ) : null,
       !isStream ? h('div', { class: 'row', style: { marginTop: '10px' } },
         h('button', { class: 'btn sm', onclick: runPreview, disabled: draftPreview === 'loading' }, icon(draftPreview === 'loading' ? 'loader' : 'eye', draftPreview === 'loading' ? 'spin' : ''), 'Tester la source'),
         h('span', { class: 'small muted' }, 'Montre ce que la source propose et ce qu’Onda choisirait aujourd’hui.'),
@@ -812,7 +816,7 @@ function episodeRow(e) {
       e.status === 'ready' ? [
         h('button', { class: 'icon-btn', title: 'Ajouter à la suite', onclick: () => { player.enqueueEpisode(e.id); render(); } }, icon('queue')),
         h('button', { class: 'icon-btn', title: e.pinned ? 'Ne plus garder' : 'Garder (jamais supprimé automatiquement)', onclick: () => { e.pinned = !e.pinned; changed(); } }, icon('pin')),
-        h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), 'Écouter'),
+        h('button', { class: 'btn sm primary', onclick: () => player.playEpisode(e.id) }, icon('play'), e.video ? 'Regarder' : 'Écouter'),
       ] : null,
       e.status === 'error' && e.url ? h('button', { class: 'btn sm', onclick: () => engine.retry(e.id) }, icon('refresh'), 'Réessayer') : null,
       h('button', { class: 'icon-btn danger', title: 'Supprimer', onclick: () => engine.removeEpisode(e.id) }, icon('trash')),
@@ -936,7 +940,8 @@ function playerBar() {
   const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
   const pos = h('span', {}, L.clock(p.position));
   playerEl = { seek, pos };
-  return h('footer', { class: `player ${item || p.error ? '' : 'hidden'}` },
+  return h('footer', { class: `player ${item || p.error ? '' : 'hidden'} ${isEp && engine.episodeById(item.id)?.video ? 'video-playing' : ''}` },
+    isEp && engine.episodeById(item.id)?.video ? h('div', { class: 'video-stage' }, player.videoElement()) : null,
     h('div', { class: 'now' },
       item?.kind === 'filler' ? cover({ color: '#8b5cf6', icon: 'music' }, 48) : item?.kind === 'episode' ? episodeCover(engine.episodeById(item.id), 48) : showCover(show || { name: item?.title, color: '#0ea5e9' }, 48),
       h('div', { class: 'grow' },

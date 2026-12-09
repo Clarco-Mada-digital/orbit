@@ -775,6 +775,7 @@ const extensionApps = createExtensionApps({
   dialog,
   Notification,
   downloader,
+  getMediaCookies: (url) => mediaCookiesFor(session.defaultSession, url),
   getMainWindow: () => mainWindow,
   sendToUi,
   keepNotificationAlive: (n) => keepNotificationAlive(n),

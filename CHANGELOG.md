@@ -8,6 +8,21 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.2] — 2026-12-09
+
+### Ajouté
+- Onda peut récupérer et lire les vidéos des émissions en plus de l’audio,
+  avec un réglage par émission. Les téléchargements yt-dlp d’Onda suivent le
+  réglage « Utiliser ma session » et n’emploient que les cookies du domaine
+  demandé.
+- Les icônes d’extensions épinglées dans la barre du haut sont plus grandes.
+
+### Corrigé
+- La lecture Markdown et les aperçus de l’éditeur utilisent davantage la
+  largeur disponible ; la colonne d’édition centrée est élargie.
+- Onda ne redemande plus une émission déjà réservée après la musique
+  d’enchaînement et ne l’ajoute plus une deuxième fois à la file.
+
 ## [1.25.1] — 2026-12-07
 
 ### Corrigé
