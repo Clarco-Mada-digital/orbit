@@ -8,6 +8,16 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.3] — 2026-12-09
+
+### Corrigé
+- Surfaces flottantes des extensions (`overlay`) : la couche transparente
+  reprend bien `pointer-events: none` dès que le curseur quitte la zone
+  déclarée ou qu'une modale se ferme, évitant de bloquer les clics sur Orbit.
+- Suivi du curseur au-dessus des pages web (`extapps:trackCursor`) accéléré
+  à 60 Hz (`16 ms`) pour que les mini-lecteurs et widgets flottants captent
+  immédiatement le clic sans traverser vers la page dessous.
+
 ## [1.25.2] — 2026-12-09
 
 ### Ajouté

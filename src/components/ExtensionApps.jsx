@@ -214,6 +214,8 @@ function Floating() {
 // partout ailleurs les clics vont à Orbit dessous.
 const overlayHits = new Map(); // appId → [{ x, y, w, h }]
 const overlayEls = new Map(); // appId → <webview>
+const overlayHover = new Map(); // appId → boolean
+const overlayActiveAt = new Map(); // appId → timestamp ms
 
 function setOverlayInteractive(appId, on) {
   const wv = overlayEls.get(appId);
@@ -221,11 +223,18 @@ function setOverlayInteractive(appId, on) {
 }
 
 // La souris entre dans une zone déclarée : la surface la prend. Elle en
-// ressort : la page de l'app le dit (`hover: false`), Orbit reprend la main.
+// ressort (ou la zone disparaît / l'overlay rate un mousemove) : Orbit reprend la main.
 let lastCursor = null;
 function cursorAt(x, y) {
   lastCursor = { x, y };
-  for (const [appId, hits] of overlayHits) if (pointInHits(hits, x, y)) setOverlayInteractive(appId, true);
+  for (const [appId, hits] of overlayHits) {
+    if (pointInHits(hits, x, y)) {
+      setOverlayInteractive(appId, true);
+    } else if (!overlayHover.get(appId) || Date.now() - (overlayActiveAt.get(appId) || 0) > 150) {
+      overlayHover.set(appId, false);
+      setOverlayInteractive(appId, false);
+    }
+  }
 }
 
 // Au-dessus d'une page web, `mousemove` n'arrive pas ici : le processus
@@ -286,6 +295,8 @@ function AppOverlay({ app }) {
       clearInterval(layoutTimer);
       overlayEls.delete(app.id);
       overlayHits.delete(app.id);
+      overlayHover.delete(app.id);
+      overlayActiveAt.delete(app.id);
       syncCursorTracking();
     };
   }, [app.id]);
@@ -334,12 +345,17 @@ export default function ExtensionAppsHost() {
       }
       else if (ev.type === 'overlay') {
         const hits = hitsAllowed(ev.hits, window.innerWidth, window.innerHeight) ? ev.hits || [] : [];
+        const isHover = ev.hover === true && hits.length > 0;
         overlayHits.set(ev.appId, hits);
-        setOverlayInteractive(ev.appId, ev.hover === true && hits.length > 0);
+        overlayHover.set(ev.appId, isHover);
+        if (isHover) overlayActiveAt.set(ev.appId, Date.now());
+        setOverlayInteractive(ev.appId, isHover);
         syncCursorTracking();
-        // Une zone qui apparaît sous un curseur immobile (carte d'Air Focus) :
+        // Une zone qui apparaît ou se met à jour sous un curseur immobile :
         // aucun mouvement ne viendra, on vérifie la dernière position connue.
-        if (lastCursor && pointInHits(hits, lastCursor.x, lastCursor.y)) setOverlayInteractive(ev.appId, true);
+        if (hits.length > 0 && lastCursor && pointInHits(hits, lastCursor.x, lastCursor.y)) {
+          setOverlayInteractive(ev.appId, true);
+        }
       }
       else if (ev.type === 'prompt') {
         if (ev.clear) st.removePrompt(ev.appId, ev.clear);

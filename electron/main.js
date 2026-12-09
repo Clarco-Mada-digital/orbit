@@ -878,7 +878,7 @@ handleFromUi('extapps:trackCursor', (_e, on) => {
     if (key === overlayCursorLast) return;
     overlayCursorLast = key;
     mainWindow.webContents.send('extapps:cursor', { x, y });
-  }, 40);
+  }, 16);
   return true;
 });
 
