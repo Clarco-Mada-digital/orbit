@@ -1713,6 +1713,8 @@ function setupHeaderBypass(ses) {
   attachMediaButton(ses);
   // speechSynthesis des pages → voix d'Orbit (Réglages → Lecture vocale).
   attachTtsBridge(ses);
+  // Linux : pas d'AV1 annoncé aux pages (décodage matériel défaillant).
+  attachMediaCodecs(ses);
   try {
     // Blocage réseau des pubs/traceurs (no-op si l'adblock est désactivé)
     ses.webRequest.onBeforeRequest((details, callback) => {
@@ -2767,6 +2769,26 @@ ipcMain.on('tts:page', (event, msg = {}) => {
 // État de concentration publié par une app d'extension (Air Focus : un Boost
 // joue). Les autres apps l'attendent (outil `focus`), le mini-lecteur le montre.
 let airFocusState = { playing: false };
+
+// Sous Linux seulement : les pages apprennent qu'Orbit ne lit pas l'AV1 et
+// choisissent VP9 / H.264 (pilotes VA-API dont le décodage AV1 plante, voir
+// electron/media-codecs-preload.cjs).
+const mediaCodecsSessions = new WeakSet();
+function attachMediaCodecs(ses) {
+  if (process.platform !== 'linux' || !ses || mediaCodecsSessions.has(ses)) return;
+  const filePath = path.join(__dirname, 'media-codecs-preload.cjs');
+  try {
+    if (typeof ses.registerPreloadScript === 'function') {
+      ses.registerPreloadScript({ type: 'frame', filePath });
+    } else {
+      const existing = ses.getPreloads?.() || [];
+      if (!existing.includes(filePath)) ses.setPreloads([...existing, filePath]);
+    }
+    mediaCodecsSessions.add(ses);
+  } catch (err) {
+    console.error('[orbit] preload des codecs non posé :', err.message);
+  }
+}
 
 const ttsBridgeSessions = new WeakSet();
 function attachTtsBridge(ses) {

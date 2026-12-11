@@ -8,6 +8,20 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.7] — 2026-12-11
+
+### Corrigé
+- Vidéos Messenger / Facebook qui s'arrêtaient sur « Vidéo illisible » sous
+  Linux. Certains pilotes graphiques annoncent un décodage AV1 matériel qui
+  plante (mesuré sur Intel Tiger Lake, pilote VA-API iHD 24.1). Sous Linux,
+  Orbit indique maintenant aux sites qu'il ne lit pas l'AV1 : ils envoient du
+  VP9 ou du H.264, toujours décodés par la carte graphique.
+- Bandeau « Vidéo illisible » et autres pannes de lecture : il ne s'affiche
+  plus pour une vidéo cachée que le site précharge, ni pour une panne dont le
+  site se remet seul en moins de 2 secondes, et il disparaît quand la vidéo
+  repart. Le journal Diagnostics note le message exact du lecteur, pour
+  savoir quel décodeur a lâché.
+
 ## [1.25.6] — 2026-12-11
 
 ### Corrigé

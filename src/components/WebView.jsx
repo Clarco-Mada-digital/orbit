@@ -39,13 +39,20 @@ const setHistoryTitle = (url, title) => useHistoryStore.getState().setTitle(url,
 const WATCH_MEDIA_FN = `(() => {
   try {
     if (window.__orbitMediaWatch) return true;
-    const w = { drm: false, error: null };
+    const w = { drm: false, error: null, el: null, at: 0 };
     window.__orbitMediaWatch = w;
     document.addEventListener('encrypted', () => { w.drm = true; }, true);
     document.addEventListener('error', (e) => {
       const t = e.target;
       if (!t || (t.tagName !== 'VIDEO' && t.tagName !== 'AUDIO') || !t.error) return;
       w.error = { code: t.error.code, message: String(t.error.message || '') };
+      w.el = t;
+      w.at = Date.now();
+    }, true);
+    // Le lecteur en panne est reparti (le site a relancé le flux, souvent en
+    // changeant de format) : la panne n'a plus cours.
+    document.addEventListener('playing', (e) => {
+      if (e.target === w.el) { w.error = null; w.el = null; }
     }, true);
     return true;
   } catch (e) { return false; }
@@ -68,7 +75,20 @@ const READ_MEDIA_FN = `(() => {
     // branches ci-dessous : une vidéo en panne est précisément une vidéo qui ne
     // joue pas, donc celle qui sort par « hasMedia: false ».
     const w = window.__orbitMediaWatch;
-    const fault = w && (w.drm || w.error) ? { drm: !!w.drm, error: w.error } : null;
+    // Une erreur ne compte que si elle concerne un lecteur que l'utilisateur
+    // VOIT, et si le site ne s'en est pas remis dans les 2 s. Messenger et
+    // Facebook préchargent des vidéos cachées et relancent un flux qui échoue :
+    // sans ce tri, la bannière s'affichait sur une vidéo qui jouait.
+    let err = w && w.error;
+    if (err) {
+      const t = w.el;
+      if (Date.now() - w.at < 2000 || !t || !t.isConnected) err = null;
+      else if (t.tagName === 'VIDEO') {
+        const r = t.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) err = null;
+      }
+    }
+    const fault = w && (w.drm || err) ? { drm: !!w.drm, error: err } : null;
     const ms = navigator.mediaSession;
     const md = ms && ms.metadata;
     const state = ms && ms.playbackState;
@@ -917,7 +937,11 @@ export default function WebView({ app, active, visible, flexLayout }) {
       const key = mediaFaultKey(fault);
       if (!fault || key === lastFaultKey) return;
       lastFaultKey = key;
-      logDiagnostic(app.id, app.name, 'media-failed', fault.title, fault.detail);
+      // Le message brut du lecteur (« PIPELINE_ERROR_DECODE: … ») dit quel
+      // décodeur a lâché : sans lui, Diagnostics ne permet pas de remonter
+      // à la cause.
+      const playerMsg = String(raw.error?.message || '').trim();
+      logDiagnostic(app.id, app.name, 'media-failed', fault.title, playerMsg ? `${fault.detail} (lecteur : ${playerMsg})` : fault.detail);
       setMediaFault(fault);
     };
 
@@ -939,6 +963,12 @@ export default function WebView({ app, active, visible, flexLayout }) {
             // soit cet état — une vidéo en panne est justement une vidéo qui
             // ne joue pas, donc celle qui ressort par « hasMedia: false ».
             if (info && info.fault) reportFault(info.fault);
+            else if (lastFaultKey) {
+              // La panne s'est résorbée (vidéo repartie, lecteur retiré) :
+              // la bannière part avec elle.
+              lastFaultKey = '';
+              setMediaFault(null);
+            }
             if (info && info.hasMedia) {
               playing = !!(info.sessionPlaying || !info.paused);
               setMedia(app.id, {
