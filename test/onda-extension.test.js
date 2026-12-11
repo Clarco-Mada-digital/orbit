@@ -447,3 +447,78 @@ test('studio voix : source « Voix », signature, encodage WAV', async () => {
   assert.equal(dv.getInt16(44 + 4 * 2, true), -32768);
   assert.equal(dv.getInt16(44 + 4 * 2 + 2, true), 32767); // saturé à 1
 });
+
+// ── Calendrier : déplacer, retirer, durée ────────────────────────────────────
+import { moveOccurrence, moveScopes, skipOccurrence, snapDuration, layoutLanes, stampOf } from '../electron/extensions/onda/lib.js';
+
+const at = (y, m, d, hh, mm = 0) => new Date(y, m - 1, d, hh, mm).getTime();
+
+test('calendrier : déplacer un seul passage laisse la règle intacte', () => {
+  const s = show(); // Lun–Ven 08:00
+  const moved = moveOccurrence(s, at(2026, 12, 8, 8), at(2026, 12, 9, 14, 30), 'one');
+  assert.deepEqual(moved.schedule.days, [1, 2, 3, 4, 5]);
+  assert.deepEqual(moved.schedule.skip, ['2026-12-08T08:00']);
+  assert.deepEqual(moved.schedule.once, ['2026-12-09T14:30']);
+  assert.deepEqual(timesOn(moved, new Date(2026, 11, 8)), []);
+  assert.deepEqual(timesOn(moved, new Date(2026, 11, 9)), ['08:00', '14:30']);
+  assert.deepEqual(timesOn(moved, new Date(2026, 11, 15)), ['08:00']);
+  // L'original n'est pas touché (annulation possible).
+  assert.equal(s.schedule.skip.length, 0);
+});
+
+test('calendrier : un passage ponctuel se redéplace, et revient sur la règle sans trace', () => {
+  const s = show();
+  const once = moveOccurrence(s, at(2026, 12, 8, 8), at(2026, 12, 8, 10), 'one');
+  assert.deepEqual(moveScopes(once, at(2026, 12, 8, 10)), ['one']);
+  const again = moveOccurrence(once, at(2026, 12, 8, 10), at(2026, 12, 8, 11), 'one');
+  assert.deepEqual(again.schedule.once, ['2026-12-08T11:00']);
+  const back = moveOccurrence(again, at(2026, 12, 8, 11), at(2026, 12, 8, 8), 'one');
+  assert.deepEqual(back.schedule.once, []);
+  assert.deepEqual(back.schedule.skip, []);
+  assert.deepEqual(timesOn(back, new Date(2026, 11, 8)), ['08:00']);
+});
+
+test('calendrier : chaque mardi, ou toutes les heures pareilles', () => {
+  const s = show();
+  assert.deepEqual(moveScopes(s, at(2026, 12, 8, 8), at(2026, 12, 8, 9)), ['one', 'weekday', 'all']);
+  assert.deepEqual(moveScopes(s, at(2026, 12, 8, 8), at(2026, 12, 9, 9)), ['one', 'weekday']);
+  const tue = moveOccurrence(s, at(2026, 12, 8, 8), at(2026, 12, 8, 9), 'weekday');
+  assert.deepEqual(timesOn(tue, new Date(2026, 11, 15)), ['09:00']);
+  assert.deepEqual(timesOn(tue, new Date(2026, 11, 14)), ['08:00']);
+  const toSat = moveOccurrence(s, at(2026, 12, 8, 8), at(2026, 12, 12, 10), 'weekday');
+  assert.deepEqual(timesOn(toSat, new Date(2026, 11, 15)), []);
+  assert.deepEqual(timesOn(toSat, new Date(2026, 11, 19)), ['10:00']);
+  assert.deepEqual(toSat.schedule.days, [1, 3, 4, 5, 6]);
+  const all = moveOccurrence(s, at(2026, 12, 8, 8), at(2026, 12, 8, 7, 45), 'all');
+  assert.deepEqual(all.schedule.times, ['07:45']);
+  assert.deepEqual(timesOn(all, new Date(2026, 11, 11)), ['07:45']);
+});
+
+test('calendrier : retirer un passage, une émission faite seulement de passages ponctuels', () => {
+  const s = show();
+  const off = skipOccurrence(s, at(2026, 12, 10, 8));
+  assert.deepEqual(timesOn(off, new Date(2026, 11, 10)), []);
+  assert.match(scheduleSummary(off), /1 passage retiré/);
+  const onlyOnce = normalizeShow({ name: 'Spécial', source: { kind: 'links', urls: ['https://a.com/x'] }, schedule: { once: ['2026-12-24T20:00', 'n’importe quoi'] } });
+  assert.deepEqual(onlyOnce.schedule.once, ['2026-12-24T20:00']);
+  assert.deepEqual(occurrencesOf(onlyOnce, at(2026, 12, 20, 0), at(2026, 12, 31, 0)).map((o) => stampOf(o.at)), ['2026-12-24T20:00']);
+  assert.equal(skipOccurrence(onlyOnce, at(2026, 12, 24, 20)), null);
+});
+
+test('calendrier : durée arrondie, colonnes des passages qui se chevauchent', () => {
+  assert.equal(snapDuration(33), 35);
+  assert.equal(snapDuration(1), 5);
+  assert.equal(snapDuration(9999), 600);
+  const lanes = layoutLanes([
+    { id: 'a', start: 0, end: 60 },
+    { id: 'b', start: 30, end: 90 },
+    { id: 'c', start: 60, end: 120 },
+    { id: 'd', start: 200, end: 230 },
+  ]);
+  const by = Object.fromEntries(lanes.map((x) => [x.id, x]));
+  assert.equal(by.a.lane, 0);
+  assert.equal(by.b.lane, 1);
+  assert.equal(by.c.lane, 0);
+  assert.equal(by.a.lanes, 2);
+  assert.equal(by.d.lanes, 1);
+});

@@ -839,6 +839,20 @@ export function saveShow(raw) {
   return { ok: true, show: clean };
 }
 
+// Un passage déplacé depuis le calendrier garde ce qui était déjà prêt pour
+// lui (épisode téléchargé, vérification) : sans ça, Onda le re-téléchargerait.
+export function moveOccurrenceData(oldKey, newKey) {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  for (const e of state.episodes) {
+    if (e.occ === oldKey) e.occ = newKey;
+    if (e.alsoOcc?.includes(oldKey)) e.alsoOcc = e.alsoOcc.map((k) => (k === oldKey ? newKey : k));
+  }
+  if (state.checks[oldKey]) {
+    state.checks[newKey] = state.checks[oldKey];
+    delete state.checks[oldKey];
+  }
+}
+
 export function deleteShow(id) {
   state.shows = state.shows.filter((s) => s.id !== id);
   state.settings.matinale.showIds = state.settings.matinale.showIds.filter((x) => x !== id);

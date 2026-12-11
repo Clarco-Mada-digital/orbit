@@ -10,6 +10,7 @@ import * as engine from './engine.js';
 import * as player from './player.js';
 import { h, icon, svg, toast, confirmBox } from './ui.js';
 import { FX, BEDS } from './voice.js';
+import { calendarView, isBusy as calendarBusy } from './calendar.js';
 
 const FX_LABEL = Object.fromEntries(Object.entries(FX).map(([k, v]) => [k, v.label]));
 const BED_LABEL = BEDS;
@@ -119,6 +120,12 @@ function render() {
 // Les changements arrivent par rafales (progression, état) : un rendu par image.
 function schedule() {
   if (draft || renderQueued) return;
+  // Un glisser en cours dans le calendrier, ou une saisie dans sa bulle :
+  // on réessaie un peu plus tard plutôt que d'arracher l'élément.
+  if (tab === 'week' && calendarBusy()) {
+    setTimeout(schedule, 400);
+    return;
+  }
   renderQueued = true;
   requestAnimationFrame(render);
 }
@@ -335,6 +342,13 @@ const tip = (ic, title, body) => h('div', { class: 'card' }, h('div', { class: '
 
 // ── Semaine ──────────────────────────────────────────────────────────────────
 let checking = false;
+let weekMode = (() => {
+  try {
+    return localStorage.getItem('onda.weekMode') || 'cal';
+  } catch {
+    return 'cal';
+  }
+})();
 function weekView() {
   const v = engine.view();
   const now = v.now;
@@ -344,10 +358,23 @@ function weekView() {
   const STATUS = {
     ready: ['ok', 'Prêt'], ok: ['info', 'Trouvé'], fallback: ['violet', 'Remplacement'], later: ['', 'Le jour même'], live: ['live', 'Direct'], missing: ['warn', 'Manque'],
   };
+  const asCalendar = weekMode === 'cal';
+  const setMode = (m) => {
+    weekMode = m;
+    try {
+      localStorage.setItem('onda.weekMode', m);
+    } catch {
+      /* préférence d'affichage seulement */
+    }
+    render();
+  };
   return h('div', {},
     h('div', { class: 'head' },
-      h('div', {}, h('h1', {}, 'Les 7 prochains jours'), h('p', { class: 'lead' }, state.week ? `Vérifié à ${L.hm(state.week.at)} : ce qui passera, et ce qui manque.` : 'Vérifie ce que chaque source proposera, sans rien télécharger.')),
+      h('div', {}, h('h1', {}, asCalendar ? 'Semaine' : 'Les 7 prochains jours'), h('p', { class: 'lead' }, state.week ? `Vérifié à ${L.hm(state.week.at)} : ce qui passera, et ce qui manque.` : 'Vérifie ce que chaque source proposera, sans rien télécharger.')),
       h('div', { class: 'actions' },
+        h('div', { class: 'seg' },
+          h('button', { class: asCalendar ? 'on' : '', onclick: () => setMode('cal') }, icon('calendar'), 'Calendrier'),
+          h('button', { class: asCalendar ? '' : 'on', onclick: () => setMode('list') }, icon('list'), 'Liste')),
         h('button', {
           class: 'btn primary',
           disabled: checking,
@@ -361,6 +388,12 @@ function weekView() {
         }, icon(checking ? 'loader' : 'refresh', checking ? 'spin' : ''), checking ? 'Vérification…' : 'Vérifier la semaine'),
       ),
     ),
+    asCalendar ? calendarView({ render, openEditor, go, showCover }) : weekList(v, now, rows, days, STATUS),
+  );
+}
+
+function weekList(v, now, rows, days, STATUS) {
+  return h('div', {},
     h('div', { class: 'legend' },
       h('span', {}, h('i', { class: 'dot', style: { background: 'var(--ok)' } }), 'prêt'),
       h('span', {}, h('i', { class: 'dot', style: { background: 'rgb(var(--accent-primary))' } }), 'trouvé'),
@@ -459,8 +492,10 @@ async function importOpml() {
 }
 
 // ── Éditeur ──────────────────────────────────────────────────────────────────
-function openEditor(show = null, url = '', category = 'show', preset = null) {
-  tab = 'shows';
+// `opts` (depuis le calendrier) : un horaire et une durée déjà choisis, et
+// l'onglet où revenir — l'éditeur s'ouvre « dans » la Semaine.
+function openEditor(show = null, url = '', category = 'show', preset = null, opts = {}) {
+  tab = opts.returnTo || 'shows';
   if (show) draft = JSON.parse(JSON.stringify(show));
   else if (preset) {
     // Un modèle du Studio voix.
@@ -473,6 +508,8 @@ function openEditor(show = null, url = '', category = 'show', preset = null) {
     draft.source.urls = url ? [url] : [''];
     draft.color = COLORS[state.shows.length % COLORS.length];
     draft.name = '';
+    if (opts.schedule) draft.schedule = { ...draft.schedule, days: [], times: [], dayTimes: {}, dates: [], once: [], skip: [], ...opts.schedule };
+    if (opts.duration) draft.duration = opts.duration;
   }
   draftPreview = null;
   renderEditor();
@@ -760,8 +797,16 @@ function scheduleFields(sc) {
         h('label', { class: 'field' }, h('span', {}, 'Jusqu’au'), h('input', { class: 'input', type: 'date', value: sc.until, onchange: (e) => { sc.until = e.target.value; } })),
       ),
     ),
+    // Exceptions posées depuis le calendrier (Semaine) : visibles et effaçables ici.
+    (sc.once?.length || sc.skip?.length) ? h('div', { class: 'field', style: { marginTop: '10px' } },
+      h('span', { class: 'small muted' }, 'Changements faits dans le calendrier'),
+      h('div', { class: 'chips', style: { marginTop: '6px' } },
+        (sc.once || []).map((st) => h('span', { class: 'chip on', title: 'Passage ajouté' }, icon('plus'), stampLabel(st), h('span', { class: 'x', onclick: () => { sc.once = sc.once.filter((x) => x !== st); renderEditor(); } }, '×'))),
+        (sc.skip || []).map((st) => h('span', { class: 'chip', title: 'Passage retiré', style: { textDecoration: 'line-through' } }, stampLabel(st), h('span', { class: 'x', onclick: () => { sc.skip = sc.skip.filter((x) => x !== st); renderEditor(); } }, '×'))),
+      )) : null,
   );
 }
+const stampLabel = (st) => `${new Date(`${st.slice(0, 10)}T12:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })} ${st.slice(11)}`;
 
 async function runPreview() {
   if (!draft) return;
@@ -809,7 +854,7 @@ function saveDraft() {
   }
   draft = null;
   toast(`« ${res.show.name} » enregistrée.`);
-  go('shows');
+  go(tab);
 }
 
 // ── À écouter ────────────────────────────────────────────────────────────────
@@ -882,94 +927,162 @@ function sourceList(category, emptyText) {
 }
 
 // ── Réglages ─────────────────────────────────────────────────────────────────
+// Une colonne de sections, chacune faite de lignes « libellé et explication à
+// gauche, réglage à droite » ; un sommaire à côté pour y sauter, et une
+// recherche qui ne garde que les lignes qui correspondent.
+const SETTINGS_SECTIONS = [
+  ['you', 'sun', 'Toi', '#f59e0b'],
+  ['clock', 'clock', 'Horloge', '#0ea5e9'],
+  ['play', 'play', 'Lecture', '#10b981'],
+  ['between', 'music', 'Entre deux émissions', '#a78bfa'],
+  ['matinale', 'sun', 'Ma matinale', '#f97316'],
+  ['keep', 'download', 'Conservation', '#14b8a6'],
+  ['subs', 'rss', 'Abonnements et outils', '#ec4899'],
+];
+let settingsQuery = '';
+
 function settingsView() {
   const s = state.settings;
   const save = (patch) => {
     engine.saveSettings(patch);
     render();
   };
-  const toggle = (key, title, hint) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: (e) => save({ [key]: e.target.checked }) }), h('div', {}, h('b', {}, title), hint ? h('small', {}, hint) : null));
   const m = s.matinale;
   const setM = (patch) => save({ matinale: { ...m, ...patch } });
+  const select = (value, options, onChange) => h('select', { class: 'input', onchange: (e) => onChange(e.target.value) },
+    options.map(([v, l]) => h('option', { value: v, selected: String(value) === String(v) }, l)));
+  const sw = (checked, onChange, label) => h('input', { type: 'checkbox', class: 'switch', checked, 'aria-label': label, onchange: (e) => onChange(e.target.checked) });
+  const toggle = (key, title, hint) => row(title, hint, sw(s[key], (v) => save({ [key]: v }), title));
+  const disk = engine.diskBytes();
+  const max = s.maxDiskMb * 1048576;
+
+  const body = {
+    you: [
+      row('Ton prénom', '« Bonsoir Léa » à l’accueil, et dit par la voix d’Orbit dans Ma matinale.',
+        h('input', { class: 'input', value: s.userName, placeholder: 'Ton prénom', onchange: (e) => save({ userName: e.target.value }) })),
+    ],
+    clock: [
+      row('Préparer les épisodes', 'Combien de temps avant le passage Onda télécharge l’épisode.',
+        select(s.prefetchMinutes, [[15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant'], [180, '3 h avant'], [720, '12 h avant'], [1440, 'la veille']], (v) => save({ prefetchMinutes: Number(v) }))),
+      row('Surveillance des liens', 'Rythme par défaut ; chaque source peut avoir le sien.',
+        select(s.watchMinutes, [[30, 'toutes les 30 min'], [60, 'toutes les heures'], [180, 'toutes les 3 h'], [360, 'toutes les 6 h'], [1440, 'une fois par jour']], (v) => save({ watchMinutes: Number(v) }))),
+      row('Vérifier le lendemain chaque soir', 'Une notification si une émission de demain n’a rien à jouer. Vide : jamais.',
+        h('input', { class: 'input', type: 'time', value: s.checkAt, onchange: (e) => save({ checkAt: e.target.value }) })),
+      toggle('notify', 'Notifications', '« C’est l’heure », nouveautés, enregistrements prêts.'),
+      toggle('missed', 'Émissions manquées', 'Proposer ce qui est passé pendant qu’Orbit était fermé.'),
+      toggle('respectFocus', 'Attendre la fin d’un Boost Air Focus', 'Sauf pour les émissions qui se lancent toutes seules.'),
+    ],
+    play: [
+      row('Vitesse de lecture', 'Plus vite pour les émissions parlées, sans changer la voix.',
+        select(s.speed, [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => [v, `${v}×`]), (v) => player.setSpeed(Number(v)))),
+      toggle('skipSilence', 'Sauter les silences', engine.hasFfmpeg() ? 'Les blancs de plus d’une seconde sont passés.' : 'Demande ffmpeg (Paramètres d’Orbit → Téléchargements).'),
+      toggle('normalize', 'Volume égalisé', 'Les épisodes trop forts sont baissés au niveau des autres.'),
+    ],
+    between: [
+      row('Écart maximum', 'Quand deux émissions sont proches, Onda peut mettre de la musique d’ici là. Jamais obligatoire.',
+        select(s.gapMinutes, [[0, 'jamais'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min'], [60, '1 h']], (v) => save({ gapMinutes: Number(v) }))),
+      row('Musique', 'Ce qui passe entre les deux.',
+        select(s.filler, [['ask', 'Me demander à chaque fois'], ['music', 'Mes sources « Musique »'], ['generated', 'Composée par Onda'], ['stream', 'Une webradio'], ['none', 'Rien (silence)']], (v) => save({ filler: v }))),
+      s.filler === 'stream' ? row('Webradio', 'L’adresse du flux.', h('input', { class: 'input mono', value: s.fillerStream, placeholder: 'https://…', onchange: (e) => save({ fillerStream: e.target.value }) })) : null,
+      row('Sources « Musique »', '', null, sourceList('music', 'Aucune : la musique sera composée par Onda.')),
+      toggle('autoChain', 'Lancer l’émission suivante à l’heure', 'Après la musique, sans rien demander.'),
+      toggle('jingleBefore', 'Un jingle avant chaque émission', 'Pris au hasard dans tes sources « Jingle ».'),
+      s.jingleBefore ? row('Sources « Jingle »', '', null, sourceList('jingle', 'Aucune source « Jingle » pour l’instant.')) : null,
+    ],
+    matinale: [
+      row('Activer Ma matinale', 'La date, la météo, puis tes émissions — lues par la voix d’Orbit.', sw(m.enabled, (v) => setM({ enabled: v }), 'Activer Ma matinale')),
+      ...(m.enabled ? [
+        row('Heure', '', h('input', { class: 'input', type: 'time', value: m.at, onchange: (e) => setM({ at: e.target.value }) })),
+        row('Jours', '', null, dayChips(m.days, (d) => setM({ days: d }))),
+        row('Ville (météo)', m.lat != null ? 'Trouvée.' : 'Le nom d’une ville : la météo vient d’Open-Meteo.', h('input', {
+          class: 'input',
+          value: m.city,
+          placeholder: 'Antananarivo',
+          onchange: async (e) => {
+            const r = await engine.geocode(e.target.value);
+            if (r.ok) setM({ city: r.city, lat: r.lat, lon: r.lon });
+            else {
+              toast(r.error || 'Ville introuvable');
+              setM({ city: e.target.value, lat: null, lon: null });
+            }
+          },
+        })),
+        row('Émissions de la matinale', '8 au plus, dans l’ordre où tu les choisis.', null,
+          h('div', { class: 'chips' }, state.shows.length ? state.shows.map((sh) => h('span', { class: `chip ${m.showIds.includes(sh.id) ? 'on' : ''}`, onclick: () => setM({ showIds: m.showIds.includes(sh.id) ? m.showIds.filter((x) => x !== sh.id) : [...m.showIds, sh.id] }) }, sh.name)) : h('span', { class: 'small muted' }, 'Aucune émission pour l’instant.'))),
+        row('Musique ensuite', '', select(m.musicMinutes, [[0, 'aucune'], [10, '10 min'], [20, '20 min'], [30, '30 min']], (v) => setM({ musicMinutes: Number(v) }))),
+        row('Mode réveil', 'Se lance toute seule, en fondu.', sw(m.autoplay, (v) => setM({ autoplay: v }), 'Mode réveil')),
+        row('Essayer', '', h('button', { class: 'btn sm', onclick: () => player.playMatinale() }, icon('play'), 'Écouter maintenant')),
+      ] : []),
+    ],
+    keep: [
+      row('Garder les épisodes', 'Les épisodes « gardés » (épingle) et les fichiers de tes dossiers ne sont jamais supprimés.',
+        select(s.retention, [['listened', 'jusqu’à l’écoute (+1 h)'], ['1d', '1 jour'], ['3d', '3 jours'], ['7d', '7 jours'], ['30d', '30 jours']], (v) => save({ retention: v }))),
+      row('Place maximum', `Utilisée : ${L.megabytes(disk)} (${Math.min(100, Math.round((disk / max) * 100))} %).`,
+        select(s.maxDiskMb, [[500, '500 Mo'], [1000, '1 Go'], [2000, '2 Go'], [5000, '5 Go'], [10000, '10 Go'], [20000, '20 Go']], (v) => save({ maxDiskMb: Number(v) }))),
+    ],
+    subs: [
+      row('Podcasts (OPML)', 'Reprendre tes podcasts depuis une autre application, ou les emporter ailleurs.',
+        h('div', { class: 'row' },
+          h('button', { class: 'btn sm', onclick: importOpml }, icon('upload'), 'Importer'),
+          h('button', { class: 'btn sm', onclick: () => call('dialog', 'saveText', { title: 'Onda — exporter les podcasts', name: 'onda-podcasts.opml', text: engine.exportOpml(), extensions: ['opml'] }).then((r) => r.ok && toast('Exporté.')) }, icon('download'), 'Exporter'))),
+      row('Outils', engine.hasFfmpeg() ? 'Tout est là.' : 'Sans ffmpeg : pas de saut des silences, pas de directs HLS.',
+        h('div', { class: 'row small' }, h('span', { class: 'badge ok' }, icon('check'), 'yt-dlp'), h('span', { class: `badge ${engine.hasFfmpeg() ? 'ok' : 'warn'}` }, icon(engine.hasFfmpeg() ? 'check' : 'alert'), 'ffmpeg'))),
+    ],
+  };
+  const summaries = {
+    clock: `${s.notify ? 'notifications' : 'sans notification'} · préparés ${({ 15: '15 min', 30: '30 min', 60: '1 h', 180: '3 h', 720: '12 h', 1440: 'la veille' })[s.prefetchMinutes] || ''} avant`,
+    play: `${s.speed}×${s.skipSilence ? ' · sans silences' : ''}${s.normalize ? ' · volume égalisé' : ''}`,
+    matinale: m.enabled ? `à ${m.at}` : 'désactivée',
+    keep: `${L.megabytes(disk)} sur ${L.megabytes(max)}`,
+  };
+
+  const filter = (q) => {
+    settingsQuery = q;
+    const needle = q.trim().toLowerCase();
+    for (const sec of root().querySelectorAll('.set-sec')) {
+      let any = false;
+      for (const r of sec.querySelectorAll('.set-row')) {
+        const hit = !needle || r.dataset.q.includes(needle) || sec.dataset.q.includes(needle);
+        r.hidden = !hit;
+        any ||= hit;
+      }
+      sec.hidden = !any;
+    }
+  };
+  queueMicrotask(() => {
+    if (settingsQuery) filter(settingsQuery);
+    // Le sommaire suit la lecture.
+    const main = root().querySelector('.main');
+    const spy = () => {
+      const secs = [...root().querySelectorAll('.set-sec:not([hidden])')];
+      const top = main.getBoundingClientRect().top + 90;
+      const cur = secs.filter((el) => el.getBoundingClientRect().top <= top).at(-1) || secs[0];
+      for (const a of root().querySelectorAll('.set-nav button[data-id]')) a.classList.toggle('on', a.dataset.id === cur?.dataset.id);
+    };
+    main?.addEventListener('scroll', spy, { passive: true });
+    spy();
+  });
+
   return h('div', {},
     h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Réglages'), h('p', { class: 'lead' }, 'Tout ce qui ne dépend pas d’une émission en particulier.'))),
-    h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', marginTop: '16px' } },
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('sun'), 'Toi'),
-        h('label', { class: 'field' }, h('span', {}, 'Ton prénom'), h('input', { class: 'input', value: s.userName, placeholder: 'Pour l’accueil et Ma matinale', onchange: (e) => save({ userName: e.target.value }) }), h('div', { class: 'hint' }, '« Bonsoir Léa » à l’accueil, et dit par la voix d’Orbit dans Ma matinale.')),
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('clock'), 'Horloge'),
-        h('label', { class: 'field' }, h('span', {}, 'Préparer les épisodes'), h('select', { class: 'input', onchange: (e) => save({ prefetchMinutes: Number(e.target.value) }) },
-          [[15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant'], [180, '3 h avant'], [720, '12 h avant'], [1440, 'la veille']].map(([v, l]) => h('option', { value: v, selected: s.prefetchMinutes === v }, l)))),
-        h('label', { class: 'field' }, h('span', {}, 'Surveillance des liens (par défaut)'), h('select', { class: 'input', onchange: (e) => save({ watchMinutes: Number(e.target.value) }) },
-          [[30, 'toutes les 30 min'], [60, 'toutes les heures'], [180, 'toutes les 3 h'], [360, 'toutes les 6 h'], [1440, 'une fois par jour']].map(([v, l]) => h('option', { value: v, selected: s.watchMinutes === v }, l)))),
-        h('label', { class: 'field' }, h('span', {}, 'Vérifier le lendemain chaque soir à'), h('input', { class: 'input', type: 'time', value: s.checkAt, onchange: (e) => save({ checkAt: e.target.value }) }), h('div', { class: 'hint' }, 'Une notification si une émission de demain n’a rien à jouer. Vide : jamais.')),
-        toggle('notify', 'Notifications', '« C’est l’heure », nouveautés, enregistrements prêts.'),
-        toggle('missed', 'Émissions manquées', 'Proposer ce qui est passé pendant qu’Orbit était fermé.'),
-        toggle('respectFocus', 'Attendre la fin d’un Boost Air Focus', 'Sauf pour les émissions qui se lancent toutes seules.'),
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('play'), 'Lecture'),
-        h('label', { class: 'field' }, h('span', {}, 'Vitesse'), h('select', { class: 'input', onchange: (e) => player.setSpeed(Number(e.target.value)) }, [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => h('option', { value: v, selected: s.speed === v }, `${v}×`)))),
-        toggle('skipSilence', 'Sauter les silences', engine.hasFfmpeg() ? 'Les blancs de plus d’une seconde sont passés.' : 'Demande ffmpeg (Paramètres d’Orbit → Téléchargements).'),
-        toggle('normalize', 'Volume égalisé', 'Les épisodes trop forts sont baissés au niveau des autres.'),
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('music'), 'Entre deux émissions'),
-        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Quand deux émissions sont proches, Onda peut mettre de la musique d’ici là. Ce n’est jamais obligatoire.'),
-        h('label', { class: 'field' }, h('span', {}, 'Écart maximum'), h('select', { class: 'input', onchange: (e) => save({ gapMinutes: Number(e.target.value) }) },
-          [[0, 'jamais'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min'], [60, '1 h']].map(([v, l]) => h('option', { value: v, selected: s.gapMinutes === v }, l)))),
-        h('label', { class: 'field' }, h('span', {}, 'Musique'), h('select', { class: 'input', onchange: (e) => save({ filler: e.target.value }) },
-          [['ask', 'Me demander à chaque fois'], ['music', 'Mes sources « Musique »'], ['generated', 'Composée par Onda'], ['stream', 'Une webradio'], ['none', 'Rien (silence)']].map(([v, l]) => h('option', { value: v, selected: s.filler === v }, l)))),
-        sourceList('music', 'Aucune source « Musique » : la musique sera composée par Onda.'),
-        s.filler === 'stream' ? h('label', { class: 'field' }, h('span', {}, 'Webradio'), h('input', { class: 'input mono', value: s.fillerStream, placeholder: 'https://…', onchange: (e) => save({ fillerStream: e.target.value }) })) : null,
-        toggle('autoChain', 'Lancer l’émission suivante à l’heure', 'Après la musique, sans rien demander.'),
-        h('div', { style: { borderTop: '1px solid rgb(var(--border))', margin: '8px 0', paddingTop: '4px' } },
-          toggle('jingleBefore', 'Un jingle avant chaque émission', 'Pris au hasard dans tes sources « Jingle ».'),
-          s.jingleBefore ? sourceList('jingle', 'Aucune source « Jingle » pour l’instant.') : null,
-        ),
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('trash'), 'Conservation'),
-        h('label', { class: 'field' }, h('span', {}, 'Garder les épisodes'), h('select', { class: 'input', onchange: (e) => save({ retention: e.target.value }) },
-          [['listened', 'jusqu’à l’écoute (+1 h)'], ['1d', '1 jour'], ['3d', '3 jours'], ['7d', '7 jours'], ['30d', '30 jours']].map(([v, l]) => h('option', { value: v, selected: s.retention === v }, l)))),
-        h('label', { class: 'field' }, h('span', {}, 'Place maximum'), h('select', { class: 'input', onchange: (e) => save({ maxDiskMb: Number(e.target.value) }) },
-          [[500, '500 Mo'], [1000, '1 Go'], [2000, '2 Go'], [5000, '5 Go'], [10000, '10 Go'], [20000, '20 Go']].map(([v, l]) => h('option', { value: v, selected: s.maxDiskMb === v }, l)))),
-        h('p', { class: 'small muted' }, 'Les épisodes « gardés » (épingle) et les fichiers de tes dossiers ne sont jamais supprimés.'),
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('sun'), 'Ma matinale'),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.enabled, onchange: (e) => setM({ enabled: e.target.checked }) }), h('div', {}, h('b', {}, 'Activer Ma matinale'), h('small', {}, 'La date, la météo, puis tes émissions — lues par la voix d’Orbit.'))),
-        m.enabled ? h('div', {},
-          h('div', { class: 'cols' },
-            h('label', { class: 'field' }, h('span', {}, 'Heure'), h('input', { class: 'input', type: 'time', value: m.at, onchange: (e) => setM({ at: e.target.value }) })),
-            h('label', { class: 'field' }, h('span', {}, 'Ville (météo)'), h('input', {
-              class: 'input',
-              value: m.city,
-              placeholder: 'Antananarivo',
-              onchange: async (e) => {
-                const r = await engine.geocode(e.target.value);
-                if (r.ok) setM({ city: r.city, lat: r.lat, lon: r.lon });
-                else {
-                  toast(r.error || 'Ville introuvable');
-                  setM({ city: e.target.value, lat: null, lon: null });
-                }
-              },
-            })),
-            h('label', { class: 'field' }, h('span', {}, 'Musique ensuite'), h('select', { class: 'input', onchange: (e) => setM({ musicMinutes: Number(e.target.value) }) }, [[0, 'aucune'], [10, '10 min'], [20, '20 min'], [30, '30 min']].map(([v, l]) => h('option', { value: v, selected: m.musicMinutes === v }, l)))),
-          ),
-          h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours'), dayChips(m.days, (d) => setM({ days: d }))),
-          h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Émissions de la matinale (8 au plus)'),
-            h('div', { class: 'chips', style: { marginTop: '6px' } }, state.shows.map((sh) => h('span', { class: `chip ${m.showIds.includes(sh.id) ? 'on' : ''}`, onclick: () => setM({ showIds: m.showIds.includes(sh.id) ? m.showIds.filter((x) => x !== sh.id) : [...m.showIds, sh.id] }) }, sh.name)))),
-          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.autoplay, onchange: (e) => setM({ autoplay: e.target.checked }) }), h('div', {}, h('b', {}, 'Mode réveil'), h('small', {}, 'Se lance toute seule, en fondu.'))),
-          h('button', { class: 'btn sm', onclick: () => player.playMatinale() }, icon('play'), 'Écouter maintenant'),
-        ) : null,
-      ),
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('rss'), 'Abonnements'),
-        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Reprendre tes podcasts depuis une autre application, ou les emporter ailleurs.'),
-        h('div', { class: 'row wrap' },
-          h('button', { class: 'btn sm', onclick: importOpml }, icon('upload'), 'Importer (OPML)'),
-          h('button', { class: 'btn sm', onclick: () => call('dialog', 'saveText', { title: 'Onda — exporter les podcasts', name: 'onda-podcasts.opml', text: engine.exportOpml(), extensions: ['opml'] }).then((r) => r.ok && toast('Exporté.')) }, icon('download'), 'Exporter (OPML)'),
-        ),
-        h('p', { class: 'small muted' }, `Outils : yt-dlp ✓ · ffmpeg ${engine.hasFfmpeg() ? '✓' : '✗ (pas de saut des silences, pas de directs HLS)'}`),
-      ),
+    h('div', { class: 'settings' },
+      h('nav', { class: 'set-nav' },
+        h('input', { class: 'input', type: 'search', placeholder: 'Chercher un réglage', value: settingsQuery, 'aria-label': 'Chercher un réglage', oninput: (e) => filter(e.target.value) }),
+        SETTINGS_SECTIONS.map(([id, ic, title, color]) => h('button', { 'data-id': id, vars: { '--k': color }, onclick: () => root().querySelector(`.set-sec[data-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, h('span', { class: 'set-ic' }, icon(ic)), title))),
+      h('div', { class: 'set-body' },
+        SETTINGS_SECTIONS.map(([id, ic, title, color]) => h('section', { class: 'set-sec', 'data-id': id, 'data-q': title.toLowerCase(), vars: { '--k': color } },
+          h('header', {}, h('span', { class: 'set-ic' }, icon(ic)), h('h2', {}, title), summaries[id] ? h('span', { class: 'small muted set-sum' }, summaries[id]) : null),
+          body[id].filter(Boolean)))),
     ),
   );
+}
+
+// Une ligne de réglage. `wide` : un contenu sur toute la largeur, sous le libellé.
+function row(title, hint, control, wide = null) {
+  return h('div', { class: `set-row ${wide ? 'wide' : ''}`, 'data-q': `${title} ${hint || ''}`.toLowerCase() },
+    h('div', { class: 'set-label' }, h('b', {}, title), hint ? h('small', {}, hint) : null),
+    control ? h('div', { class: 'set-ctl' }, control) : null,
+    wide ? h('div', { class: 'set-wide' }, wide) : null);
 }
 
 // ── Antenne ──────────────────────────────────────────────────────────────────
@@ -997,6 +1110,39 @@ function rotationWheel(slots, current, size = 196) {
   el.setAttribute('class', 'wheel-ring');
   el.setAttribute('aria-hidden', 'true');
   return el;
+}
+
+// Replier / déplier : une préférence d'affichage, gardée dans la page
+// (localStorage), jamais dans les données d'Onda.
+const uiPref = {
+  get(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(`onda.ui.${key}`)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem(`onda.ui.${key}`, JSON.stringify(value));
+    } catch {
+      /* rien de grave : l'état revient à son défaut */
+    }
+  },
+};
+const chevron = (open) => {
+  const mark = svg('<path d="m9 6 6 6-6 6"/>');
+  mark.setAttribute('viewBox', '0 0 24 24');
+  return h('span', { class: `chev ${open ? 'open' : ''}`, 'aria-hidden': 'true' }, mark);
+};
+// Une section de page repliable : titre cliquable, actions à droite.
+function fold(id, title, sub, actions, body) {
+  const open = uiPref.get(`fold.${id}`, true);
+  return h('section', { class: `fold ${open ? 'open' : ''}` },
+    h('h2', { class: 'fold-head' },
+      h('button', { class: 'fold-toggle', 'aria-expanded': String(open), onclick: () => { uiPref.set(`fold.${id}`, !open); render(); } }, chevron(open), title, sub ? h('span', { class: 'sub' }, sub) : null),
+      actions ? h('span', { class: 'fold-acts' }, actions) : null),
+    open ? body : null);
 }
 
 function antennaView() {
@@ -1048,20 +1194,20 @@ function antennaView() {
     usesMusic && !counts.music ? h('div', { class: 'banner' }, icon('music'), h('div', { class: 'grow' }, h('b', {}, 'Aucune source « Musique » : '), 'Onda compose la musique elle-même. Ajoute un dossier ou des liens pour jouer la tienne.'),
       h('button', { class: 'btn sm primary', onclick: () => openEditor(null, '', 'music') }, icon('plus'), 'Source de musique')) : null,
     h('div', { class: 'legend air-legend' }, L.STEP_KINDS.map((k) => h('span', {}, h('i', { class: 'dot', style: { background: STEP_COLOR[k] } }), L.STEP_LABEL[k]))),
-    h('h2', {}, 'Rotations', h('span', { class: 'sub' }, 'la plus précise pour l’heure l’emporte'),
-      h('button', { class: 'btn sm', style: { marginLeft: 'auto' }, disabled: a.rotations.length >= L.MAX_ROTATIONS, onclick: () => saveA({ rotations: [...a.rotations, newRotation(a.rotations.length)] }) }, icon('plus'), 'Nouvelle rotation')),
-    a.rotations.length ? h('div', { class: 'rotations' }, a.rotations.map((r) => rotationCard(r, rot?.id === r.id && st.on, setRot, saveA))) : h('p', { class: 'muted' }, 'Aucune rotation. « Nouvelle rotation » en propose une à adapter : jingle, musique ×3, l’heure, musique ×2.'),
-    h('h2', {}, 'Studio voix', h('span', { class: 'sub' }, 'jingles et messages fabriqués avec la voix d’Orbit')),
-    studioSection(),
-    h('h2', {}, 'Annonce de l’heure'),
-    announceCard(a.announce, (patch) => saveA({ announce: { ...state.settings.antenna.announce, ...patch } })),
-    h('h2', {}, 'Ce que l’antenne fait tourner'),
-    h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' } },
-      h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('radio'), 'Nom de l’antenne'),
-        h('input', { class: 'input', value: a.station, placeholder: 'Onda', onchange: (e) => saveA({ station: e.target.value }) }),
-        h('div', { class: 'hint' }, 'Dit par {station} dans les jingles voix et l’annonce de l’heure.')),
-      [['music', 'Musique', 'Aucune : Onda compose.'], ['jingle', 'Jingles (fichiers)', 'Aucun : les jingles voix suffisent.'], ['other', 'Autre (sans horaire)', 'Chroniques, pubs, extraits…']].map(([c, title, empty]) =>
-        h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon(STEP_ICON[c]), title), sourceList(c, empty)))),
+    fold('rotations', 'Rotations', `${a.rotations.length || 'aucune'} · la plus précise pour l’heure l’emporte`, [
+      a.rotations.length > 1 ? h('button', { class: 'btn sm ghost', onclick: () => { rotOpen = rotOpen.size ? new Set() : new Set(a.rotations.map((r) => r.id)); uiPref.set('rotOpen', [...rotOpen]); render(); } }, rotOpen.size ? 'Tout replier' : 'Tout déplier') : null,
+      h('button', { class: 'btn sm', disabled: a.rotations.length >= L.MAX_ROTATIONS, onclick: () => { const r = newRotation(a.rotations.length); rotOpen.add(r.id); uiPref.set('rotOpen', [...rotOpen]); saveA({ rotations: [...a.rotations, r] }); } }, icon('plus'), 'Nouvelle rotation'),
+    ], a.rotations.length ? h('div', { class: 'rotations' }, a.rotations.map((r) => rotationCard(r, rot?.id === r.id && st.on, setRot, saveA))) : h('p', { class: 'muted' }, 'Aucune rotation. « Nouvelle rotation » en propose une à adapter : jingle, musique ×3, l’heure, musique ×2.')),
+    fold('studio', 'Studio voix', 'jingles et messages fabriqués avec la voix d’Orbit', null, studioSection()),
+    fold('announce', 'Annonce de l’heure', a.announce.enabled ? `toutes les ${a.announce.every === 60 ? 'heures' : `${a.announce.every} min`}` : 'désactivée', null,
+      announceCard(a.announce, (patch) => saveA({ announce: { ...state.settings.antenna.announce, ...patch } }))),
+    fold('pools', 'Ce que l’antenne fait tourner', `${counts.music} musique · ${counts.jingle} jingle · ${counts.other} autre`, null,
+      h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' } },
+        h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon('radio'), 'Nom de l’antenne'),
+          h('input', { class: 'input', value: a.station, placeholder: 'Onda', onchange: (e) => saveA({ station: e.target.value }) }),
+          h('div', { class: 'hint' }, 'Dit par {station} dans les jingles voix et l’annonce de l’heure.')),
+        [['music', 'Musique', 'Aucune : Onda compose.'], ['jingle', 'Jingles (fichiers)', 'Aucun : les jingles voix suffisent.'], ['other', 'Autre (sans horaire)', 'Chroniques, pubs, extraits…']].map(([c, title, empty]) =>
+          h('section', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, icon(STEP_ICON[c]), title), sourceList(c, empty))))),
   );
 }
 
@@ -1175,6 +1321,8 @@ function newRotation(n) {
   return n ? { ...r, name: `Rotation ${n + 1}`, color: COLORS[(n + 2) % COLORS.length], from: '18:00', until: '23:00' } : r;
 }
 
+// Rotations dépliées (les autres ne montrent qu'une ligne résumée).
+let rotOpen = new Set(uiPref.get('rotOpen', []));
 function rotationCard(r, live, setRot, saveA) {
   const setSteps = (steps) => setRot(r.id, { steps });
   const move = (i, d) => {
@@ -1184,12 +1332,36 @@ function rotationCard(r, live, setRot, saveA) {
     setSteps(steps);
   };
   const total = r.steps.reduce((t, x) => t + x.count, 0);
+  const open = rotOpen.has(r.id);
+  const toggle = () => {
+    if (open) rotOpen.delete(r.id);
+    else rotOpen.add(r.id);
+    uiPref.set('rotOpen', [...rotOpen]);
+    render();
+  };
+  const remove = () => confirmBox(`Supprimer la rotation « ${r.name} » ?`) && saveA({ rotations: state.settings.antenna.rotations.filter((x) => x.id !== r.id) });
+  // La suite des étapes en un coup d'œil : une pastille par étape.
+  const strip = h('div', { class: 'rot-strip', title: L.rotationSummary(r, (id) => engine.showById(id)?.name || '') },
+    r.steps.map((x) => h('span', { class: 'rot-pill', vars: { '--k': STEP_COLOR[x.kind] } }, icon(STEP_ICON[x.kind]), x.count > 1 ? `×${x.count}` : null)));
+  if (!open) {
+    return h('section', { class: `card rotation folded ${live ? 'live' : ''}`, vars: { '--c': r.color } },
+      h('div', { class: 'rot-line', role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: (e) => !e.target.closest('.icon-btn') && toggle(), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle()) },
+        chevron(false),
+        h('span', { class: 'rot-color' }),
+        h('b', { class: 'rot-title ellipsis' }, r.name),
+        live ? h('span', { class: 'badge live' }, h('span', { class: 'air-dot' }), 'En cours') : h('span', { class: 'badge' }, icon('clock'), L.windowSummary(r)),
+        strip,
+        h('span', { class: 'small muted rot-total' }, `${total} créneau${total > 1 ? 'x' : ''}`),
+        h('button', { class: 'icon-btn', title: 'Modifier', onclick: toggle }, icon('edit')),
+        h('button', { class: 'icon-btn danger', title: 'Supprimer la rotation', onclick: remove }, icon('trash'))));
+  }
   return h('section', { class: `card rotation ${live ? 'live' : ''}`, vars: { '--c': r.color } },
     h('div', { class: 'row rot-head' },
+      h('button', { class: 'icon-btn', title: 'Replier', 'aria-expanded': 'true', onclick: toggle }, chevron(true)),
       h('span', { class: 'rot-color' }),
       h('input', { class: 'input rot-name', value: r.name, 'aria-label': 'Nom de la rotation', onchange: (e) => setRot(r.id, { name: e.target.value }) }),
       live ? h('span', { class: 'badge live' }, h('span', { class: 'air-dot' }), 'En cours') : h('span', { class: 'badge' }, L.windowSummary(r)),
-      h('button', { class: 'icon-btn danger', title: 'Supprimer la rotation', onclick: () => confirmBox(`Supprimer la rotation « ${r.name} » ?`) && saveA({ rotations: state.settings.antenna.rotations.filter((x) => x.id !== r.id) }) }, icon('trash')),
+      h('button', { class: 'icon-btn danger', title: 'Supprimer la rotation', onclick: remove }, icon('trash')),
     ),
     h('div', { class: 'cols rot-window' },
       h('div', { class: 'field' }, h('span', { class: 'small muted' }, 'Jours (aucun : tous)'), dayChips(r.days, (days) => setRot(r.id, { days }))),

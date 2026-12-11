@@ -59,6 +59,8 @@ export const toHm = (v) => {
   return isHm(out) ? out : null;
 };
 const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const isStamp = (v) => /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
+const stamps = (list, max) => [...new Set((Array.isArray(list) ? list : []).filter(isStamp))].sort().slice(-max);
 
 export function safeUrl(raw) {
   try {
@@ -295,6 +297,10 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
     dayTimes,
     from: isYmd(sc.from) ? sc.from : '',
     until: isYmd(sc.until) ? sc.until : '',
+    // Exceptions posées depuis le calendrier : un passage retiré (skip), ou
+    // un passage unique ajouté ailleurs (once). « AAAA-MM-JJTHH:MM ».
+    skip: stamps(sc.skip, 200),
+    once: stamps(sc.once, 60),
   };
   const hasDayTimes = Object.keys(dayTimes).length > 0;
   // Une voix fabriquée est un jingle (ou « autre » : message, annonce…).
@@ -304,7 +310,7 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
   // on le veut (sinon : une réserve, jouée entre deux émissions).
   const scheduled = category === 'show' || s.scheduled === true;
   if (!hasDayTimes && !schedule.times.length) schedule.times = ['08:00'];
-  if (scheduled && !hasDayTimes && !schedule.days.length && !schedule.dates.length) return null;
+  if (scheduled && !hasDayTimes && !schedule.days.length && !schedule.dates.length && !schedule.once.length) return null;
   const start = STARTS.includes(s.start) ? s.start : 'ask';
   return {
     id: /^[\w-]{1,40}$/.test(String(s.id || '')) ? s.id : idFactory(),
@@ -338,6 +344,16 @@ export function timesOn(show, day) {
   if (show.scheduled === false) return [];
   const sc = show.schedule;
   const key = ymd(day);
+  const out = new Set(regularTimesOn(show, day));
+  for (const st of sc.skip || []) if (st.startsWith(key)) out.delete(st.slice(11));
+  for (const st of sc.once || []) if (st.startsWith(key)) out.add(st.slice(11));
+  return [...out].sort();
+}
+
+// Les heures que donne la règle seule, sans les exceptions du calendrier.
+function regularTimesOn(show, day) {
+  const sc = show.schedule;
+  const key = ymd(day);
   if (sc.from && key < sc.from) return [];
   if (sc.until && key > sc.until) return [];
   const dow = day.getDay();
@@ -345,7 +361,7 @@ export function timesOn(show, day) {
   if (Object.keys(sc.dayTimes || {}).length) for (const t of sc.dayTimes[dow] || []) out.add(t);
   else if (sc.days.includes(dow)) for (const t of sc.times) out.add(t);
   if (sc.dates.includes(key)) for (const t of sc.times.length ? sc.times : ['08:00']) out.add(t);
-  return [...out].sort();
+  return [...out];
 }
 
 // Passages d'une émission entre `from` et `to` (ms), dans l'ordre.
@@ -366,6 +382,120 @@ export function occurrencesOf(show, from, to) {
 
 export function upcoming(shows, from, to) {
   return (shows || []).flatMap((show) => occurrencesOf(show, from, to)).sort((a, b) => a.at - b.at);
+}
+
+// ── Calendrier : déplacer, retirer un passage ────────────────────────────────
+// Un passage vient soit de la RÈGLE (jours et heures), soit d'une exception
+// « une seule fois ». Le déplacer peut viser ce seul passage, chaque jour de
+// la semaine identique (tous les mardis à 8:00), ou toutes les occurrences de
+// cette heure. Ces fonctions rendent une COPIE de l'émission, jamais modifiée
+// sur place : l'interface peut annuler en reprenant l'ancienne.
+export const stampOf = (at) => {
+  const d = new Date(at);
+  return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const hmOf = (at) => stampOf(at).slice(11);
+const cloneShow = (show) => JSON.parse(JSON.stringify(show));
+
+// D'où vient ce passage, et donc ce qu'on peut déplacer avec lui.
+export function moveScopes(show, at, toAt = at) {
+  const sc = show.schedule;
+  const stamp = stampOf(at);
+  if ((sc.once || []).includes(stamp)) return ['one'];
+  const day = new Date(at);
+  const regular = regularTimesOn(show, day).includes(hmOf(at));
+  if (!regular) return ['one'];
+  const weekly = Object.keys(sc.dayTimes || {}).length ? (sc.dayTimes[day.getDay()] || []).includes(hmOf(at)) : sc.days.includes(day.getDay());
+  if (!weekly) return ['one'];
+  const scopes = ['one', 'weekday'];
+  // « Toutes les heures pareilles » : seulement si le jour ne change pas et
+  // que cette heure revient vraiment d'autres jours.
+  const sameDay = ymd(new Date(toAt)) === ymd(day);
+  const others = Object.keys(sc.dayTimes || {}).length
+    ? Object.values(sc.dayTimes).filter((t) => t.includes(hmOf(at))).length > 1
+    : sc.days.length > 1 && sc.times.includes(hmOf(at));
+  if (sameDay && others) scopes.push('all');
+  return scopes;
+}
+
+// Les jours et heures en table « heures selon le jour », pour toucher un seul jour.
+function perDayTable(sc) {
+  if (Object.keys(sc.dayTimes || {}).length) return Object.fromEntries(Object.entries(sc.dayTimes).map(([d, t]) => [d, [...t]]));
+  return Object.fromEntries(sc.days.map((d) => [d, [...sc.times]]));
+}
+
+export function moveOccurrence(show, fromAt, toAt, scope = 'one') {
+  const next = cloneShow(show);
+  const sc = next.schedule;
+  sc.skip = [...(sc.skip || [])];
+  sc.once = [...(sc.once || [])];
+  const from = stampOf(fromAt);
+  const to = stampOf(toAt);
+  if (from === to) return next;
+  if (scope === 'one') {
+    if (sc.once.includes(from)) sc.once = sc.once.filter((x) => x !== from);
+    else sc.skip.push(from);
+    // Revenir à un passage de la règle qu'on avait retiré : on lève le retrait.
+    if (sc.skip.includes(to)) sc.skip = sc.skip.filter((x) => x !== to);
+    else if (!regularTimesOn(next, new Date(toAt)).includes(hmOf(toAt))) sc.once.push(to);
+  } else if (scope === 'weekday') {
+    const table = perDayTable(sc);
+    const fromDow = new Date(fromAt).getDay();
+    const toDow = new Date(toAt).getDay();
+    table[fromDow] = (table[fromDow] || []).filter((t) => t !== hmOf(fromAt));
+    table[toDow] = [...new Set([...(table[toDow] || []), hmOf(toAt)])].sort();
+    sc.dayTimes = Object.fromEntries(Object.entries(table).filter(([, t]) => t.length));
+    sc.days = Object.keys(sc.dayTimes).map(Number).sort();
+    if (sc.dates.length && !sc.times.length) sc.times = [hmOf(toAt)];
+  } else if (scope === 'all') {
+    const swap = (list) => [...new Set(list.map((t) => (t === hmOf(fromAt) ? hmOf(toAt) : t)))].sort();
+    sc.times = swap(sc.times);
+    for (const d of Object.keys(sc.dayTimes || {})) sc.dayTimes[d] = swap(sc.dayTimes[d]);
+  }
+  // Une exception qui retombe sur la règle ne sert plus à rien.
+  sc.once = sc.once.filter((st) => !regularTimesOn(next, new Date(`${st.slice(0, 10)}T12:00`)).includes(st.slice(11)));
+  return normalizeShow(next) || show;
+}
+
+// Ne pas passer ce jour-là (le reste de l'horaire ne change pas). `null` :
+// c'était son dernier passage — à l'interface de proposer la suppression.
+export function skipOccurrence(show, at) {
+  const next = cloneShow(show);
+  const sc = next.schedule;
+  const st = stampOf(at);
+  if ((sc.once || []).includes(st)) sc.once = sc.once.filter((x) => x !== st);
+  else sc.skip = [...new Set([...(sc.skip || []), st])];
+  return normalizeShow(next);
+}
+
+// Ajuste la durée (pas de 5 min, entre 5 min et 10 h).
+export const snapDuration = (minutes) => Math.min(600, Math.max(5, Math.round(minutes / 5) * 5));
+
+// Passages qui se chevauchent un même jour : chacun reçoit une colonne,
+// et le nombre de colonnes de son groupe (calendrier).
+export function layoutLanes(items) {
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  let group = [];
+  let groupEnd = 0;
+  const flush = () => {
+    const lanes = [];
+    for (const it of group) {
+      let lane = lanes.findIndex((end) => end <= it.start);
+      if (lane < 0) lane = lanes.push(0) - 1;
+      lanes[lane] = it.end;
+      out.push({ ...it, lane });
+    }
+    for (const it of out.slice(-group.length)) it.lanes = lanes.length;
+    group = [];
+  };
+  for (const it of sorted) {
+    if (group.length && it.start >= groupEnd) flush();
+    groupEnd = group.length ? Math.max(groupEnd, it.end) : it.end;
+    group.push(it);
+  }
+  if (group.length) flush();
+  return out;
 }
 
 // Résumé lisible d'un horaire : « Lun–Ven à 7:00 », « Sam 9:00, Dim 10:30 ».
@@ -390,6 +520,10 @@ export function scheduleSummary(show) {
     if (sc.dates.length) s = `${s ? `${s} · ` : ''}${sc.dates.length === 1 ? `le ${frDate(sc.dates[0])}` : `${sc.dates.length} dates`} à ${at}`;
   }
   if (sc.until) s += ` · jusqu’au ${frDate(sc.until)}`;
+  const extra = (sc.once || []).length;
+  const off = (sc.skip || []).length;
+  if (extra) s = `${s ? `${s} · ` : ''}${extra === 1 ? `le ${frDate(sc.once[0].slice(0, 10))} à ${hm(sc.once[0].slice(11))}` : `${extra} passages ponctuels`}`;
+  if (off) s += ` · ${off} passage${off > 1 ? 's' : ''} retiré${off > 1 ? 's' : ''}`;
   return s;
 }
 const frDate = (v) => {

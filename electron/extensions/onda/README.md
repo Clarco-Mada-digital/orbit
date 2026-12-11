@@ -35,12 +35,21 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
 - **Horaire** : jours + heures, heures selon le jour, dates précises, période
   de validité.
 - **Départ** : demander, lancer tout seul, après ce qui joue, dans la file.
-- **Semaine** : ce qui passera et ce qui manque ; vérification automatique du
+- **Semaine** : un **calendrier** heure par heure sur 7 jours (ou la liste
+  d’avant), avec les plages de l’antenne en fond. On y **glisse** un passage
+  vers une autre heure ou un autre jour (ce passage seulement, chaque même
+  jour de la semaine, ou tous les jours à cette heure), on **tire** son bord
+  bas pour la durée, on **clique** pour le détail (écouter, préparer, déplacer
+  au clavier, retirer ce passage) et dans une case vide pour **créer** une
+  émission à ce moment. Chaque changement s’annule d’un clic ; les passages
+  déplacés ou retirés restent visibles (et effaçables) dans l’éditeur de
+  l’émission. Ce qui passera et ce qui manque ; vérification automatique du
   lendemain chaque soir.
 - **Antenne** : de la musique en continu selon des **rotations** (suite
   d’étapes rejouée en boucle : musique ×3, jingle, l’heure, la météo, autre…),
   chacune avec sa plage (jours, heures, y compris après minuit) ; la plus
-  précise pour l’heure l’emporte. Les morceaux viennent des sources
+  précise pour l’heure l’emporte. Repliée, une rotation tient sur une ligne
+  (plage et étapes en pastilles) ; les sections de la page se replient aussi. Les morceaux viennent des sources
   « Musique », « Jingle » et « Autre » sans horaire (réserve renouvelée d’elle-
   même ; sans source, Onda compose). **Annonce de l’heure** à l’heure pile, à
   la demi-heure ou au quart, entre deux morceaux ou par-dessus la musique, avec
@@ -68,6 +77,7 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
 |---|---|
 | `manifest.json` | App, permissions, commandes (palette, clic droit, automatisations) et outil de l’assistant |
 | `app.html`, `styles.css`, `app.js`, `ui.js` | Interface |
+| `calendar.js` | La Semaine en calendrier (glisser, étirer, créer, annuler) |
 | `lib.js` | Logique pure (horaires, choix, filtres, flux…) — testée par `test/onda-extension.test.js` |
 | `engine.js` | Horloge, récupération, surveillance, semaine, conservation |
 | `player.js`, `music.js`, `voice.js`, `studio.js` | Lecteur (antenne comprise), musique composée (en direct ou hors ligne), effets et voix en direct, fabrication des jingles voix |
