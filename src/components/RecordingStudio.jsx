@@ -396,29 +396,47 @@ export default function RecordingStudio({ onClose, preferWcId = null }) {
         // 4K pour ne pas noyer une machine modeste sous un écran 5K.
         video: { frameRate: FPS, width: { max: 3840 }, height: { max: 2160 } },
       });
-      // Repli pour les systèmes sans boucle audio (fréquent sous Linux) : les
-      // distributions PipeAudio/PulseAudio exposent souvent une entrée
-      // « Monitor of … ». On l'ajoute au MÊME flux, donc elle est arrêtée avec
-      // lui et rien ne reste ouvert après la prise.
+      // Repli pour les systèmes sans boucle audio (Linux, macOS) : une entrée
+      // qui recopie la sortie. Chromium cache les « Monitor of … » de
+      // PulseAudio/PipeWire : sous Linux, Orbit crée d'abord une entrée
+      // ordinaire « Orbit-system-audio » (voir enableSystemAudio, studio.js).
+      // On l'ajoute au MÊME flux, donc elle est arrêtée avec lui.
       if (wantsSystem && stream.getAudioTracks().length === 0) {
         try {
+          const linux = await api()?.systemAudio?.(true);
           const inputs = await navigator.mediaDevices.enumerateDevices();
-          const monitor = inputs.find(
-            (d) =>
-              d.kind === 'audioinput' &&
-              /monitor|loopback|stereo mix|what u hear/i.test(d.label || '')
-          );
+          const monitor =
+            (linux?.label && inputs.find((d) => d.kind === 'audioinput' && d.label === linux.label)) ||
+            inputs.find(
+              (d) =>
+                d.kind === 'audioinput' &&
+                /orbit-system-audio|monitor|loopback|stereo mix|what u hear|blackhole/i.test(d.label || '')
+            );
           if (monitor) {
             const system = await navigator.mediaDevices.getUserMedia({
-              audio: { deviceId: { exact: monitor.deviceId } },
+              // Ce n'est pas une voix : l'annulation d'écho et le débruitage
+              // mangeraient la musique, le contrôle de gain la ferait pomper.
+              audio: {
+                deviceId: { exact: monitor.deviceId },
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                channelCount: 2,
+              },
             });
             system.getAudioTracks().forEach((track) => stream.addTrack(track));
           }
         } catch {
-          /* pas de source système : la vidéo part sans son système */
+          /* pas de source système : signalé juste en dessous */
         }
       }
-      setError('');
+      // Demandé mais introuvable : le dire, plutôt que découvrir une vidéo
+      // muette après la prise.
+      setError(
+        wantsSystem && stream.getAudioTracks().length === 0
+          ? tRef.current('studio.err.systemAudio')
+          : ''
+      );
       return stream;
     } catch (err) {
       // Le jeton ne doit pas survivre à un échec : sinon la prochaine demande
@@ -1098,6 +1116,8 @@ export default function RecordingStudio({ onClose, preferWcId = null }) {
     // l'application tourner à plein régime une fois réduite.
     api()?.setThrottling(true);
     audioCtxRef.current?.close().catch(() => {});
+    // L'entrée « son du système » (Linux) ne sert qu'au studio.
+    api()?.systemAudio?.(false);
   }, []);
 
   // Déplacement de la barre réduite par sa poignée. On travaille depuis le

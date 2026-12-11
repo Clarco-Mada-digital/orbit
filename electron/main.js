@@ -10671,6 +10671,9 @@ handleFromUi('studio:sourceFor', (_e, { wcId } = {}) => {
 handleFromUi('studio:prepare', (_e, payload = {}) =>
   studio.setPendingSource(payload.id, { audio: payload.audio }));
 handleFromUi('studio:cancelPrepare', () => studio.clearPendingSource());
+// Son du système sous Linux : entrée temporaire recopiant la sortie par défaut.
+handleFromUi('studio:systemAudio', (_e, { enabled } = {}) =>
+  enabled ? studio.enableSystemAudio() : studio.disableSystemAudio());
 handleFromUi('studio:cursor', () => studio.cursorPoint());
 // Traduire la page d'une app (bouton de barre, palette, Alt+Maj+R, proposition).
 // Thèmes de la communauté (Réglages → Apparence) : catalogue et fichier vérifié.
@@ -11781,6 +11784,8 @@ function forgetShieldSites() {
 }
 
 app.on('will-quit', () => {
+  // L'entrée « son du système » du studio ne doit pas survivre à Orbit.
+  studio.disableSystemAudioSync();
   try {
     orbitMcp?.stop();
     clipboardHistory?.setEnabled(false);

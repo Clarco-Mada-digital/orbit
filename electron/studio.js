@@ -155,6 +155,95 @@ export async function takePendingSource() {
   }
 }
 
+// --- Son du système sous Linux ----------------------------------------------
+// Electron ne sait demander une boucle audio à `getDisplayMedia` que sous
+// Windows. Sous Linux, l'idée était de se rabattre sur l'entrée « Monitor of … »
+// de PulseAudio/PipeWire — mais Chromium la RETIRE de enumerateDevices : le
+// studio ne la trouvait jamais, et la vidéo partait avec le micro seul, sans un
+// mot. Vérifié sous Electron 45 : seules les vraies entrées sont listées.
+//
+// On crée donc, le temps du studio, une entrée ordinaire qui recopie la sortie
+// par défaut (module-remap-source). Chromium la voit comme un micro de plus,
+// sous l'étiquette ci-dessous, que le renderer recherche. Elle est retirée à la
+// fermeture du studio et en quittant Orbit — et toute copie orpheline d'une
+// session précédente (plantage) est d'abord nettoyée, pour ne jamais empiler.
+export const SYSTEM_AUDIO_LABEL = 'Orbit-system-audio';
+const SYSTEM_AUDIO_SOURCE = 'orbit_system_audio';
+
+function pactl(args) {
+  return new Promise((resolve) => {
+    execFile('pactl', args, { timeout: 5000, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout) =>
+      resolve(err ? null : String(stdout).trim())
+    );
+  });
+}
+
+async function systemAudioModules() {
+  const list = await pactl(['list', 'short', 'modules']);
+  if (!list) return [];
+  return list
+    .split('\n')
+    .filter((line) => line.includes('module-remap-source') && line.includes(`source_name=${SYSTEM_AUDIO_SOURCE}`))
+    .map((line) => ({ id: line.split('\t')[0], line }));
+}
+
+// Les demandes sont mises en file : deux ouvertures de capture rapprochées
+// (changement de source, double effet React) ne doivent pas se retirer
+// mutuellement l'entrée qu'elles viennent de poser.
+let systemAudioQueue = Promise.resolve();
+const queued = (task) => {
+  const run = systemAudioQueue.then(task, task);
+  systemAudioQueue = run.catch(() => {});
+  return run;
+};
+
+export function enableSystemAudio() {
+  if (process.platform !== 'linux') return Promise.resolve({ success: false, error: 'unsupported' });
+  return queued(async () => {
+    const sink = await pactl(['get-default-sink']);
+    if (!sink) return { success: false, error: 'no-pactl' };
+    const master = `master=${sink}.monitor`;
+    const existing = await systemAudioModules();
+    // Déjà posée sur la bonne sortie : on la garde, le flux en cours s'en sert.
+    if (existing.length === 1 && existing[0].line.includes(master)) {
+      return { success: true, label: SYSTEM_AUDIO_LABEL };
+    }
+    for (const { id } of existing) await pactl(['unload-module', id]);
+    const id = await pactl([
+      'load-module',
+      'module-remap-source',
+      master,
+      `source_name=${SYSTEM_AUDIO_SOURCE}`,
+      `source_properties=device.description=${SYSTEM_AUDIO_LABEL}`,
+    ]);
+    return id ? { success: true, label: SYSTEM_AUDIO_LABEL } : { success: false, error: 'load-failed' };
+  });
+}
+
+export function disableSystemAudio() {
+  if (process.platform !== 'linux') return Promise.resolve({ success: true });
+  return queued(async () => {
+    for (const { id } of await systemAudioModules()) await pactl(['unload-module', id]);
+    return { success: true };
+  });
+}
+
+// À la fermeture d'Orbit : rien d'asynchrone ne s'y termine, d'où l'appel bloquant.
+export function disableSystemAudioSync() {
+  if (process.platform !== 'linux') return;
+  try {
+    const opts = { timeout: 3000, env: { ...process.env, LC_ALL: 'C' } };
+    const list = String(execFileSync('pactl', ['list', 'short', 'modules'], opts));
+    for (const line of list.split('\n')) {
+      if (line.includes('module-remap-source') && line.includes(`source_name=${SYSTEM_AUDIO_SOURCE}`)) {
+        execFileSync('pactl', ['unload-module', line.split('\t')[0]], opts);
+      }
+    }
+  } catch {
+    /* pas de pactl, ou déjà retiré */
+  }
+}
+
 // --- Bridage d'arrière-plan ------------------------------------------------
 // Chromium ralentit fortement `requestAnimationFrame` et les minuteries d'une
 // fenêtre qui n'est plus au premier plan. Or on enregistre son écran POUR

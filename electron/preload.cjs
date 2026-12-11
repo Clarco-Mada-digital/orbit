@@ -572,6 +572,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     prepare: (id, options) =>
       ipcRenderer.invoke('studio:prepare', { id, ...(options || {}) }),
     cancelPrepare: () => ipcRenderer.invoke('studio:cancelPrepare'),
+    // Linux : expose le son de la sortie par défaut comme une entrée audio.
+    systemAudio: (enabled) => ipcRenderer.invoke('studio:systemAudio', { enabled }),
     // Appelé à la cadence de l'animation pendant le zoom suivi : volontairement
     // minimal, il ne fait que lire la position du pointeur.
     cursor: () => ipcRenderer.invoke('studio:cursor'),

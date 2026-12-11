@@ -104,7 +104,7 @@ export const fr = {
   'studio.audio.both': 'Micro + son du système',
   'studio.audio.none': 'Aucun son',
   'studio.audioHint':
-    'Le son du système n’est capté que si votre système l’autorise (Windows, ou partage d’écran avec audio). Sinon, choisissez le micro.',
+    'Le son du système est capté sous Windows et sous Linux (PulseAudio ou PipeWire). Sinon, choisissez le micro.',
   'studio.devicesHint':
     'Choisissez ce qui doit s’entendre dans la vidéo : votre micro, le son du système, ou les deux.',
   'studio.look': 'Mise en scène',
@@ -240,6 +240,8 @@ export const fr = {
   'studio.err.denied':
     'Accès refusé. Autorisez la caméra et le micro quand Orbit le demande — ou revenez sur ce refus dans Réglages → Confidentialité → Autorisations des sites.',
   'studio.err.mic': 'Micro indisponible : {detail}',
+  'studio.err.systemAudio':
+    'Son du système introuvable : la vidéo n’aura que le micro. Sous Linux, PulseAudio ou PipeWire (pactl) est nécessaire.',
   'studio.err.save': 'L’enregistrement n’a pas pu être écrit sur le disque.',
   'studio.err.empty':
     'Aucune image n’a été capturée : la prise était vide. Vérifiez que la source à filmer est toujours ouverte, puis relancez.',
@@ -496,7 +498,7 @@ export const en = {
   'studio.audio.both': 'Microphone + system sound',
   'studio.audio.none': 'No sound',
   'studio.audioHint':
-    'System sound is captured only if your system allows it (Windows, or screen sharing with audio). Otherwise, pick the microphone.',
+    'System sound is captured on Windows and on Linux (PulseAudio or PipeWire). Otherwise, pick the microphone.',
   'studio.devicesHint': 'Choose what should be heard in the video: your microphone, the system sound, or both.',
   'studio.look': 'Staging',
   'studio.resolution': 'Resolution',
@@ -629,6 +631,8 @@ export const en = {
   'studio.err.denied':
     'Access refused. Allow the camera and microphone when Orbit asks — or revisit that refusal under Settings → Privacy → Site permissions.',
   'studio.err.mic': 'Microphone unavailable: {detail}',
+  'studio.err.systemAudio':
+    'System sound not found: the video will only have the microphone. On Linux, PulseAudio or PipeWire (pactl) is required.',
   'studio.err.save': 'The recording could not be written to disk.',
   'studio.err.empty':
     'No frame was captured: the take was empty. Check that the source you are recording is still open, then start again.',
