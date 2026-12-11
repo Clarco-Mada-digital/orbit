@@ -70,6 +70,9 @@ export class DownloadManager {
     directory = '',
     name = '',
     description = '',
+    // Session propre à ce téléchargement (clic droit dans une app : ses
+    // cookies à elle). Absente : celle du gestionnaire.
+    fetchImpl = null,
   }) {
     const id = `dm-${Date.now()}-${(sequence += 1)}`;
     const chosenConnections = Number.isFinite(connections) ? connections : null;
@@ -85,7 +88,7 @@ export class DownloadManager {
       name,
       description,
       priority,
-      fetchImpl: this.fetchImpl,
+      fetchImpl: typeof fetchImpl === 'function' ? fetchImpl : this.fetchImpl,
       resolveTarget: this.resolveTarget,
       globalLimiter: this.globalLimiter,
       onEvent: (event) => this.handle(task, event),

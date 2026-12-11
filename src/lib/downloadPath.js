@@ -79,3 +79,34 @@ export function savePlan({ configuredDir, systemDir, filename, ask = false, exis
     filename: name,
   };
 }
+
+// Referer d'un téléchargement lancé depuis une page (clic droit), selon la
+// règle par défaut des navigateurs (« strict-origin-when-cross-origin ») :
+// l'adresse complète vers le même site, l'origine seule vers un autre, rien
+// d'une page https vers un lien http. Certains serveurs de fichiers refusent
+// un téléchargement sans Referer ; aucun ne doit recevoir plus que ce que le
+// navigateur lui aurait dit.
+export function pageReferrer(pageUrl, targetUrl) {
+  let page;
+  let target;
+  try {
+    page = new URL(pageUrl);
+    target = new URL(targetUrl);
+  } catch {
+    return '';
+  }
+  if (!/^https?:$/.test(page.protocol) || !/^https?:$/.test(target.protocol)) return '';
+  if (page.protocol === 'https:' && target.protocol === 'http:') return '';
+  page.hash = '';
+  page.username = '';
+  page.password = '';
+  return page.origin === target.origin ? page.href : `${page.origin}/`;
+}
+
+// Sous-dossier de classement (« Vidéos », « Documents »…) quand le réglage
+// est actif ; `category` est la fonction de src/lib/downloadCategories.js.
+export function categorizedDir(baseDir, filename, { categorize = false, category, sep = '/' } = {}) {
+  if (!categorize || typeof category !== 'function') return baseDir;
+  const sub = safeFileName(category(safeFileName(filename)));
+  return sub ? `${String(baseDir).replace(/[\\/]+$/, '')}${sep}${sub}` : baseDir;
+}

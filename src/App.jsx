@@ -223,7 +223,10 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
       })
       .catch((error) => console.error('[orbit] historique des téléchargements indisponible:', error));
     const off = window.electronAPI?.onDownload?.((payload) => {
-      upsertDownload(payload);
+      // Tentative abandonnée au profit d'un autre moteur (voir
+      // downloadFromPage dans electron/main.js) : elle sort de la liste.
+      if (payload?.event === 'removed') useDownloadsStore.getState().remove(payload.id);
+      else upsertDownload(payload);
     });
     return () => {
       active = false;

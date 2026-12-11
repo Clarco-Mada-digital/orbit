@@ -138,3 +138,52 @@ test('la détection recopiée dans le preload ne dérive pas de ce module', asyn
   assert.deepEqual(hosts(copy), hosts(source), 'les sites connus diffèrent entre le module et le preload');
   assert.equal(paths(copy), paths(source), 'les pages sans média diffèrent entre le module et le preload');
 });
+
+// --- Quelle adresse pour CETTE vidéo -------------------------------------
+import { isVideoLink, mediaTargetUrl } from '../src/lib/mediaDetect.js';
+
+test('isVideoLink : pages de vidéo des sites courants, pas les pages de fil', () => {
+  for (const url of [
+    'https://www.youtube.com/watch?v=abc',
+    'https://www.youtube.com/shorts/abc_1',
+    'https://youtu.be/abc',
+    'https://www.facebook.com/page/videos/123456',
+    'https://www.facebook.com/watch/?v=123',
+    'https://www.facebook.com/reel/123',
+    'https://www.facebook.com/share/v/AbC1/',
+    'https://x.com/someone/status/1790000000000',
+    'https://www.instagram.com/p/C1x-yz/',
+    'https://www.instagram.com/reel/C1x-yz/',
+    'https://www.reddit.com/r/videos/comments/abc12/titre/',
+    'https://vimeo.com/123456',
+    'https://www.dailymotion.com/video/x8abc',
+    'https://www.tiktok.com/@user/video/7300000000',
+  ]) assert.equal(isVideoLink(url), true, url);
+  for (const url of ['https://www.facebook.com/', 'https://x.com/home', 'https://www.youtube.com/', 'https://vimeo.com/channels', 'javascript:alert(1)', 'pas une url']) {
+    assert.equal(isVideoLink(url), false, url);
+  }
+});
+
+test('mediaTargetUrl : sur un fil, le lien de la publication ; sur une page de vidéo, la page', () => {
+  // Fil Facebook : la page n'est pas une vidéo, la publication l'est.
+  assert.deepEqual(
+    mediaTargetUrl({ pageUrl: 'https://www.facebook.com/', links: ['/groups/x/', '/page/videos/42/'], src: 'blob:https://www.facebook.com/1' }),
+    { url: 'https://www.facebook.com/page/videos/42/', reason: 'post-link' },
+  );
+  // Accueil YouTube : l'aperçu au survol vit dans la vignette de SA vidéo.
+  assert.equal(mediaTargetUrl({ pageUrl: 'https://www.youtube.com/', links: ['/watch?v=zzz'] }).url, 'https://www.youtube.com/watch?v=zzz');
+  // Lecteur principal d'une page de vidéo : aucun lien autour, la page fait foi.
+  assert.deepEqual(mediaTargetUrl({ pageUrl: 'https://www.youtube.com/watch?v=abc', links: [], src: 'blob:x' }), { url: 'https://www.youtube.com/watch?v=abc', reason: 'page' });
+  // Site inconnu, fichier direct : la source de la balise.
+  assert.deepEqual(mediaTargetUrl({ pageUrl: 'https://blog.example/article', links: ['/tag/x'], src: '/media/clip.mp4' }), { url: 'https://blog.example/media/clip.mp4', reason: 'video-src' });
+  // Rien de mieux : la page (yt-dlp tentera son extracteur générique).
+  assert.equal(mediaTargetUrl({ pageUrl: 'https://blog.example/article', src: 'blob:abc' }).reason, 'page-fallback');
+});
+
+test('mediaTargetUrl : un lien vers un autre site ne décide pas du téléchargement', () => {
+  const piège = mediaTargetUrl({ pageUrl: 'https://blog.piege.example/', links: ['https://www.facebook.com/page/videos/42/'], src: 'blob:x' });
+  assert.equal(piège.reason, 'page-fallback');
+  // Sous-domaines et adresses courtes du même site : acceptés.
+  assert.equal(mediaTargetUrl({ pageUrl: 'https://m.facebook.com/', links: ['https://www.facebook.com/reel/1'] }).reason, 'post-link');
+  assert.equal(mediaTargetUrl({ pageUrl: 'https://www.youtube.com/', links: ['https://youtu.be/abc'] }).reason, 'post-link');
+});

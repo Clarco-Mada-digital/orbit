@@ -8,6 +8,37 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.6] — 2026-12-11
+
+### Corrigé
+- Enregistrement d'écran sous Linux : « Micro + son du système » ne gardait
+  que le micro. Chromium ne propose pas les entrées « Monitor of … » de
+  PulseAudio / PipeWire ; le studio crée maintenant, le temps de la prise, une
+  entrée qui recopie la sortie son par défaut (retirée à la fermeture). Le son
+  système est capté sans traitement de voix (ni annulation d'écho, ni
+  débruitage), et un message prévient s'il reste introuvable au lieu de livrer
+  une vidéo sans lui.
+- Téléchargement par clic droit (« Télécharger le lien… », « Enregistrer
+  l'image… ») : il passe désormais par le même moteur que la section
+  Téléchargements (connexions multiples, reprise, plafonds de débit, classement
+  par type), avec les cookies de l'app et le Referer de la page. Si un serveur
+  refuse ce moteur, le navigateur prend le relais, sans doublon dans la liste.
+  Les téléchargements lancés par la page elle-même suivent aussi le classement
+  par type.
+- Bouton de téléchargement posé sur les vidéos : sur un fil (Facebook, X,
+  Instagram, Reddit, accueil YouTube), il envoyait l'adresse du fil au lieu de
+  celle de la vidéo, et le téléchargement échouait. Il prend maintenant le lien
+  de la publication qui contient la vidéo, se pose sur la vidéo visible (celle
+  qui joue d'abord) au lieu de la première du document, s'efface quand aucune
+  vidéo n'est à l'écran, et reste visible en plein écran.
+
+### Sécurité
+- Bouton vidéo : seul un lien du même site que la page peut décider de ce qui
+  est téléchargé ; une page ne peut plus faire télécharger, au clic, la vidéo
+  d'un autre site avec les cookies de l'utilisateur pour ce site.
+- Referer des téléchargements par clic droit selon la règle des navigateurs :
+  l'origine seule vers un autre site, rien d'une page https vers un lien http.
+
 ## [1.25.5] — 2026-12-09
 
 ### Ajouté

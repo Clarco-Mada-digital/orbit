@@ -80,7 +80,7 @@ import {
   scaleSensitiveRects,
   sensitiveMatchIsValid,
 } from '../src/lib/sensitive.js';
-import { savePlan } from '../src/lib/downloadPath.js';
+import { savePlan, pageReferrer, categorizedDir } from '../src/lib/downloadPath.js';
 import { downloadCategory } from '../src/lib/downloadCategories.js';
 import { mediaFormatOptions, parseDownloadUrl } from '../src/lib/downloadOptions.js';
 import { selectCookiesForUrl } from '../src/lib/mediaCookies.js';
@@ -2223,8 +2223,16 @@ function setupDownloads(ses) {
   ses.on('will-download', (_event, item) => {
     const url = item.getURL();
     const id = `dl-${Date.now()}-${(downloadSeq += 1)}`;
+    // Même rangement que le moteur accéléré : avec « classer par type », un
+    // fichier lancé par la page va dans le même sous-dossier que s'il avait
+    // été ajouté dans Téléchargements. La question « où enregistrer ? », elle,
+    // part toujours du dossier de base.
+    const baseDir = downloadPrefs.dir || systemDownloadsDir();
+    const configuredDir = downloadPrefs.ask
+      ? downloadPrefs.dir
+      : categorizedDir(baseDir, item.getFilename(), { categorize: downloadPrefs.categorize, category: downloadCategory, sep: path.sep });
     const initialPlan = savePlan({
-      configuredDir: downloadPrefs.dir,
+      configuredDir,
       systemDir: systemDownloadsDir(),
       filename: item.getFilename(),
       ask: downloadPrefs.ask,
@@ -2385,11 +2393,74 @@ async function pickEngineTarget({ url, filename, id, directory = '', name = '' }
   return { filePath: uniquePath(path.join(dir, safeName)) };
 }
 
+// Clic droit « Télécharger le lien… » / « Enregistrer l'image… » : MÊME
+// moteur que la section Téléchargements. Avant, ce chemin passait par le
+// navigateur (une connexion, ni reprise, ni plafond, ni classement par type),
+// et le même lien ne se comportait pas pareil selon la porte d'entrée.
+//
+// Ce qui faisait l'intérêt du navigateur est conservé : la session de l'app
+// (ses cookies, donc les liens réservés aux comptes connectés) et le Referer
+// de la page, selon la règle des navigateurs. Si le serveur refuse le moteur
+// accéléré dès la première requête, on rend la main au navigateur.
+// blob: et data: (fichiers fabriqués par la page) restent au navigateur.
+const pageFallbacks = new Map(); // id du moteur → relance par le navigateur
+
+function downloadFromPage(wc, url) {
+  if (!wc || wc.isDestroyed() || !isDownloadableUrl(url)) return;
+  const parsed = isWebUrl(url) ? parseDownloadUrl(url) : null;
+  if (!parsed?.success || parsed.type !== 'file') {
+    wc.downloadURL(url);
+    return;
+  }
+  const ses = wc.session;
+  const referrer = pageReferrer(wc.getURL(), parsed.url);
+  const viaBrowser = () => {
+    if (!wc.isDestroyed()) wc.downloadURL(parsed.url);
+    else ses.downloadURL(parsed.url);
+  };
+  try {
+    const res = getDownloadEngine().add({
+      url: parsed.url,
+      headers: referrer ? { Referer: referrer } : {},
+      fetchImpl: (target, init) => ses.fetch(target, init),
+    });
+    if (res?.success && res.id) pageFallbacks.set(res.id, viaBrowser);
+    else viaBrowser();
+  } catch (error) {
+    console.error('[orbit] moteur accéléré indisponible pour le clic droit:', error);
+    viaBrowser();
+  }
+}
+
 // Le moteur parle la même langue que le téléchargement natif : l'interface
 // n'a qu'un seul format d'événement à connaître.
 function handleEngineEvent(payload) {
   const id = payload?.id;
   if (!id) return;
+  const fallback = pageFallbacks.get(id);
+  if (fallback) {
+    // Refus à la toute première requête (aucun fichier encore choisi) : on
+    // efface cette tentative et le navigateur prend le relais, sans doublon
+    // dans la liste.
+    if (payload.state === 'interrupted' && !payload.savePath) {
+      pageFallbacks.delete(id);
+      console.warn(`[orbit] moteur accéléré refusé (${payload.error || 'sans détail'}) : relais par le navigateur`);
+      setImmediate(() => {
+        try {
+          getDownloadEngine().remove(id);
+        } catch {
+          /* déjà sorti du moteur */
+        }
+      });
+      downloads.delete(id);
+      downloadHistory = getDownloadHistory().filter((entry) => entry.id !== id);
+      saveDownloadHistory();
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orbit:download', { id, event: 'removed' });
+      fallback();
+      return;
+    }
+    if (payload.savePath || ['completed', 'cancelled', 'interrupted'].includes(payload.state)) pageFallbacks.delete(id);
+  }
   const previous = downloads.get(id) || {};
   downloads.set(id, {
     ...previous,
@@ -3989,7 +4060,7 @@ function buildGuestContextMenu(wc, params) {
       t.push({ label: item.label, click: () => runAppContextItem(item, params, wc) });
     }
     if (isDownloadableUrl(params.linkURL)) {
-      t.push({ label: 'Télécharger le lien…', click: () => wc.downloadURL(params.linkURL) });
+      t.push({ label: 'Télécharger le lien…', click: () => downloadFromPage(wc, params.linkURL) });
     }
     t.push({ type: 'separator' });
   }
@@ -4017,7 +4088,7 @@ function buildGuestContextMenu(wc, params) {
     });
     t.push({ label: "Copier l'adresse de l'image", click: () => copyTextToClipboard(params.srcURL) });
     if (isDownloadableUrl(params.srcURL)) {
-      t.push({ label: "Enregistrer l'image…", click: () => wc.downloadURL(params.srcURL) });
+      t.push({ label: "Enregistrer l'image…", click: () => downloadFromPage(wc, params.srcURL) });
     }
     if (isWebUrl(params.srcURL)) {
       t.push({
@@ -6583,7 +6654,7 @@ handleFromUi('ctx:action', async (_event, { wcId, action, value } = {}) => {
       if (params.linkURL) copyTextToClipboard(params.linkURL);
       break;
     case 'downloadLink':
-      if (isDownloadableUrl(params.linkURL)) wc.downloadURL(params.linkURL);
+      downloadFromPage(wc, params.linkURL);
       break;
     case 'copyImage':
       if (!(await focusGuestContents(wc))) return { success: false, error: 'focus-failed' };
@@ -6593,7 +6664,7 @@ handleFromUi('ctx:action', async (_event, { wcId, action, value } = {}) => {
       if (params.srcURL) copyTextToClipboard(params.srcURL);
       break;
     case 'saveImage':
-      if (isDownloadableUrl(params.srcURL)) wc.downloadURL(params.srcURL);
+      downloadFromPage(wc, params.srcURL);
       break;
     case 'openImage':
       if (isWebUrl(params.srcURL)) openOutsideGuarded(wc, params.srcURL, 'Ouvrir l’image dans le navigateur');

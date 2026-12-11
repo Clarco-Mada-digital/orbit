@@ -119,3 +119,22 @@ test('savePlan : rien de réglé, rien qui encombre → dossier système, nom in
   assert.equal(plan.savePath, '/home/lea/Téléchargements/photo.png');
   assert.equal(plan.mustAsk, false);
 });
+
+import { pageReferrer, categorizedDir } from '../src/lib/downloadPath.js';
+
+test('pageReferrer : même site complet, autre site origine seule, jamais https → http', () => {
+  assert.equal(pageReferrer('https://a.com/page?x=1#frag', 'https://a.com/f.zip'), 'https://a.com/page?x=1');
+  assert.equal(pageReferrer('https://a.com/secret/page?token=1', 'https://cdn.b.com/f.zip'), 'https://a.com/');
+  assert.equal(pageReferrer('https://a.com/page', 'http://a.com/f.zip'), '');
+  assert.equal(pageReferrer('https://u:p@a.com/page', 'https://a.com/f.zip'), 'https://a.com/page');
+  assert.equal(pageReferrer('file:///etc/passwd', 'https://a.com/f'), '');
+  assert.equal(pageReferrer('pas une url', 'https://a.com/f'), '');
+});
+
+test('categorizedDir : sous-dossier seulement si demandé', () => {
+  const category = (name) => (name.endsWith('.mp4') ? 'Vidéos' : 'Autres');
+  assert.equal(categorizedDir('/home/x/Téléchargements', 'film.mp4', { categorize: true, category }), '/home/x/Téléchargements/Vidéos');
+  assert.equal(categorizedDir('/home/x/Téléchargements/', 'a.bin', { categorize: true, category }), '/home/x/Téléchargements/Autres');
+  assert.equal(categorizedDir('/home/x/Téléchargements', 'film.mp4', { categorize: false, category }), '/home/x/Téléchargements');
+  assert.equal(categorizedDir('/d', 'f', { categorize: true, category: () => '../../etc' }), '/d/etc');
+});

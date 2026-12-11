@@ -80,6 +80,97 @@ if (window.top === window.self) {
 
   const shouldOffer = () => /^https?:/i.test(location.protocol) && (knownPage() || realVideos().length > 0);
 
+  // --- Quelle adresse pour CETTE vidéo (miroir de mediaTargetUrl) ---------
+  // Sur un fil (accueil Facebook, X, Reddit…), l'adresse de la page ne mène à
+  // aucune vidéo : c'est le lien de la publication qui la contient qui compte.
+  const VIDEO_LINK =
+    /\/watch\/?\?(?:.*&)?v=|\/shorts\/[\w-]+|\/videos?\/[\w.-]+|\/reels?\/[\w-]+|\/status(?:es)?\/\d+|\/p\/[\w-]+|\/comments\/\w+|\/share\/[vr]\/\w+|\/clip\/[\w-]+|\/embed\/[\w-]+/i;
+  const isVideoLink = (value) => {
+    try {
+      const parsed = new URL(value);
+      if (!/^https?:$/.test(parsed.protocol)) return false;
+      const h = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      if (h === 'youtu.be' || h === 'fb.watch') return parsed.pathname.length > 1;
+      if ((h === 'vimeo.com' || h.endsWith('.vimeo.com')) && /^\/\d+\/?$/.test(parsed.pathname)) return true;
+      return VIDEO_LINK.test(`${parsed.pathname}${parsed.search}`);
+    } catch {
+      return false;
+    }
+  };
+  // Même site que la page (miroir de sameMediaSite) : un lien vers un AUTRE
+  // site ne doit pas décider de ce qui est téléchargé avec ses cookies.
+  const siteOf = (h) => h.toLowerCase().split('.').slice(-2).join('.');
+  const SHORT_HOSTS = { 'youtu.be': 'youtube.com', 'fb.watch': 'facebook.com' };
+  const sameSite = (value) => {
+    try {
+      const h = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+      return siteOf(SHORT_HOSTS[h] || h) === siteOf(location.hostname);
+    } catch {
+      return false;
+    }
+  };
+  const absolute = (value) => {
+    try {
+      return new URL(value, location.href).href;
+    } catch {
+      return '';
+    }
+  };
+  // Les liens autour de la vidéo, du plus proche au plus lointain : le lien
+  // qui l'enveloppe, puis ceux de la publication (article, carte de vidéo).
+  const CONTAINERS = 'article, [role="article"], shreddit-post, ytd-rich-item-renderer, ytd-video-renderer, ytd-reel-item-renderer, ytd-compact-video-renderer, [data-pagelet^="FeedUnit"], [data-testid="tweet"]';
+  const linksAround = (video) => {
+    const out = [];
+    const own = video.closest('a[href]');
+    if (own) out.push(own.getAttribute('href'));
+    const box = video.closest(CONTAINERS);
+    if (box) {
+      const permalink = box.getAttribute('permalink');
+      if (permalink) out.push(permalink);
+      for (const a of box.querySelectorAll('a[href]')) {
+        out.push(a.getAttribute('href'));
+        if (out.length > 60) break;
+      }
+    }
+    return out;
+  };
+  const targetUrl = (video) => {
+    if (video) {
+      for (const link of linksAround(video)) {
+        const href = absolute(link);
+        if (href && isVideoLink(href) && sameSite(href)) return href;
+      }
+    }
+    if (knownPage()) return location.href;
+    const direct = video ? absolute(video.currentSrc || video.src || '') : '';
+    if (/^https?:/i.test(direct)) return direct;
+    return location.href;
+  };
+
+  // La vidéo que l'on regarde : la plus visible à l'écran, celle qui joue en
+  // priorité. Avant, c'était la PREMIÈRE du document — souvent hors de l'écran
+  // sur un fil, et la pastille restait collée en haut de la fenêtre.
+  const currentVideo = () => {
+    let best = null;
+    let bestScore = 0;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    for (const video of realVideos()) {
+      const rect = video.getBoundingClientRect();
+      if (rect.width < 200 || rect.height < 120) continue;
+      const visible =
+        Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0)) *
+        Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+      if (visible < rect.width * rect.height * 0.35) continue;
+      const score = visible * (video.paused ? 1 : 3);
+      if (score > bestScore) {
+        best = video;
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
   // --- Réglage ------------------------------------------------------------
   // 'both' | 'overlay' | 'topbar' | 'none' — seuls 'both' et 'overlay'
   // affichent quelque chose ici. Inconnu = 'both' (défaut), jamais le silence.
@@ -103,6 +194,8 @@ if (window.top === window.self) {
   let note = null;
   let busy = false;
   let opened = false;
+  let placedOn = null; // la vidéo sous la pastille
+  let menuTarget = '';
 
   function build() {
     if (host) return;
@@ -196,7 +289,7 @@ if (window.top === window.self) {
     const audio = document.createElement('button');
     audio.type = 'button';
     audio.setAttribute('role', 'menuitem');
-    audio.innerHTML = '<span aria-hidden="true">♪</span><span>Audio seulement</span><span class="hint">mp3</span>';
+    audio.innerHTML = '<span aria-hidden="true">♪</span><span>Audio seulement</span>';
 
     note = document.createElement('p');
     note.setAttribute('role', 'status');
@@ -227,7 +320,9 @@ if (window.top === window.self) {
         // Le processus principal reçoit la session de CETTE page : c'est de là
         // que viennent les cookies qui débloquent Facebook et les vidéos
         // réservées (voir startMediaDownload dans electron/main.js).
-        const res = await ipcRenderer.invoke('media:download', { url: location.href, mode });
+        // L'adresse est figée à l'ouverture du menu : la vidéo choisie est
+        // celle sur laquelle on a cliqué, même si le fil a bougé depuis.
+        const res = await ipcRenderer.invoke('media:download', { url: menuTarget || targetUrl(currentVideo()), mode });
         if (res && res.success === false) {
           say(res.error === 'destination-dialog-open'
             ? 'Une destination est déjà demandée.'
@@ -250,6 +345,7 @@ if (window.top === window.self) {
 
     pill.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (!opened) menuTarget = targetUrl(placedOn || currentVideo());
       setOpen(!opened);
       if (opened) video.focus();
     });
@@ -282,16 +378,20 @@ if (window.top === window.self) {
   // Sans vidéo repérable, elle se range dans le coin de la fenêtre.
   const place = () => {
     if (!wrap) return;
-    const video = realVideos().find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return rect.width >= 200 && rect.height >= 120;
-    });
+    // Menu ouvert : la pastille ne saute pas d'une vidéo à l'autre sous le doigt.
+    const video = opened && placedOn && placedOn.isConnected ? placedOn : currentVideo();
+    placedOn = video;
     if (!video) {
+      // Page de vidéo d'un site connu (lecteur chiffré, sans <video> lisible) :
+      // la pastille se range dans le coin. Ailleurs (fil défilé hors des
+      // vidéos), rien à proposer : elle s'efface.
+      wrap.style.display = knownPage() ? '' : 'none';
       wrap.style.left = 'auto';
       wrap.style.top = '84px';
       wrap.style.right = '18px';
       return;
     }
+    wrap.style.display = '';
     const rect = video.getBoundingClientRect();
     const inset = 10;
     wrap.style.right = 'auto';
@@ -315,9 +415,18 @@ if (window.top === window.self) {
   window.addEventListener('scroll', requestPlace, { passive: true, capture: true });
   window.addEventListener('resize', requestPlace, { passive: true });
 
+  // En plein écran, seul l'élément plein écran est affiché : la pastille doit
+  // y vivre, sinon elle disparaît précisément quand on regarde la vidéo. Une
+  // <video> elle-même mise en plein écran ne peut rien contenir : tant pis.
+  const hostRoot = () => {
+    const fs = document.fullscreenElement;
+    if (fs && fs.tagName !== 'VIDEO') return fs;
+    return document.body || document.documentElement;
+  };
+
   function show() {
     build();
-    const root = document.body || document.documentElement;
+    const root = hostRoot();
     if (root && host.parentNode !== root) root.appendChild(host);
   }
 
@@ -359,6 +468,10 @@ if (window.top === window.self) {
       if (host && host.parentNode) place();
     }, 1000);
     window.addEventListener('popstate', later);
+    document.addEventListener('fullscreenchange', () => {
+      if (host && host.parentNode) show();
+      requestPlace();
+    });
     // Une vidéo ajoutée après coup (lecteur chargé en différé)
     document.addEventListener('loadedmetadata', later, true);
     document.addEventListener('play', later, true);

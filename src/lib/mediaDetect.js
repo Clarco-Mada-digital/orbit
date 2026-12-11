@@ -123,3 +123,71 @@ export function surfaceFlags(setting) {
       return { overlay: true, topbar: true };
   }
 }
+
+// --- QUELLE adresse télécharger pour une vidéo donnée ---------------------
+//
+// Le bouton posé sur la vidéo envoyait toujours l'adresse de la PAGE. Sur une
+// page de vidéo (youtube.com/watch?v=…), c'est juste. Sur un FIL (accueil
+// Facebook, X, Reddit, Instagram, accueil YouTube avec ses aperçus), la page
+// est « facebook.com/ » : yt-dlp n'y trouve rien et le bouton échouait
+// précisément là où l'on voit le plus de vidéos.
+//
+// On regarde donc d'abord les liens qui entourent CETTE vidéo (la publication
+// qui la contient) : le premier qui ressemble à une page de vidéo l'emporte.
+//
+//   pageUrl   l'adresse de la page
+//   links     adresses trouvées autour de la vidéo (lien parent, liens de la
+//             publication, attribut « permalink »…), dans l'ordre de proximité
+//   src       la source de la balise <video> (souvent blob:, inutilisable)
+//
+// Rend { url, reason }. Copie conforme dans electron/media-button-preload.cjs.
+const VIDEO_LINK =
+  /\/watch\/?\?(?:.*&)?v=|\/shorts\/[\w-]+|\/videos?\/[\w.-]+|\/reels?\/[\w-]+|\/status(?:es)?\/\d+|\/p\/[\w-]+|\/comments\/\w+|\/share\/[vr]\/\w+|\/clip\/[\w-]+|\/embed\/[\w-]+/i;
+
+export function isVideoLink(value) {
+  try {
+    const parsed = new URL(value);
+    if (!/^https?:$/.test(parsed.protocol)) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be' || host === 'fb.watch') return parsed.pathname.length > 1;
+    // Vimeo : l'identifiant de la vidéo EST le chemin.
+    if ((host === 'vimeo.com' || host.endsWith('.vimeo.com')) && /^\/\d+\/?$/.test(parsed.pathname)) return true;
+    return VIDEO_LINK.test(`${parsed.pathname}${parsed.search}`);
+  } catch {
+    return false;
+  }
+}
+
+// Même site, approximé par les deux derniers éléments de l'hôte
+// (« m.facebook.com » et « www.facebook.com » vont ensemble). Une page ne doit
+// pas pouvoir, par un lien posé autour de sa vidéo, faire télécharger une
+// vidéo d'un AUTRE site avec les cookies de l'utilisateur pour ce site-là.
+const siteOf = (host) => host.toLowerCase().split('.').slice(-2).join('.');
+const SHORT_HOSTS = { 'youtu.be': 'youtube.com', 'fb.watch': 'facebook.com' };
+export function sameMediaSite(pageUrl, linkUrl) {
+  try {
+    const a = siteOf(new URL(pageUrl).hostname);
+    const host = new URL(linkUrl).hostname.toLowerCase().replace(/^www\./, '');
+    return siteOf(SHORT_HOSTS[host] || host) === a;
+  } catch {
+    return false;
+  }
+}
+
+export function mediaTargetUrl({ pageUrl = '', links = [], src = '' } = {}) {
+  const absolute = (value) => {
+    try {
+      return new URL(value, pageUrl).href;
+    } catch {
+      return '';
+    }
+  };
+  for (const link of Array.isArray(links) ? links : []) {
+    const href = absolute(link);
+    if (href && isVideoLink(href) && sameMediaSite(pageUrl, href)) return { url: href, reason: 'post-link' };
+  }
+  if (isKnownMediaPage(pageUrl)) return { url: pageUrl, reason: 'page' };
+  const direct = absolute(src);
+  if (/^https?:/i.test(direct)) return { url: direct, reason: 'video-src' };
+  return { url: pageUrl, reason: 'page-fallback' };
+}
