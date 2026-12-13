@@ -37,6 +37,7 @@ const ANNOTATION_TERMS = {
   text: ['écrire sur l’image', "écrire sur l'image", 'outil texte'],
   step: ['étape numérotée', 'étapes numérotées', 'pastille numérotée'],
   blur: ['pixellis', 'masquer'],
+  softBlur: ['flouter'],
   crop: ['recadr'],
 };
 

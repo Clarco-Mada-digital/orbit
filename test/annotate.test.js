@@ -8,6 +8,9 @@ import {
   arrowHead,
   clampAdjustments,
   cssFilterFor,
+  hitTestShape,
+  moveShape,
+  shapeBounds,
   normalizeRect,
   parsePngDataUrl,
   pixelateBlockSize,
@@ -21,6 +24,21 @@ import {
   textFontSize,
   toImagePoint,
 } from '../src/lib/annotate.js';
+
+test('sélection et déplacement des annotations conservent leur géométrie', () => {
+  const arrow = { tool: 'arrow', from: { x: 10, y: 10 }, to: { x: 110, y: 110 }, width: 4 };
+  assert.equal(hitTestShape(arrow, { x: 60, y: 62 }, 5), true);
+  assert.equal(hitTestShape(arrow, { x: 15, y: 100 }, 5), false);
+  const moved = moveShape(arrow, 20, -5);
+  assert.deepEqual(moved.from, { x: 30, y: 5 });
+  assert.deepEqual(moved.to, { x: 130, y: 105 });
+  assert.deepEqual(arrow.from, { x: 10, y: 10 });
+  const mask = { tool: 'softBlur', rect: { x: 20, y: 30, width: 40, height: 50 } };
+  assert.equal(hitTestShape(mask, { x: 40, y: 40 }, 3), true);
+  assert.deepEqual(shapeBounds(moveShape(mask, -10, 5)), { x: 10, y: 35, width: 40, height: 50 });
+  const pen = { tool: 'pen', points: [{ x: 1, y: 2 }, { x: 4, y: 8 }] };
+  assert.deepEqual(moveShape(pen, 2, 3).points, [{ x: 3, y: 5 }, { x: 6, y: 11 }]);
+});
 
 test('clampAdjustments : borne, arrondit et répare les valeurs absurdes', () => {
   assert.deepEqual(clampAdjustments({}), DEFAULT_ADJUSTMENTS);
@@ -212,6 +230,7 @@ test('ANNOTATION_TOOLS : la barre d\'outils et le dessin parlent de la même lis
     'text',
     'step',
     'blur',
+    'softBlur',
     'crop',
   ]);
 });

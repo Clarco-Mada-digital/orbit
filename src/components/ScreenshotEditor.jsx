@@ -18,6 +18,7 @@ import {
   EyeOff,
   Highlighter,
   ListOrdered,
+  MousePointer2,
   Pencil,
   Redo2,
   RotateCcw,
@@ -43,9 +44,12 @@ import {
   nextStepNumber,
   normalizeCrop,
   normalizeRect,
+  hitTestShape,
+  moveShape,
   pixelateBlockSize,
   pixelateGrid,
   shapeIsMeaningful,
+  shapeBounds,
   stepRadius,
   textFontSize,
   toImagePoint,
@@ -63,6 +67,7 @@ import { useT } from '../lib/i18n';
 // ---------------------------------------------------------------------------
 
 const TOOLS = [
+  { tool: 'select', icon: MousePointer2, key: 'annotate.toolSelect' },
   { tool: 'arrow', icon: ArrowUpRight, key: 'annotate.toolArrow' },
   { tool: 'rect', icon: Square, key: 'annotate.toolRect' },
   { tool: 'ellipse', icon: Circle, key: 'annotate.toolEllipse' },
@@ -71,6 +76,7 @@ const TOOLS = [
   { tool: 'text', icon: Type, key: 'annotate.toolText' },
   { tool: 'step', icon: ListOrdered, key: 'annotate.toolStep' },
   { tool: 'blur', icon: EyeOff, key: 'annotate.toolBlur' },
+  { tool: 'softBlur', icon: Droplet, key: 'annotate.toolSoftBlur' },
   { tool: 'crop', icon: Crop, key: 'annotate.toolCrop' },
 ];
 
@@ -89,6 +95,22 @@ function drawShape(ctx, shape, canvas, origin = { x: 0, y: 0 }) {
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = width;
+
+  if (shape.tool === 'softBlur') {
+    // Copie indépendante : un canvas ne peut pas se filtrer lui-même sans
+    // risquer de réutiliser des pixels déjà modifiés.
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    ctx.beginPath();
+    ctx.rect(shape.rect.x, shape.rect.y, shape.rect.width, shape.rect.height);
+    ctx.clip();
+    ctx.filter = `blur(${shape.blurRadius || 10}px)`;
+    ctx.drawImage(copy, origin.x, origin.y);
+    ctx.restore();
+    return;
+  }
 
   if (shape.tool === 'blur') {
     // La source est la toile elle-même : l'image y est déjà dessinée, donc
@@ -215,6 +237,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
   const [color, setColor] = useState(ANNOTATION_COLORS[0]);
   const [width, setWidth] = useState(ANNOTATION_WIDTHS[1]);
   const [shapes, setShapes] = useState([]);
+  const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState(null);
   const [adjustments, setAdjustments] = useState(DEFAULT_ADJUSTMENTS);
   const [textInput, setTextInput] = useState(null);
@@ -269,6 +292,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
     draftRef.current = null;
     textRef.current = null;
     setShapes([]);
+    setSelected(null);
     setDraft(null);
     setTextInput(null);
     setCrop(null);
@@ -468,6 +492,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
       textRef.current = null;
       setTextInput(null);
       setShapes(snapshot.shapes);
+      setSelected(null);
       setCrop(snapshot.crop);
       setAdjustments(snapshot.adjustments);
       setMaskedSensitive(snapshot.maskedSensitive);
@@ -548,6 +573,21 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
       return;
     }
     const at = pointOf(event);
+    if (tool === 'select') {
+      const ctx = canvasRef.current.getContext('2d');
+      const measure = (line, size) => {
+        ctx.font = `600 ${size}px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif`;
+        return ctx.measureText(line).width;
+      };
+      const tolerance = 8 / displayedScale();
+      const index = shapes.findLastIndex((shape) => hitTestShape(shape, at, tolerance, measure));
+      setSelected(index < 0 ? null : index);
+      if (index >= 0) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drawingRef.current = { pointerId: event.pointerId, from: at, index, original: shapes[index], moved: false };
+      }
+      return;
+    }
     if (tool === 'text') {
       // Sans cela, l'action par défaut du `mousedown` qui suit retire le focus
       // du champ à peine monté : il se referme avant la première frappe.
@@ -574,12 +614,23 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
         width: width * ratio,
         rect: normalizeRect(at, at, imageSize),
         ...(tool === 'blur' ? { blockSize: pixelateBlockSize(imageSize) } : {}),
+        ...(tool === 'softBlur' ? { blurRadius: Math.max(5, pixelateBlockSize(imageSize) / 2) } : {}),
       });
     }
   };
 
   const onPointerMove = (event) => {
     const drawing = drawingRef.current;
+    if (drawing?.index != null && drawing.pointerId === event.pointerId) {
+      const at = pointOf(event);
+      const dx = at.x - drawing.from.x, dy = at.y - drawing.from.y;
+      if (!drawing.moved && (dx || dy)) {
+        remember();
+        drawing.moved = true;
+      }
+      if (drawing.moved) setShapes((list) => list.map((shape, index) => index === drawing.index ? moveShape(drawing.original, dx, dy) : shape));
+      return;
+    }
     const current = draftRef.current;
     if (!drawing || drawing.pointerId !== event.pointerId || !current) return;
     const at = pointOf(event);
@@ -596,6 +647,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
     const drawing = drawingRef.current;
     if (!drawing || drawing.pointerId !== event.pointerId) return;
     drawingRef.current = null;
+    if (drawing.index != null) return;
     const current = draftRef.current;
     setDraftShape(null);
     if (!current) return;
@@ -618,6 +670,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
   const clearAll = () => {
     remember();
     setShapes([]);
+    setSelected(null);
     setText(null);
     setCrop(null);
     setMaskedSensitive(false);
@@ -676,6 +729,12 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
   }, [textOpen]);
 
   const edited = shapes.length > 0 || Boolean(crop) || !adjustmentsAreNeutral(adjustments);
+  const selectedBounds = tool === 'select' && selected != null && shapes[selected]
+    ? shapeBounds(shapes[selected], (line, size) => {
+        const ctx = canvasRef.current.getContext('2d');
+        ctx.font = `600 ${size}px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif`;
+        return ctx.measureText(line).width;
+      }) : null;
 
   return (
     <div className="flex min-h-0 flex-col">
@@ -684,7 +743,7 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
           <button
             key={value}
             type="button"
-            onClick={() => setTool(value)}
+            onClick={() => { setTool(value); setSelected(null); }}
             title={t(key)}
             aria-label={t(key)}
             aria-pressed={tool === value}
@@ -872,10 +931,19 @@ const ScreenshotEditor = forwardRef(function ScreenshotEditor({ dataUrl, alt, se
             role="img"
             className={`block touch-none rounded-lg shadow-xl ${zoomScale ? '' : 'h-auto max-h-[66vh] max-w-full object-contain'}`}
             style={{
-              cursor: tool === 'text' ? 'text' : 'crosshair',
+              cursor: tool === 'select' ? 'grab' : tool === 'text' ? 'text' : 'crosshair',
               ...(zoomScale && viewSize ? { width: viewSize.width * zoomScale, height: viewSize.height * zoomScale, maxWidth: 'none' } : {}),
             }}
           />
+          {selectedBounds && viewSize && (
+            <div aria-hidden="true" className="pointer-events-none absolute border-2 border-dashed border-blue-400" style={{
+              left: `${(selectedBounds.x - origin.x) / viewSize.width * 100}%`,
+              top: `${(selectedBounds.y - origin.y) / viewSize.height * 100}%`,
+              width: `${selectedBounds.width / viewSize.width * 100}%`,
+              height: `${selectedBounds.height / viewSize.height * 100}%`,
+              minWidth: 3, minHeight: 3,
+            }} />
+          )}
           {textInput && textStyle && (
             <textarea
               ref={textFieldRef}

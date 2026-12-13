@@ -697,6 +697,7 @@ export const fr = {
   'cm.inspect': 'Inspecter',
 
   // Annotation d'une capture (avant enregistrement)
+  'annotate.toolSelect': 'Sélectionner et déplacer une annotation',
   'annotate.toolArrow': 'Flèche',
   'annotate.toolRect': 'Rectangle',
   'annotate.toolEllipse': 'Ellipse',
@@ -705,6 +706,7 @@ export const fr = {
   'annotate.toolText': 'Texte',
   'annotate.toolStep': 'Étape numérotée (1, 2, 3…)',
   'annotate.toolBlur': 'Masquer (pixelliser)',
+  'annotate.toolSoftBlur': 'Flouter une zone',
   'annotate.toolCrop': 'Recadrer',
   'annotate.cropReset': 'Tout l’écran',
   'annotate.cropResetHint': 'Revenir à la capture entière (les annotations sont conservées)',
@@ -1375,6 +1377,7 @@ export const en = {
   'cm.inspect': 'Inspect',
 
   // Screenshot annotation (before saving)
+  'annotate.toolSelect': 'Select and move an annotation',
   'annotate.toolArrow': 'Arrow',
   'annotate.toolRect': 'Rectangle',
   'annotate.toolEllipse': 'Ellipse',
@@ -1383,6 +1386,7 @@ export const en = {
   'annotate.toolText': 'Text',
   'annotate.toolStep': 'Numbered step (1, 2, 3…)',
   'annotate.toolBlur': 'Redact (pixelate)',
+  'annotate.toolSoftBlur': 'Blur an area',
   'annotate.toolCrop': 'Crop',
   'annotate.cropReset': 'Whole screenshot',
   'annotate.cropResetHint': 'Back to the full screenshot (annotations are kept)',

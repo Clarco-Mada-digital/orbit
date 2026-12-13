@@ -415,6 +415,7 @@ pas sur une vignette.
 
 | Outil | À quoi il sert |
 | --- | --- |
+| **Sélectionner** | Cliquer sur une annotation puis la déplacer par glissement |
 | **Flèche** | Désigner un élément précis |
 | **Rectangle**, **Ellipse** | Entourer une zone |
 | **Dessin libre** (stylo) | Tracer à main levée |
@@ -422,6 +423,7 @@ pas sur une vignette.
 | **Texte** | Écrire sur l’image (`Entrée` valide, `Maj+Entrée` passe à la ligne) |
 | **Étape numérotée** | Poser des pastilles **1**, **2**, **3**… |
 | **Masquer (pixelliser)** | Rendre une zone illisible |
+| **Flouter** | Tracer un rectangle pour appliquer un flou doux à une zone |
 | **Recadrer** | Ne garder qu’une partie de la capture |
 
 ![L’éditeur d’annotation : trois étapes numérotées (1, 2, 3), une flèche ambrée et une zone masquée par pixellisation, en bas à droite](images/orbit-editeur-annotation.png)
@@ -433,8 +435,10 @@ Quelques précisions utiles :
   la pastille 3, le clic suivant redonne un 3 — pas un 4. L’épaisseur choisie
   dans la barre d’outils commande la taille de la pastille, comme elle commande
   la taille du texte.
-- **Le masquage est une pixellisation en blocs**, pas un flou : sur du texte, un
-  flou se devine encore, des blocs non.
+- **Le masquage utilise une pixellisation en blocs.** Le flou doux est aussi
+  disponible manuellement, mais peut laisser deviner des informations sensibles.
+- **Sélectionner** permet de déplacer une annotation, y compris un masque.
+  Le déplacement peut être annulé ou rétabli.
 - **Le recadrage ne déplace pas les annotations.** Il change la zone regardée ;
   le bouton **Tout l’écran** revient à la capture entière sans rien perdre.
 - Les curseurs **Luminosité**, **Contraste** et **Saturation** (bouton

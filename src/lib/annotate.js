@@ -9,8 +9,7 @@
 // verrouille les calculs sans navigateur.
 // ---------------------------------------------------------------------------
 
-// Outils de la barre. `pointer` ne dessine pas : il sert à déplacer/annuler
-// sans toucher à l'image (et reste l'outil par défaut).
+// Outils de dessin de la barre ; la sélection ne crée pas de forme.
 export const ANNOTATION_TOOLS = [
   'arrow',
   'rect',
@@ -20,8 +19,53 @@ export const ANNOTATION_TOOLS = [
   'text',
   'step',
   'blur',
+  'softBlur',
   'crop',
 ];
+
+// Les coordonnées restent dans l'image d'origine, même après recadrage.
+export function shapeBounds(shape, measureText) {
+  if (shape.rect) return { ...shape.rect };
+  if (shape.tool === 'step') {
+    const r = stepRadius(shape.width);
+    return { x: shape.at.x - r, y: shape.at.y - r, width: r * 2, height: r * 2 };
+  }
+  if (shape.tool === 'text') {
+    const size = textFontSize(shape.width);
+    const lines = String(shape.text || '').split('\n');
+    const width = Math.max(...lines.map((line) => measureText ? measureText(line, size) : line.length * size * 0.65), size / 2);
+    return { x: shape.at.x, y: shape.at.y, width, height: size * (1 + (lines.length - 1) * 1.22) };
+  }
+  const points = shape.points || (shape.from && shape.to ? [shape.from, shape.to] : []);
+  if (!points.length) return null;
+  const bounds = points.reduce((b, point) => ({
+    minX: Math.min(b.minX, point.x), minY: Math.min(b.minY, point.y),
+    maxX: Math.max(b.maxX, point.x), maxY: Math.max(b.maxY, point.y),
+  }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+  return { x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY };
+}
+
+export function hitTestShape(shape, point, tolerance, measureText) {
+  const bounds = shapeBounds(shape, measureText);
+  if (!bounds) return false;
+  const pad = tolerance + (shape.width || 0) * (shape.tool === 'highlight' ? 2 : 0.5);
+  if (point.x < bounds.x - pad || point.x > bounds.x + bounds.width + pad || point.y < bounds.y - pad || point.y > bounds.y + bounds.height + pad) return false;
+  const points = shape.points || (shape.tool === 'arrow' ? [shape.from, shape.to] : null);
+  if (!points) return true;
+  return points.some((end, i) => {
+    if (!i) return false;
+    const start = points[i - 1], dx = end.x - start.x, dy = end.y - start.y;
+    const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy) <= pad;
+  });
+}
+
+export function moveShape(shape, dx, dy) {
+  const move = (p) => ({ ...p, x: p.x + dx, y: p.y + dy });
+  return { ...shape, ...(shape.rect && { rect: move(shape.rect) }), ...(shape.at && { at: move(shape.at) }),
+    ...(shape.from && { from: move(shape.from) }), ...(shape.to && { to: move(shape.to) }),
+    ...(shape.points && { points: shape.points.map(move) }) };
+}
 
 export const ANNOTATION_COLORS = [
   '#ef4444', // rouge — ce qui ne va pas

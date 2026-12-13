@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Orbit — guide utilisateur</title>
 <meta name="author" content="Clarco RAHERINANDRASANA" />
-<meta name="description" content="Guide utilisateur complet d'Orbit — 1.25.0" />
+<meta name="description" content="Guide utilisateur complet d'Orbit — 1.25.7" />
 <!-- Fichier GÉNÉRÉ par scripts/build-docs.js à partir de docs/guide-utilisateur.md.
      Toute modification faite ici serait perdue à la prochaine génération. -->
 <style>
@@ -191,7 +191,7 @@
   <div class="cover-rule" aria-hidden="true"></div>
   <dl class="cover-meta">
     <div><dt>Auteur</dt><dd>Clarco RAHERINANDRASANA</dd></div>
-    <div><dt>Version</dt><dd>Orbit 1.25.0</dd></div>
+    <div><dt>Version</dt><dd>Orbit 1.25.7</dd></div>
     <div><dt>Édition</dt><dd>décembre 2026</dd></div>
   </dl>
 </section>
@@ -432,10 +432,10 @@ ce qui est affiché. Une capture à laquelle on n’a pas touché part telle que
 sans ré-encodage. L’éditeur prend la largeur disponible (jusqu’à 1400 px) et
 l’image jusqu’à 66 % de la hauteur de l’écran : on annote à taille lisible,
 pas sur une vignette.</p>
-<table><thead><tr><th>Outil</th><th>À quoi il sert</th></tr></thead><tbody><tr><td><strong>Flèche</strong></td><td>Désigner un élément précis</td></tr><tr><td><strong>Rectangle</strong>, <strong>Ellipse</strong></td><td>Entourer une zone</td></tr><tr><td><strong>Dessin libre</strong> (stylo)</td><td>Tracer à main levée</td></tr><tr><td><strong>Surligneur</strong></td><td>Attirer l’œil sans masquer ce qui est dessous</td></tr><tr><td><strong>Texte</strong></td><td>Écrire sur l’image (<code>Entrée</code> valide, <code>Maj+Entrée</code> passe à la ligne)</td></tr><tr><td><strong>Étape numérotée</strong></td><td>Poser des pastilles <strong>1</strong>, <strong>2</strong>, <strong>3</strong>…</td></tr><tr><td><strong>Masquer (pixelliser)</strong></td><td>Rendre une zone illisible</td></tr><tr><td><strong>Recadrer</strong></td><td>Ne garder qu’une partie de la capture</td></tr></tbody></table>
+<table><thead><tr><th>Outil</th><th>À quoi il sert</th></tr></thead><tbody><tr><td><strong>Sélectionner</strong></td><td>Cliquer sur une annotation puis la déplacer par glissement</td></tr><tr><td><strong>Flèche</strong></td><td>Désigner un élément précis</td></tr><tr><td><strong>Rectangle</strong>, <strong>Ellipse</strong></td><td>Entourer une zone</td></tr><tr><td><strong>Dessin libre</strong> (stylo)</td><td>Tracer à main levée</td></tr><tr><td><strong>Surligneur</strong></td><td>Attirer l’œil sans masquer ce qui est dessous</td></tr><tr><td><strong>Texte</strong></td><td>Écrire sur l’image (<code>Entrée</code> valide, <code>Maj+Entrée</code> passe à la ligne)</td></tr><tr><td><strong>Étape numérotée</strong></td><td>Poser des pastilles <strong>1</strong>, <strong>2</strong>, <strong>3</strong>…</td></tr><tr><td><strong>Masquer (pixelliser)</strong></td><td>Rendre une zone illisible</td></tr><tr><td><strong>Flouter</strong></td><td>Tracer un rectangle pour appliquer un flou doux à une zone</td></tr><tr><td><strong>Recadrer</strong></td><td>Ne garder qu’une partie de la capture</td></tr></tbody></table>
 <p><img src="images/orbit-editeur-annotation.png" alt="L’éditeur d’annotation : trois étapes numérotées (1, 2, 3), une flèche ambrée et une zone masquée par pixellisation, en bas à droite" /></p>
 <p>Quelques précisions utiles :</p>
-<ul><li><strong>Les étapes numérotées</strong> servent à documenter un parcours : chaque clic pose la pastille suivante, et la numérotation se fait toute seule. Si vous annulez la pastille 3, le clic suivant redonne un 3 — pas un 4. L’épaisseur choisie dans la barre d’outils commande la taille de la pastille, comme elle commande la taille du texte.</li><li><strong>Le masquage est une pixellisation en blocs</strong>, pas un flou : sur du texte, un flou se devine encore, des blocs non.</li><li><strong>Le recadrage ne déplace pas les annotations.</strong> Il change la zone regardée ; le bouton <strong>Tout l’écran</strong> revient à la capture entière sans rien perdre.</li><li>Les curseurs <strong>Luminosité</strong>, <strong>Contraste</strong> et <strong>Saturation</strong> (bouton <strong>Image</strong>) s’appliquent à l’enregistrement comme à l’aperçu.</li><li><strong>Annuler</strong> retire la dernière annotation, <strong>Tout effacer</strong> remet la capture dans son état d’origine, réglages compris.</li></ul>
+<ul><li><strong>Les étapes numérotées</strong> servent à documenter un parcours : chaque clic pose la pastille suivante, et la numérotation se fait toute seule. Si vous annulez la pastille 3, le clic suivant redonne un 3 — pas un 4. L’épaisseur choisie dans la barre d’outils commande la taille de la pastille, comme elle commande la taille du texte.</li><li><strong>Le masquage utilise une pixellisation en blocs.</strong> Le flou doux est aussi disponible manuellement, mais peut laisser deviner des informations sensibles.</li><li><strong>Sélectionner</strong> permet de déplacer une annotation, y compris un masque. Le déplacement peut être annulé ou rétabli.</li><li><strong>Le recadrage ne déplace pas les annotations.</strong> Il change la zone regardée ; le bouton <strong>Tout l’écran</strong> revient à la capture entière sans rien perdre.</li><li>Les curseurs <strong>Luminosité</strong>, <strong>Contraste</strong> et <strong>Saturation</strong> (bouton <strong>Image</strong>) s’appliquent à l’enregistrement comme à l’aperçu.</li><li><strong>Annuler</strong> retire la dernière annotation, <strong>Tout effacer</strong> remet la capture dans son état d’origine, réglages compris.</li></ul>
 <h3 id="masquer-les-donnees-sensibles-en-un-clic">Masquer les données sensibles en un clic</h3>
 <p>Partager une capture, c’est parfois partager ce qu’on n’avait pas vu. Orbit
 repère <strong>dans la page</strong>, avant la capture, les adresses <strong>e-mail</strong>, les
@@ -792,7 +792,7 @@ joignez pas de mots de passe, cookies ou données privées.</p>
 <ul><li><a href="https://github.com/Clarco-Mada-digital/orbit/releases/latest">Télécharger Orbit</a></li><li><a href="https://github.com/Clarco-Mada-digital/orbit">Code source</a></li><li><a href="./guide-utilisateur.pdf">Guide PDF</a></li><li><a href="./guide-developpeur.md">Guide développeur</a></li><li><a href="./index.html">Page de présentation</a></li></ul>
 <hr />
 <p><strong>Orbit</strong> · Développé par <strong>Clarco RAHERINANDRASANA</strong> · Licence MIT.</p>
-<p class="built">Orbit 1.25.0 · Clarco RAHERINANDRASANA · document généré le 2026-12-05 à partir de
+<p class="built">Orbit 1.25.7 · Clarco RAHERINANDRASANA · document généré le 2026-12-13 à partir de
 <code>docs/guide-utilisateur.md</code> (<code>npm run docs</code>).</p>
 </main>
 </body>
