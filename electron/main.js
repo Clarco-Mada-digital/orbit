@@ -3,9 +3,12 @@ import path from 'path';
 import fs from 'fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { extractOpenables } from './open-links.js';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { extractOpenables, isWebLink } from './open-links.js';
 import * as defaultApp from './default-app.js';
+
+const execFileAsync = promisify(execFile);
 import {
   stageRestore,
   applyPendingRestore,
@@ -421,6 +424,44 @@ function deliverOpenLinks(items) {
     }
   }
 
+}
+
+// --- « Ouvrir dans le navigateur » quand le navigateur, c'est Orbit ---------
+// Si l'utilisateur a choisi Orbit comme navigateur par défaut, confier un lien
+// au système le fait revenir… dans Orbit, après un détour par xdg-open et le
+// lancement d'une seconde instance. On court-circuite : page volante directe.
+// La réponse du bureau est gardée 30 s (xdg-mime coûte un processus).
+let orbitDefaultProbe = { at: 0, value: false };
+
+async function orbitIsDefaultBrowser() {
+  if (Date.now() - orbitDefaultProbe.at < 30_000) return orbitDefaultProbe.value;
+  let value = false;
+  try {
+    if (process.platform === 'linux') {
+      const { stdout } = await execFileAsync('xdg-mime', ['query', 'default', 'x-scheme-handler/https'], {
+        encoding: 'utf8',
+        timeout: 4000,
+      });
+      value = defaultApp.isOrbitDesktopId(stdout);
+    } else {
+      value = app.isDefaultProtocolClient('https');
+    }
+  } catch {
+    value = false;
+  }
+  orbitDefaultProbe = { at: Date.now(), value };
+  return value;
+}
+
+// À utiliser à la place de shell.openExternal pour un lien http(s).
+async function openInSystemBrowser(url) {
+  if (!isWebLink(url)) return;
+  if (app.isPackaged && (await orbitIsDefaultBrowser()) && mainWindow && !mainWindow.isDestroyed()) {
+    showMainWindow();
+    deliverOpenLinks([{ kind: 'url', url }]);
+    return;
+  }
+  shell.openExternal(url);
 }
 
 // ---------------------------------------------------------------------------
@@ -986,7 +1027,7 @@ ipcMain.handle('document:openOutside', (_event, url) => {
     if (externalUrl.protocol !== 'https:' && externalUrl.protocol !== 'http:') {
       return { success: false, reason: 'bad-url' };
     }
-    shell.openExternal(externalUrl.href);
+    openInSystemBrowser(externalUrl.href);
     return { success: true };
   } catch (err) {
     return { success: false, reason: String(err?.message || err) };
@@ -4905,7 +4946,7 @@ function removeExtensionFromAll(id, managedPath) {
 // Tout window.open depuis l'UI React → navigateur système
 function openExternalHandler({ url }) {
   if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-    shell.openExternal(url);
+    openInSystemBrowser(url);
   }
   return { action: 'deny' };
 }
@@ -5034,7 +5075,7 @@ ipcMain.handle('popup:maximize', (e) => {
   return { success: true, maximized: true };
 });
 ipcMain.handle('popup:openExternal', (_e, url) => {
-  if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) openInSystemBrowser(url);
   return { success: true };
 });
 
@@ -5116,7 +5157,7 @@ async function confirmTunnelExit(wc, url, what) {
 async function openOutsideGuarded(wc, url, what) {
   if (!isWebUrl(url)) return;
   const choice = await confirmTunnelExit(wc, url, what);
-  if (choice === 'leave') shell.openExternal(url);
+  if (choice === 'leave') openInSystemBrowser(url);
   else if (choice === 'stay') createOrbitPopup(url, guestPartitions.get(wc.id));
 }
 
@@ -5308,7 +5349,7 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
       else if (choice === 'leave') {
         if (rule && rule.action !== 'external' && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('rules:linkRouted', { url, rule });
-        } else shell.openExternal(url);
+        } else openInSystemBrowser(url);
       }
     });
     return { action: 'deny' };
@@ -5327,7 +5368,7 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
       // argus-disable-next-line — le schéma est vérifié en tête de fonction
       // (`if (!(url.startsWith('http://') || url.startsWith('https://')))` →
       // deny), une trentaine de lignes plus haut.
-      shell.openExternal(url);
+      openInSystemBrowser(url);
       return { action: 'deny' };
     }
     // `openInApp` et `flyPage` se jouent dans l'interface : on refuse la
@@ -5348,7 +5389,7 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
   } else if (popupStyle === 'external') {
     permLog(`fenêtre ${hostOf(url)} demandée par ${from} — navigateur externe`);
     // argus-disable-next-line — même garde de schéma en tête de fonction.
-    shell.openExternal(url);
+    openInSystemBrowser(url);
     return { action: 'deny' };
   }
 
@@ -11542,7 +11583,34 @@ function systemIntegrationContext() {
     iconPath: fs.existsSync(icon) ? icon : '',
     applicationsDir: path.join(app.getPath('home'), '.local', 'share', 'applications'),
     systemApplicationsDirs: ['/usr/share/applications', '/usr/local/share/applications'],
+    // Où le bureau garde les choix « application par défaut » de l'utilisateur
+    // (le premier est la référence freedesktop, le second un emplacement
+    // historique que certains bureaux lisent encore).
+    mimeappsFiles: [
+      path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'mimeapps.list'),
+      path.join(app.getPath('home'), '.local', 'share', 'applications', 'mimeapps.list'),
+    ],
   };
+}
+
+// Après une mise à jour d'AppImage, le raccourci d'Orbit change de nom (voir
+// default-app.js) : si l'utilisateur avait fait d'Orbit son navigateur par
+// défaut, ce choix pointe vers un fichier disparu. On le reporte sur le
+// raccourci actuel. L'intégrateur (AppImageLauncher…) peut créer ce raccourci
+// quelques secondes après le lancement : un second essai rattrape ce cas.
+function repairDefaultBrowserChoice(attempt = 0) {
+  if (process.platform !== 'linux' || !process.env.APPIMAGE) return;
+  try {
+    const res = defaultApp.repairDefaults(systemIntegrationContext());
+    if (res.changed) {
+      console.log(`[default-app] choix « par défaut » reporté sur ${res.currentId}`);
+      orbitDefaultProbe = { at: 0, value: false };
+    } else if (res.reason === 'no-current-entry' && attempt < 2) {
+      setTimeout(() => repairDefaultBrowserChoice(attempt + 1), 30_000).unref?.();
+    }
+  } catch (err) {
+    console.warn('[default-app] réparation impossible :', err?.message || err);
+  }
 }
 
 // Qui ouvre ce type aujourd'hui ? Lecture seule — sert uniquement à INFORMER
@@ -11749,6 +11817,9 @@ app.whenReady().then(async () => {
   // Un lien (ou un .html) a lancé Orbit : on le met en file — il partira dès
   // que l'interface aura signalé qu'elle est prête à les recevoir.
   deliverOpenLinks(openLinksFromArgv(process.argv.slice(1)));
+
+  // Choix « navigateur par défaut » cassé par une mise à jour : on le répare.
+  setTimeout(repairDefaultBrowserChoice, 3000);
 
   // Mise à jour automatique (après un court délai, laisser la fenêtre s'afficher)
   setTimeout(initAutoUpdate, 6000);

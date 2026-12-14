@@ -8,6 +8,21 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.8] — 2026-12-14
+
+### Corrigé
+- Orbit comme navigateur par défaut sous Linux (AppImage) : le choix se
+  perdait à chaque mise à jour. Le raccourci d'une AppImage change de nom avec
+  la version, et le système retombait alors sur un autre navigateur sans rien
+  dire. Au démarrage, Orbit reporte désormais ce choix sur son nouveau
+  raccourci, sans jamais toucher à un autre navigateur que vous auriez choisi.
+- Réglages → « Ouvrir avec » : une AppImage choisie comme navigateur par
+  défaut est maintenant reconnue comme telle.
+- Quand Orbit est le navigateur par défaut, « Ouvrir dans le navigateur » (et
+  les liens réglés pour partir vers le navigateur) ouvrent le lien
+  directement dans Orbit, en page volante, au lieu de faire un détour par le
+  système.
+
 ## [1.25.7] — 2026-12-11
 
 ### Corrigé

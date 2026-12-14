@@ -131,13 +131,125 @@ function linuxProposals(ctx = {}) {
   return { web, html };
 }
 
+// ---------------------------------------------------------------------------
+// AppImage : un raccourci qui change de nom à chaque mise à jour.
+//
+// AppImageLauncher (et appimaged) nomment l'entrée de bureau
+// « appimagekit_<empreinte>-Orbit.desktop », où l'empreinte dérive du CHEMIN
+// du fichier .AppImage. Or ce chemin contient la version
+// (Orbit-1.25.7_….AppImage) : à chaque mise à jour, nouvelle empreinte,
+// nouveau raccourci, et l'ancien est supprimé. Le choix « navigateur par
+// défaut » de l'utilisateur pointe alors vers un fichier disparu, et le bureau
+// retombe en silence sur un autre navigateur. C'est ce qu'on répare ici — et
+// SEULEMENT cela : une association qui désignait déjà Orbit.
+// ---------------------------------------------------------------------------
+
+// Un identifiant d'entrée de bureau qui désigne Orbit (le nôtre, celui d'un
+// paquet, ou celui posé par un intégrateur d'AppImage).
+export function isOrbitDesktopId(id) {
+  const name = path.basename(String(id || '').trim());
+  return name === DESKTOP_FILE || /^appimagekit_[0-9a-f]+-orbit\.desktop$/i.test(name);
+}
+
+function applicationDirs(ctx = {}) {
+  return [ctx.applicationsDir, ...(ctx.systemApplicationsDirs || [])].filter(Boolean);
+}
+
+function desktopIdExists(ctx, id) {
+  return applicationDirs(ctx).some((dir) => fs.existsSync(path.join(dir, id)));
+}
+
+// L'entrée de bureau qui lance CE fichier Orbit (celle dont Exec ou TryExec
+// cite `ctx.execPath`, le .AppImage en cours d'exécution). null si aucune
+// n'existe encore — l'intégrateur peut la créer quelques secondes après le
+// premier lancement d'une nouvelle version.
+export function findCurrentDesktopId(ctx = {}) {
+  const exe = String(ctx.execPath || '');
+  if (!exe) return null;
+  for (const dir of applicationDirs(ctx)) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith('.desktop') || !isOrbitDesktopId(name)) continue;
+      const text = readIfExists(path.join(dir, name)) || '';
+      const execs = text.match(/^(?:Exec|TryExec)=.*$/gim) || [];
+      if (execs.some((line) => line.includes(exe))) return name;
+    }
+  }
+  return null;
+}
+
+// Réécrit UN fichier mimeapps.list : dans [Default Applications] et
+// [Added Associations], toute entrée Orbit qui n'existe plus est remplacée par
+// `currentId`. Rien d'autre n'est touché — ni les autres navigateurs, ni les
+// sections, ni l'ordre. PUR sur le texte : `exists(id)` est fourni.
+export function repairMimeappsText(text, currentId, exists) {
+  let section = '';
+  let changed = false;
+  const lines = String(text).split('\n').map((line) => {
+    const head = line.match(/^\s*\[(.+)\]\s*$/);
+    if (head) {
+      section = head[1];
+      return line;
+    }
+    if (section !== 'Default Applications' && section !== 'Added Associations') return line;
+    const eq = line.indexOf('=');
+    if (eq < 0) return line;
+    const key = line.slice(0, eq);
+    const raw = line.slice(eq + 1);
+    const trailing = raw.trimEnd().endsWith(';');
+    const ids = raw.split(';').map((s) => s.trim()).filter(Boolean);
+    const out = [];
+    let touched = false;
+    for (const id of ids) {
+      const next = isOrbitDesktopId(id) && id !== currentId && !exists(id) ? currentId : id;
+      if (next !== id) touched = true;
+      if (!out.includes(next)) out.push(next);
+      else touched = true; // doublon créé par le remplacement
+    }
+    if (!touched) return line;
+    changed = true;
+    return `${key}=${out.join(';')}${trailing ? ';' : ''}`;
+  });
+  return { text: lines.join('\n'), changed };
+}
+
+// Répare les associations orphelines dans les fichiers mimeapps.list donnés
+// (`ctx.mimeappsFiles`). Linux seulement ; sans entrée de bureau actuelle
+// trouvée, on ne fait rien (mieux vaut attendre que deviner).
+export function repairDefaults(ctx = {}) {
+  if ((ctx.platform || process.platform) !== 'linux') return { changed: false, reason: 'unsupported-platform' };
+  const currentId = findCurrentDesktopId(ctx);
+  if (!currentId) return { changed: false, reason: 'no-current-entry' };
+  const files = [];
+  for (const file of ctx.mimeappsFiles || []) {
+    const text = readIfExists(file);
+    if (text === null) continue;
+    const res = repairMimeappsText(text, currentId, (id) => desktopIdExists(ctx, id));
+    if (!res.changed) continue;
+    try {
+      fs.writeFileSync(file, res.text);
+      files.push(file);
+    } catch {
+      /* fichier en lecture seule : on n'insiste pas */
+    }
+  }
+  return { changed: files.length > 0, currentId, files };
+}
+
 // État courant, pour l'écran de réglages.
 // `probes` : { webDefault, htmlDefault } — ce que le bureau répond pour
 // « qui ouvre ce type ? » (renseigné par main.js, qui seul peut lancer
 // `xdg-mime`). Sert uniquement à INFORMER : on ne défait jamais un choix.
 export function status(ctx = {}, probes = {}) {
   const platform = ctx.platform || process.platform;
-  const defaults = (value) => path.basename(String(value || '')) === DESKTOP_FILE;
+  // Notre fichier OU celui d'un intégrateur d'AppImage : comparer au seul
+  // « orbit.desktop » faisait dire « pas par défaut » à toute AppImage.
+  const defaults = (value) => isOrbitDesktopId(value);
 
   if (platform === 'linux') {
     const { web, html } = linuxProposals(ctx);

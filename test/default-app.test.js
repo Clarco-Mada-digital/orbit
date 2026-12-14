@@ -8,7 +8,11 @@ import {
   DESKTOP_FILE,
   LINUX_MIME_TYPES,
   desktopEntryText,
+  findCurrentDesktopId,
   isManaged,
+  isOrbitDesktopId,
+  repairDefaults,
+  repairMimeappsText,
   propose,
   status,
   unpropose,
@@ -165,4 +169,92 @@ test('Windows : refus explicite, aucun accès au registre', () => {
 test('unpropose : sans rien avoir posé, ne fait rien et le dit', () => {
   const ctx = tempCtx();
   assert.deepEqual(unpropose(ctx), { success: true, changed: false });
+});
+
+// --- AppImage : le raccourci change de nom à chaque mise à jour -------------
+
+const OLD = 'appimagekit_482d9fb9db3a956bd44db46fa48a42b5-Orbit.desktop';
+const NEW = 'appimagekit_a9614849974afe21c10fec8cc695f17a-Orbit.desktop';
+const ZEN = 'appimagekit_afc73024a62aecc7605ca8cd603fabb0-Zen_Browser.desktop';
+
+test('isOrbitDesktopId : notre fichier et ceux des intégrateurs AppImage', () => {
+  assert.ok(isOrbitDesktopId('orbit.desktop'));
+  assert.ok(isOrbitDesktopId(`${NEW}\n`));
+  assert.ok(isOrbitDesktopId(`/home/x/.local/share/applications/${OLD}`));
+  assert.ok(!isOrbitDesktopId(ZEN));
+  assert.ok(!isOrbitDesktopId('firefox.desktop'));
+  assert.ok(!isOrbitDesktopId(''));
+});
+
+test('status : une AppImage par défaut est reconnue comme telle', () => {
+  const ctx = tempCtx();
+  const st = status(ctx, { webDefault: NEW, htmlDefault: ZEN });
+  assert.equal(st.web.isDefault, true);
+  assert.equal(st.html.isDefault, false);
+});
+
+test('repairMimeappsText : seule une entrée Orbit DISPARUE est remplacée', () => {
+  const text = [
+    '[Default Applications]',
+    `x-scheme-handler/http=${OLD}`,
+    `x-scheme-handler/https=${ZEN}`,
+    `text/html=${OLD};`,
+    '[Added Associations]',
+    `x-scheme-handler/http=${ZEN};${OLD};${NEW};firefox.desktop;`,
+    '[Removed Associations]',
+    `text/plain=${OLD};`,
+    '',
+  ].join('\n');
+  const res = repairMimeappsText(text, NEW, () => false);
+  assert.equal(res.changed, true);
+  const out = res.text.split('\n');
+  assert.equal(out[1], `x-scheme-handler/http=${NEW}`);
+  // Le choix d'un AUTRE navigateur n'est jamais défait.
+  assert.equal(out[2], `x-scheme-handler/https=${ZEN}`);
+  assert.equal(out[3], `text/html=${NEW};`);
+  // Pas de doublon quand le nouveau raccourci figurait déjà.
+  assert.equal(out[5], `x-scheme-handler/http=${ZEN};${NEW};firefox.desktop;`);
+  // Les associations RETIRÉES restent ce que l'utilisateur a décidé.
+  assert.equal(out[7], `text/plain=${OLD};`);
+});
+
+test('repairMimeappsText : une entrée Orbit encore présente n\'est pas touchée', () => {
+  const text = `[Default Applications]\nx-scheme-handler/http=${OLD}\n`;
+  const res = repairMimeappsText(text, NEW, () => true);
+  assert.equal(res.changed, false);
+  assert.equal(res.text, text);
+});
+
+test('repairDefaults : trouve le raccourci du .AppImage en cours et répare', () => {
+  const ctx = tempCtx({ execPath: '/home/u/Applications/Orbit-1.25.7_abc.AppImage' });
+  fs.writeFileSync(
+    path.join(ctx._dir, NEW),
+    `[Desktop Entry]\nName=Orbit\nExec=${ctx.execPath} --no-sandbox %U\nTryExec=${ctx.execPath}\n`,
+  );
+  fs.writeFileSync(path.join(ctx._dir, ZEN), '[Desktop Entry]\nName=Zen\nExec=/opt/zen %U\n');
+  assert.equal(findCurrentDesktopId(ctx), NEW);
+
+  const list = path.join(ctx._dir, 'mimeapps.list');
+  fs.writeFileSync(list, `[Default Applications]\nx-scheme-handler/https=${OLD}\ntext/html=${ZEN}\n`);
+  const res = repairDefaults({ ...ctx, mimeappsFiles: [list, path.join(ctx._dir, 'absent.list')] });
+  assert.equal(res.changed, true);
+  assert.equal(
+    fs.readFileSync(list, 'utf8'),
+    `[Default Applications]\nx-scheme-handler/https=${NEW}\ntext/html=${ZEN}\n`,
+  );
+});
+
+test('repairDefaults : sans raccourci actuel, on ne devine rien', () => {
+  const ctx = tempCtx({ execPath: '/home/u/Applications/Orbit-9.9.9.AppImage' });
+  const list = path.join(ctx._dir, 'mimeapps.list');
+  const before = `[Default Applications]\nx-scheme-handler/https=${OLD}\n`;
+  fs.writeFileSync(list, before);
+  const res = repairDefaults({ ...ctx, mimeappsFiles: [list] });
+  assert.equal(res.changed, false);
+  assert.equal(res.reason, 'no-current-entry');
+  assert.equal(fs.readFileSync(list, 'utf8'), before);
+});
+
+test('repairDefaults : rien hors de Linux', () => {
+  assert.equal(repairDefaults({ platform: 'win32' }).changed, false);
 });
