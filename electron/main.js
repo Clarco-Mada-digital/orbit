@@ -456,12 +456,20 @@ async function orbitIsDefaultBrowser() {
 // À utiliser à la place de shell.openExternal pour un lien http(s).
 async function openInSystemBrowser(url) {
   if (!isWebLink(url)) return;
-  if (app.isPackaged && (await orbitIsDefaultBrowser()) && mainWindow && !mainWindow.isDestroyed()) {
-    showMainWindow();
-    deliverOpenLinks([{ kind: 'url', url }]);
+  let target;
+  try {
+    target = new URL(String(url).trim());
+  } catch {
     return;
   }
-  shell.openExternal(url);
+  // Schéma revérifié sur l'URL analysée : seul http(s) part vers le système.
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return;
+  if (app.isPackaged && (await orbitIsDefaultBrowser()) && mainWindow && !mainWindow.isDestroyed()) {
+    showMainWindow();
+    deliverOpenLinks([{ kind: 'url', url: target.href }]);
+    return;
+  }
+  shell.openExternal(target.href);
 }
 
 // ---------------------------------------------------------------------------
