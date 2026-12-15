@@ -7,6 +7,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extractOpenables, isWebLink } from './open-links.js';
 import * as defaultApp from './default-app.js';
+import * as storage from './storage-locations.js';
 
 const execFileAsync = promisify(execFile);
 import {
@@ -86,6 +87,7 @@ import {
 import { savePlan, pageReferrer, categorizedDir } from '../src/lib/downloadPath.js';
 import { downloadCategory } from '../src/lib/downloadCategories.js';
 import { mediaFormatOptions, parseDownloadUrl } from '../src/lib/downloadOptions.js';
+import { mediaDownloadPlan } from '../src/lib/mediaDetect.js';
 import { selectCookiesForUrl } from '../src/lib/mediaCookies.js';
 import { getDomain } from 'tldts-experimental';
 import { fileURLToPath } from 'url';
@@ -817,8 +819,17 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_FILE_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
+// Emplacements de stockage (Réglages → Stockage) : AVANT tout module qui y
+// range des fichiers (extensions, Piper, modèles).
+storage.initStorage(app.getPath('userData'));
+
 const extensionApps = createExtensionApps({
   userData: app.getPath('userData'),
+  dataDirFor: (appId) => storage.storageDir(storage.extensionLocationId(appId)),
+  isCustomDataDir: (appId) => storage.isCustom(storage.extensionLocationId(appId)),
+  forgetDataDir: (appId) => storage.forgetLocation(storage.extensionLocationId(appId)),
+  openFolder: (dir) => shell.openPath(dir),
+  folderSize: (dir) => storage.folderSize(dir),
   version: app.getVersion(),
   net,
   dialog,
@@ -2483,6 +2494,57 @@ function downloadFromPage(wc, url) {
   }
 }
 
+// --- Téléchargement d'une VIDÉO, quelle que soit la porte ------------------
+// Pastille posée sur la vidéo, clic droit (« Télécharger la vidéo / l'audio »)
+// et barre d'Orbit arrivent ici. La décision du moteur est commune
+// (mediaDownloadPlan, src/lib/mediaDetect.js) :
+//   • page de vidéo / publication → yt-dlp (startMediaDownload) ;
+//   • fichier vidéo direct → moteur accéléré, comme « Télécharger le lien… »
+//     (downloadFromPage : cookies et Referer de la page) ;
+//   • vidéo fabriquée par la page (blob:) → navigateur, seul à pouvoir la lire.
+
+// Une source blob: est-elle un fichier entier (lisible) ? Un flux MediaSource
+// (lecteurs YouTube & co) refuse la lecture : seul yt-dlp, par la page, peut
+// alors récupérer la vidéo.
+async function blobIsReadable(wc, url) {
+  if (!/^blob:/i.test(String(url || '')) || !wc || wc.isDestroyed()) return false;
+  try {
+    // L'URL vient de la page : JSON.stringify l'enferme dans une chaîne, elle
+    // ne peut pas devenir du code.
+    return Boolean(
+      await wc.executeJavaScript(
+        `fetch(${JSON.stringify(String(url))}).then((r) => { try { r.body && r.body.cancel(); } catch (e) {} return r.ok; }).catch(() => false)`,
+        true,
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function downloadVideoRequest(wc, { mode = 'video', links = [], src = '', pageUrl = '' } = {}, ses = null) {
+  if (!['video', 'audio'].includes(mode)) return { success: false, error: 'invalid-mode' };
+  const page = pageUrl || (wc && !wc.isDestroyed() ? wc.getURL() : '');
+  const blobReadable = mode === 'video' ? await blobIsReadable(wc, src) : false;
+  const plan = mediaDownloadPlan({
+    mode,
+    pageUrl: page,
+    links: Array.isArray(links) ? links.slice(0, 80).map(String) : [],
+    src: String(src || ''),
+    blobReadable,
+  });
+  permLog(`téléchargement ${mode} ${hostOf(plan.url)} → ${plan.engine} (${plan.reason})`);
+  if (plan.engine === 'file' && wc && !wc.isDestroyed()) {
+    downloadFromPage(wc, plan.url);
+    return { success: true, engine: 'file' };
+  }
+  if (plan.engine === 'browser' && wc && !wc.isDestroyed()) {
+    wc.downloadURL(plan.url);
+    return { success: true, engine: 'browser' };
+  }
+  return { ...startMediaDownload(plan.url, mode, ses || wc?.session || null), engine: 'media' };
+}
+
 // Le moteur parle la même langue que le téléchargement natif : l'interface
 // n'a qu'un seul format d'événement à connaître.
 function handleEngineEvent(payload) {
@@ -2543,9 +2605,25 @@ let translateConfig = { target: 'fr', engine: 'google', url: '', apiKey: '' };
 // Piper n'est chargé QUE si l'utilisateur l'a choisi : `import()` dynamique, à
 // l'usage. Tant qu'on ne s'en sert pas, son code n'est pas lu, aucun processus
 // n'est lancé et rien n'est téléchargé.
-let ttsPrefs = { engine: 'system', voiceId: '', pages: true, rate: 1 };
+let ttsPrefs = { engine: 'system', voiceId: '', pages: true, rate: 1, elevenVoiceId: '', elevenModelId: '' };
 let piperMod = null; // module chargé paresseusement
 let mmsMod = null; // module MMS-TTS chargé paresseusement
+let elevenMod = null; // module ElevenLabs chargé paresseusement
+
+async function loadEleven() {
+  if (!elevenMod) elevenMod = await import('./elevenlabs-tts.js');
+  return elevenMod;
+}
+
+// Réglages ElevenLabs de la lecture en cours.
+const elevenOptions = (rate) => ({ voiceId: ttsPrefs.elevenVoiceId, modelId: ttsPrefs.elevenModelId, rate });
+
+const ELEVEN_TOASTS = {
+  'no-key': 'ElevenLabs : aucune clé d’API — Réglages → Lecture vocale.',
+  'no-voice': 'ElevenLabs : choisissez une voix — Réglages → Lecture vocale.',
+  'invalid-key': 'ElevenLabs : clé d’API refusée — Réglages → Lecture vocale.',
+  quota: 'ElevenLabs : quota de caractères épuisé. Lecture avec la voix du système.',
+};
 
 async function loadPiper() {
   if (!piperMod) piperMod = await import('./piper.js');
@@ -2591,6 +2669,16 @@ async function renderSpeechFile(text, file, lang = 'fr') {
     } catch (err) {
       console.error('[orbit] piper (fichier) :', err.message);
     }
+  } else if (ttsPrefs.engine === 'elevenlabs') {
+    try {
+      const { pcm, sampleRate } = await (await loadEleven()).synthesizeToPcm(text, elevenOptions(ttsPrefs.rate));
+      if (pcm.length) {
+        fs.writeFileSync(file, pcmToWav(pcm, sampleRate));
+        return { success: true, engine: 'elevenlabs' };
+      }
+    } catch (err) {
+      console.error('[orbit] elevenlabs (fichier) :', err.message);
+    }
   } else if (ttsPrefs.engine === 'mms-tts') {
     try {
       const res = await (await loadMms()).synthesize(text);
@@ -2624,6 +2712,7 @@ function stopSpeaking() {
   tts.stop();
   if (piperMod) piperMod.stop();
   if (mmsMod) mmsMod.stop();
+  if (elevenMod) elevenMod.stop();
   // Un VRAI arrêt pour le lecteur de l'interface. Avant, on lui envoyait
   // « tts-end » — qui veut dire « la synthèse est finie, laisse jouer ce qui
   // reste ». Piper synthétise plus vite qu'il ne parle : plusieurs secondes
@@ -2636,7 +2725,7 @@ function stopSpeaking() {
 // de calculer mais que l'interface joue encore la fin : sinon « Arrêter la
 // lecture » disparaissait du clic droit alors que la voix continuait.
 function speakingNow() {
-  return Boolean(speech) || tts.isSpeaking() || Boolean(piperMod && piperMod.isSpeaking()) || Boolean(mmsMod && mmsMod.isSpeaking());
+  return Boolean(speech) || tts.isSpeaking() || Boolean(piperMod && piperMod.isSpeaking()) || Boolean(mmsMod && mmsMod.isSpeaking()) || Boolean(elevenMod && elevenMod.isSpeaking());
 }
 
 // Lit tout le texte visible de la page. Le texte est extrait dans la page, la
@@ -2685,6 +2774,7 @@ function pageVoiceInfo() {
     return { name: `Orbit — ${ttsPrefs.voiceId}`, lang: m ? `${m[1]}-${m[2]}` : target };
   }
   if (ttsPrefs.engine === 'mms-tts') return { name: 'Orbit — malgache (MMS)', lang: 'mg-MG' };
+  if (ttsPrefs.engine === 'elevenlabs') return { name: 'Orbit — ElevenLabs', lang: target };
   return { name: 'Orbit — voix du système', lang: target };
 }
 
@@ -2744,6 +2834,15 @@ async function runSpeech(entry, text, rate, wc = null, textLang = '') {
       }
     } catch (err) {
       console.error('[orbit] piper indisponible:', err.message);
+    }
+  } else if (ttsPrefs.engine === 'elevenlabs') {
+    try {
+      const res = await (await loadEleven()).speak(text, { ...elevenOptions(rate), ...playbackTracker(entry) });
+      if (res?.success) return res;
+      console.warn('[orbit] elevenlabs :', res?.error);
+      if (wc) showPageToast(wc, ELEVEN_TOASTS[res?.error] || `ElevenLabs indisponible (${res?.error || 'erreur'}) — voix du système.`);
+    } catch (err) {
+      console.error('[orbit] elevenlabs indisponible:', err.message);
     }
   } else if (ttsPrefs.engine === 'mms-tts') {
     try {
@@ -4280,11 +4379,11 @@ function buildGuestContextMenu(wc, params) {
   const goForward = () => (nav?.goForward ? nav.goForward() : wc.goForward?.());
 
   if (t.length) t.push({ type: 'separator' });
-  // Téléchargement média de la page (yt-dlp) : YouTube, Facebook, etc.
+  // Téléchargement de la vidéo sous le curseur, sinon de la page : même
+  // décision que la pastille posée sur la vidéo (downloadVideoRequest).
   if (!params.isEditable) {
-    const pageUrl = params.pageURL || wc.getURL();
-    t.push({ label: 'Télécharger la vidéo', click: () => startMediaDownload(pageUrl, 'video', wc.session) });
-    t.push({ label: 'Télécharger l’audio', click: () => startMediaDownload(pageUrl, 'audio', wc.session) });
+    t.push({ label: 'Télécharger la vidéo', click: () => downloadVideoRequest(wc, videoRequestFromMenu(params, 'video'), wc.session) });
+    t.push({ label: 'Télécharger l’audio', click: () => downloadVideoRequest(wc, videoRequestFromMenu(params, 'audio'), wc.session) });
     t.push({ type: 'separator' });
     // Lecture vocale / traduction de la page entière (utile sans sélection)
     t.push({ label: 'Lire la page à voix haute', click: () => speakPage(wc) });
@@ -5209,6 +5308,8 @@ function createOrbitPopup(url, partition) {
     // Raccourcis d'Orbit (capture Alt+Maj+S, enregistrement…) depuis la page
     // de la pop-up, comme depuis une app ou une fenêtre détachée.
     attachPageShortcuts(guestContents);
+    // La page de la pop-up s'ouvre au zoom par défaut des réglages.
+    attachWindowZoomPersistence(guestContents);
     // Menu contextuel natif dans la pop-up aussi (copier un lien, coller un
     // mot de passe…) — absent par défaut dans un <webview>.
     // Les pop-ups n'hébergent pas l'interface d'Orbit : menu natif.
@@ -5724,13 +5825,16 @@ function createWindow() {
 // ---------------------------------------------------------------------------
 // Réservé à l'interface : installer Piper télécharge et rend exécutable un
 // binaire, ce n'est pas une action qu'une page embarquée doit pouvoir demander.
-handleFromUi('tts:setPrefs', (_e, { engine, voiceId, pages, rate } = {}) => {
-  const validEngines = ['system', 'piper', 'mms-tts'];
+handleFromUi('tts:setPrefs', (_e, { engine, voiceId, pages, rate, elevenVoiceId, elevenModelId } = {}) => {
+  const validEngines = ['system', 'piper', 'mms-tts', 'elevenlabs'];
+  const id = (value) => (/^[\w-]{1,80}$/.test(String(value || '')) ? String(value) : '');
   ttsPrefs = {
     engine: validEngines.includes(engine) ? engine : 'system',
     voiceId: String(voiceId || '').slice(0, 120),
     pages: pages !== false,
     rate: Math.min(2, Math.max(0.5, Number(rate) || 1)),
+    elevenVoiceId: id(elevenVoiceId),
+    elevenModelId: id(elevenModelId),
   };
   return { success: true };
 });
@@ -5751,8 +5855,20 @@ handleFromUi('tts:state', async () => {
   } catch (err) {
     console.error('[orbit] état mms-tts indisponible:', err.message);
   }
-  return { success: true, system, piper, mms, prefs: ttsPrefs };
+  // ElevenLabs : aucun appel réseau tant qu'aucune clé n'est enregistrée.
+  let eleven = { configured: false, voices: [], models: [], usage: null };
+  try {
+    eleven = await (await loadEleven()).getState();
+  } catch (err) {
+    console.error('[orbit] état elevenlabs indisponible:', err.message);
+  }
+  return { success: true, system, piper, mms, eleven, prefs: ttsPrefs };
 });
+
+// Clé ElevenLabs : vérifiée auprès d'ElevenLabs puis chiffrée (trousseau du
+// système). L'interface ne la relit jamais.
+handleFromUi('tts:elevenSetKey', async (_e, { key } = {}) => (await loadEleven()).setKey(key));
+handleFromUi('tts:elevenClearKey', async () => (await loadEleven()).clearKey());
 
 // Progression envoyée à l'interface pendant les téléchargements (26 Mo pour le
 // moteur, 28 à 120 Mo par voix : sans jauge, l'utilisateur croit à un blocage).
@@ -5803,6 +5919,73 @@ handleFromUi('tts:uninstallMms', async () => {
   } catch (err) {
     return { success: false, error: String(err.message || err) };
   }
+});
+
+// ---------------------------------------------------------------------------
+// IPC — Stockage : où Orbit range ses fichiers, et changer ces dossiers
+// ---------------------------------------------------------------------------
+// Apps d'extension connues : actives, ou ayant laissé des données.
+function extensionStorageEntries() {
+  const titles = new Map(extensionApps.list().map((a) => [a.id, a.title]));
+  try {
+    for (const name of fs.readdirSync(path.join(app.getPath('userData'), 'extension-data'))) {
+      if (!titles.has(name)) titles.set(name, name);
+    }
+  } catch {
+    /* aucune donnée d'extension */
+  }
+  return titles;
+}
+
+handleFromUi('storage:list', () => {
+  const titles = extensionStorageEntries();
+  const locations = storage.listLocations({ extensionIds: [...titles.keys()] }).map((loc) => ({
+    ...loc,
+    title: storage.isExtensionLocation(loc.id) ? titles.get(loc.id.slice('extension:'.length)) || '' : '',
+  }));
+  return { success: true, userData: app.getPath('userData'), locations };
+});
+
+const storageIdOk = (id) => storage.LOCATIONS.some((l) => l.id === id) || storage.isExtensionLocation(id);
+
+handleFromUi('storage:size', async (_e, { id } = {}) => {
+  if (id === 'userData') return { success: true, ...(await storage.folderSize(app.getPath('userData'), { limit: 400_000 })) };
+  if (!storageIdOk(id)) return { success: false, error: 'unknown-location' };
+  return { success: true, ...(await storage.folderSize(storage.storageDir(id))) };
+});
+
+handleFromUi('storage:open', async (_e, { id } = {}) => {
+  const dir = id === 'userData' ? app.getPath('userData') : storageIdOk(id) ? storage.storageDir(id) : '';
+  if (!dir) return { success: false, error: 'unknown-location' };
+  if (!fs.existsSync(dir)) return { success: false, error: 'missing' };
+  const error = await shell.openPath(dir);
+  return error ? { success: false, error } : { success: true };
+});
+
+handleFromUi('storage:pick', async (_e, { id } = {}) => {
+  if (!storageIdOk(id)) return { success: false, error: 'unknown-location' };
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choisir le dossier',
+    defaultPath: storage.storageDir(id),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths[0]) return { success: false, error: 'cancelled' };
+  const check = storage.checkTarget(id, res.filePaths[0]);
+  return check.ok ? { success: true, dir: check.dir } : { success: false, error: check.error };
+});
+
+// Rien ne doit écrire ni lire dans le dossier pendant qu'il change : on coupe
+// la voix en cours (Piper / MMS lisent leurs fichiers à chaque phrase).
+handleFromUi('storage:set', async (_e, { id, dir, move } = {}) => {
+  if (!storageIdOk(id)) return { success: false, error: 'unknown-location' };
+  stopSpeaking();
+  return storage.setLocation(id, String(dir || ''), { move: move !== false });
+});
+
+handleFromUi('storage:reset', async (_e, { id, move } = {}) => {
+  if (!storageIdOk(id)) return { success: false, error: 'unknown-location' };
+  stopSpeaking();
+  return storage.resetLocation(id, { move: move !== false });
 });
 
 // Essai de voix depuis les réglages, sans passer par une page.
@@ -6134,19 +6317,37 @@ function detachedAppIdForWc(wcId) {
 // navigateur — et on la réapplique à chaque chargement.
 const windowZoomFactors = new Map(); // webContents.id → facteur de zoom
 
+// Zoom par défaut des réglages (Réglages → Navigation), poussé par
+// l'interface au démarrage et à chaque changement (`zoom:setDefault`).
+// S'applique à toute fenêtre de page qui n'a pas son propre zoom : pop-ups,
+// fenêtres ouvertes par une page, aperçus.
+let defaultPageZoom = 1;
+
+ipcMain.on('zoom:setDefault', (_event, factor) => {
+  defaultPageZoom = clampPageZoom(factor);
+});
+
 function windowZoomFor(contents) {
   const factor = contents ? windowZoomFactors.get(contents.id) : undefined;
-  return Number.isFinite(factor) ? factor : 1;
+  return Number.isFinite(factor) ? factor : defaultPageZoom;
 }
+
+// webContents dont le zoom est tenu ici (fenêtres détachées, pop-ups…).
+const zoomTrackedContents = new Set();
 
 function attachWindowZoomPersistence(contents) {
   if (!contents) return;
-  contents.once('destroyed', () => windowZoomFactors.delete(contents.id));
+  const wcId = contents.id;
+  zoomTrackedContents.add(wcId);
+  contents.once('destroyed', () => {
+    windowZoomFactors.delete(wcId);
+    zoomTrackedContents.delete(wcId);
+  });
   const reapply = () => {
     const factor = windowZoomFor(contents);
-    // À 100 %, rien à faire : le zoom par défaut est déjà le bon.
-    if (factor === 1) return;
     try {
+      // Déjà au bon zoom : rien à faire (évite un re-rendu à chaque navigation).
+      if (Math.abs(contents.getZoomFactor() - factor) < 0.001) return;
       contents.setZoomFactor(factor);
     } catch {
       /* fenêtre fermée pendant le chargement */
@@ -6762,10 +6963,10 @@ handleFromUi('ctx:action', async (_event, { wcId, action, value } = {}) => {
       }
       break;
     case 'downloadVideo':
-      startMediaDownload(pageUrl, 'video', wc.session);
+      downloadVideoRequest(wc, videoRequestFromMenu(params, 'video'), wc.session);
       break;
     case 'downloadAudio':
-      startMediaDownload(pageUrl, 'audio', wc.session);
+      downloadVideoRequest(wc, videoRequestFromMenu(params, 'audio'), wc.session);
       break;
     case 'screenshot':
       captureGuestPage(
@@ -8837,6 +9038,26 @@ function startMediaDownload(url, mode, ses = null) {
   }
   return { success: true, id };
 }
+// Clic droit : la vidéo SOUS le curseur (sa source, le lien qui l'entoure),
+// sinon la page.
+function videoRequestFromMenu(params = {}, mode) {
+  return {
+    mode,
+    pageUrl: params.pageURL || '',
+    src: params.mediaType === 'video' ? params.srcURL || '' : '',
+    links: params.linkURL ? [params.linkURL] : [],
+  };
+}
+
+// Pastille posée SUR la vidéo (media-button-preload.cjs). Canal propre aux
+// pages (autorisé dans ipc-guard.js) : la session et l'adresse de la page sont
+// TOUJOURS celles de l'expéditeur — une page ne peut ni choisir la session
+// d'une autre app, ni se faire passer pour une autre page.
+ipcMain.handle('media:downloadFromPage', (event, { mode, links, src } = {}) => {
+  const wc = event.sender;
+  return downloadVideoRequest(wc, { mode, links, src, pageUrl: wc.getURL() }, wc.session);
+});
+
 ipcMain.handle('media:download', (event, { url, mode, partition } = {}) => {
   // De QUELLE session lire les cookies ? Pas forcément celle de l'expéditeur.
   //
@@ -8854,7 +9075,9 @@ ipcMain.handle('media:download', (event, { url, mode, partition } = {}) => {
       console.warn('[orbit] partition de téléchargement média inconnue:', error.message);
     }
   }
-  return startMediaDownload(url, mode, ses);
+  // Même décision que la pastille et le clic droit (ici sans <video> à
+  // décrire : la barre ne connaît que l'adresse de la page).
+  return downloadVideoRequest(null, { mode, pageUrl: String(url || '') }, ses);
 });
 
 // Options facultatives du dialogue « Nouveau téléchargement » : nom, dossier,
@@ -9191,7 +9414,7 @@ ipcMain.handle('app:openDetached', async (_e, { appId, url, partition, title, zo
       // Une fenêtre ouverte depuis la page reprend son zoom, comme dans un
       // navigateur (sinon chaque lien ouvert repartait à 100 %).
       const inherited = windowZoomFor(contents);
-      if (inherited !== 1) windowZoomFactors.set(childWindow.webContents.id, inherited);
+      if (inherited !== defaultPageZoom) windowZoomFactors.set(childWindow.webContents.id, inherited);
       attachDetachedPopupHandler(childWindow.webContents, childWindow);
     });
   };
@@ -9201,8 +9424,8 @@ ipcMain.handle('app:openDetached', async (_e, { appId, url, partition, title, zo
   // Zoom mémorisé de l'app : la fenêtre s'ouvre à la même taille de texte que
   // l'onglet embarqué, pas à 100 % à chaque fois. La persistance ci-dessus
   // l'applique dès le premier chargement terminé (et après chaque navigation).
-  const initialZoom = clampPageZoom(zoom);
-  if (initialZoom !== 1) windowZoomFactors.set(win.webContents.id, initialZoom);
+  // Sans valeur transmise, la fenêtre suit le zoom par défaut.
+  if (zoom !== undefined && zoom !== null) windowZoomFactors.set(win.webContents.id, clampPageZoom(zoom));
   win.loadURL(url);
   detachedWindows.set(appId, win);
   // Pour la panique : profil de l'app (la fenêtre reste cachée tant qu'il est
@@ -9233,6 +9456,10 @@ ipcMain.on('guest:zoom', (event, payload = {}) => {
   if (appId) {
     windowZoomFactors.set(event.sender.id, zoom);
     showWindowZoom(event.sender, zoom);
+  } else if (zoomTrackedContents.has(event.sender.id)) {
+    // Pop-up : le zoom choisi à la molette tient jusqu'à sa fermeture, au
+    // lieu de retomber au zoom par défaut à la navigation suivante.
+    windowZoomFactors.set(event.sender.id, zoom);
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('orbit:guest-zoom', {

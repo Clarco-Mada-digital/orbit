@@ -80,35 +80,11 @@ if (window.top === window.self) {
 
   const shouldOffer = () => /^https?:/i.test(location.protocol) && (knownPage() || realVideos().length > 0);
 
-  // --- Quelle adresse pour CETTE vidéo (miroir de mediaTargetUrl) ---------
+  // --- Ce qu'on sait de CETTE vidéo ----------------------------------------
   // Sur un fil (accueil Facebook, X, Reddit…), l'adresse de la page ne mène à
   // aucune vidéo : c'est le lien de la publication qui la contient qui compte.
-  const VIDEO_LINK =
-    /\/watch\/?\?(?:.*&)?v=|\/shorts\/[\w-]+|\/videos?\/[\w.-]+|\/reels?\/[\w-]+|\/status(?:es)?\/\d+|\/p\/[\w-]+|\/comments\/\w+|\/share\/[vr]\/\w+|\/clip\/[\w-]+|\/embed\/[\w-]+/i;
-  const isVideoLink = (value) => {
-    try {
-      const parsed = new URL(value);
-      if (!/^https?:$/.test(parsed.protocol)) return false;
-      const h = parsed.hostname.toLowerCase().replace(/^www\./, '');
-      if (h === 'youtu.be' || h === 'fb.watch') return parsed.pathname.length > 1;
-      if ((h === 'vimeo.com' || h.endsWith('.vimeo.com')) && /^\/\d+\/?$/.test(parsed.pathname)) return true;
-      return VIDEO_LINK.test(`${parsed.pathname}${parsed.search}`);
-    } catch {
-      return false;
-    }
-  };
-  // Même site que la page (miroir de sameMediaSite) : un lien vers un AUTRE
-  // site ne doit pas décider de ce qui est téléchargé avec ses cookies.
-  const siteOf = (h) => h.toLowerCase().split('.').slice(-2).join('.');
-  const SHORT_HOSTS = { 'youtu.be': 'youtube.com', 'fb.watch': 'facebook.com' };
-  const sameSite = (value) => {
-    try {
-      const h = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
-      return siteOf(SHORT_HOSTS[h] || h) === siteOf(location.hostname);
-    } catch {
-      return false;
-    }
-  };
+  // Le CHOIX de l'adresse et du moteur se fait dans le processus principal
+  // (mediaDownloadPlan, src/lib/mediaDetect.js) : ici on ne fait que décrire.
   const absolute = (value) => {
     try {
       return new URL(value, location.href).href;
@@ -134,19 +110,12 @@ if (window.top === window.self) {
     }
     return out;
   };
-  const targetUrl = (video) => {
-    if (video) {
-      for (const link of linksAround(video)) {
-        const href = absolute(link);
-        if (href && isVideoLink(href) && sameSite(href)) return href;
-      }
-    }
-    if (knownPage()) return location.href;
-    const direct = video ? absolute(video.currentSrc || video.src || '') : '';
-    if (/^https?:/i.test(direct)) return direct;
-    return location.href;
-  };
-
+  // Ce que le processus principal doit savoir de la vidéo pour choisir le
+  // moteur : les liens de sa publication et sa source.
+  const describeVideo = (video) => ({
+    links: video ? linksAround(video).map(absolute).filter(Boolean) : [],
+    src: video ? absolute(video.currentSrc || video.src || '') : '',
+  });
   // La vidéo que l'on regarde : la plus visible à l'écran, celle qui joue en
   // priorité. Avant, c'était la PREMIÈRE du document — souvent hors de l'écran
   // sur un fil, et la pastille restait collée en haut de la fenêtre.
@@ -195,7 +164,7 @@ if (window.top === window.self) {
   let busy = false;
   let opened = false;
   let placedOn = null; // la vidéo sous la pastille
-  let menuTarget = '';
+  let menuTarget = null; // { links, src } de la vidéo choisie à l'ouverture du menu
 
   function build() {
     if (host) return;
@@ -322,7 +291,10 @@ if (window.top === window.self) {
         // réservées (voir startMediaDownload dans electron/main.js).
         // L'adresse est figée à l'ouverture du menu : la vidéo choisie est
         // celle sur laquelle on a cliqué, même si le fil a bougé depuis.
-        const res = await ipcRenderer.invoke('media:download', { url: menuTarget || targetUrl(currentVideo()), mode });
+        // On décrit la vidéo (liens autour, source) ; le processus principal
+        // choisit le moteur — le même que pour le clic droit et la barre
+        // (mediaDownloadPlan, src/lib/mediaDetect.js).
+        const res = await ipcRenderer.invoke('media:downloadFromPage', { ...(menuTarget || describeVideo(currentVideo())), mode });
         if (res && res.success === false) {
           say(res.error === 'destination-dialog-open'
             ? 'Une destination est déjà demandée.'
@@ -345,7 +317,7 @@ if (window.top === window.self) {
 
     pill.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (!opened) menuTarget = targetUrl(placedOn || currentVideo());
+      if (!opened) menuTarget = describeVideo(placedOn || currentVideo());
       setOpen(!opened);
       if (opened) video.focus();
     });

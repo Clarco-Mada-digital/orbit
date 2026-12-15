@@ -88,6 +88,13 @@ export function createExtensionApps({
   idleSeconds = () => 0,
   // État de concentration publié par une app (Air Focus) : Onda & co l'attendent.
   onFocusState = () => {},
+  // Dossier de données d'une app (Réglages → Stockage peut le déplacer) et
+  // ouverture d'un dossier dans le gestionnaire de fichiers.
+  dataDirFor = null,
+  isCustomDataDir = () => false,
+  forgetDataDir = () => {},
+  openFolder = async () => '',
+  folderSize = null,
   log = () => {},
 }) {
   const root = path.join(userData, 'extension-data');
@@ -100,7 +107,7 @@ export function createExtensionApps({
   let seq = 0;
   let focusProvider = null;
 
-  const dataDir = (appId) => path.join(root, appId);
+  const dataDir = (appId) => (dataDirFor ? dataDirFor(appId) : path.join(root, appId));
   const filesDir = (appId) => path.join(dataDir(appId), 'files');
 
   // ── Registre ───────────────────────────────────────────────────────────────
@@ -768,6 +775,21 @@ export function createExtensionApps({
         }
         return { ok: true, files };
       },
+      // Où l'app range ses fichiers, et combien ils pèsent. → { ok, path,
+      // custom, bytes, files }. Permet à l'app d'afficher « Vos fichiers sont
+      // dans … » ; le dossier se change dans Réglages → Stockage d'Orbit.
+      async location(entry) {
+        const dir = dataDir(entry.app.id);
+        const size = folderSize ? await folderSize(dir) : { bytes: 0, files: 0 };
+        return { ok: true, path: dir, custom: Boolean(isCustomDataDir(entry.app.id)), bytes: size.bytes, files: size.files };
+      },
+      // Ouvre ce dossier dans le gestionnaire de fichiers du système.
+      async reveal(entry) {
+        const dir = dataDir(entry.app.id);
+        fs.mkdirSync(dir, { recursive: true });
+        const error = await openFolder(dir);
+        return error ? { ok: false, error } : { ok: true };
+      },
       url(entry, { file, kind } = {}) {
         const full = ownFile(entry.app.id, file);
         if (!fs.existsSync(full)) return { ok: false, error: 'not-found' };
@@ -957,8 +979,14 @@ export function createExtensionApps({
   }
 
   // Extension désinstallée : ses données partent avec elle.
+  // Un dossier choisi par l'utilisateur n'est pas effacé : il l'a désigné
+  // lui-même, d'autres programmes s'en servent peut-être. Orbit l'oublie.
   function purge(appId) {
     if (!/^[a-z][a-z0-9-]{1,39}$/.test(String(appId || ''))) return;
+    if (isCustomDataDir(appId)) {
+      forgetDataDir(appId);
+      return;
+    }
     fs.rmSync(dataDir(appId), { recursive: true, force: true });
   }
 

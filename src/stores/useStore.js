@@ -20,6 +20,7 @@ import {
 } from '../lib/appGroups.js';
 import { buildFlyPage, flyPageId, nextContainerNumber } from '../lib/flyPages.js';
 import { pushClosed, popClosed } from '../lib/closedTabs.js';
+import { steppedZoom } from '../lib/pageZoom.js';
 import {
   upsertAssistantSession,
   removeAssistantSession,
@@ -49,6 +50,9 @@ export function appVisibleIn(app, profileId) {
 
 // Paramètres par défaut — utilisés pour la migration des anciennes données
 export const defaultSettings = {
+  // Zoom à l'ouverture de toute page (apps, pages volantes, fenêtres) qui
+  // n'a pas son propre zoom. 1 = 100 %. Voir src/lib/pageZoom.js.
+  defaultZoom: 1,
   // Changement de profil : carte 3D (« cube »), simple fondu (« flash ») ou
   // rien ; pastille qui rappelle le profil actif.
   profileTransition: 'cube',
@@ -328,7 +332,7 @@ export const useStore = create(
           color: '#EA4335',
           unread: 0,
           sleeping: false,
-          zoom: 1,
+          zoom: null,
           order: 0,
         },
         {
@@ -343,7 +347,7 @@ export const useStore = create(
           color: '#4A154B',
           unread: 0,
           sleeping: false,
-          zoom: 1,
+          zoom: null,
           order: 1,
         },
       ],
@@ -494,7 +498,7 @@ export const useStore = create(
                 homeUrl: app.homeUrl || app.url,
                 unread: 0,
                 sleeping: false,
-                zoom: 1, // zoom d'affichage de l'app (persisté)
+                zoom: null, // zoom propre à l'app ; null = zoom par défaut
                 order: state.apps.filter((a) => a.profileId === app.profileId).length,
               },
             ],
@@ -860,14 +864,8 @@ export const useStore = create(
       // Zoom d'affichage d'une app (0.5 → 3, pas de 0.1) — persisté
       adjustAppZoom: (appId, delta) =>
         set((state) => {
-          const adjust = (a) => {
-            if (a.id !== appId) return a;
-            const current = typeof a.zoom === 'number' ? a.zoom : 1;
-            return {
-              ...a,
-              zoom: Math.min(3, Math.max(0.5, Math.round((current + delta) * 100) / 100)),
-            };
-          };
+          // Le pas part du zoom VISIBLE : celui de l'app, ou le zoom par défaut.
+          const adjust = (a) => (a.id !== appId ? a : { ...a, zoom: steppedZoom(a, state.settings, delta) });
           return {
             apps: state.apps.map(adjust),
             flyPages: state.flyPages.map(adjust),
@@ -876,7 +874,8 @@ export const useStore = create(
 
       resetAppZoom: (appId) =>
         set((state) => {
-          const reset = (a) => (a.id === appId ? { ...a, zoom: 1 } : a);
+          // Retour au zoom par défaut des réglages (pas forcément 100 %).
+          const reset = (a) => (a.id === appId ? { ...a, zoom: null } : a);
           return {
             apps: state.apps.map(reset),
             flyPages: state.flyPages.map(reset),
@@ -1052,7 +1051,7 @@ export const useStore = create(
               draft,
               unread: 0,
               sleeping: false,
-              zoom: 1,
+              zoom: null,
               order: state.flyPages.length,
               createdAt: Date.now(),
             },
@@ -1293,7 +1292,7 @@ export const useStore = create(
       // v18 : bouton « Autorisations » (caméra, micro, notifications…). Placé
       // juste après les Boucliers pour les installations existantes ; il ne
       // s'affiche que lorsqu'un site demande un accès.
-      version: 18,
+      version: 19,
       migrate: (persistedState, version) => {
         // Fusionne les anciennes données avec les paramètres par défaut
         // (évite les champs manquants → bug "input non contrôlé")
@@ -1464,6 +1463,15 @@ export const useStore = create(
             assistantSessions: Array.isArray(next.assistantSessions)
               ? next.assistantSessions
               : [],
+          };
+        }
+        // v19 : zoom par défaut (Réglages → Navigation). Un zoom à 100 % était
+        // la valeur posée d'office, jamais un choix : ces apps suivent
+        // désormais le zoom par défaut. Un zoom réglé à la main est gardé.
+        if (version < 19) {
+          next = {
+            ...next,
+            apps: (next.apps || []).map((a) => (a.zoom === 1 ? { ...a, zoom: null } : a)),
           };
         }
         return next;

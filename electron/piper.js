@@ -19,12 +19,13 @@
 // d'empreinte pour ses archives, on ne peut donc pas en vérifier la signature —
 // d'où l'installation strictement volontaire, jamais automatique.
 // ---------------------------------------------------------------------------
-import { app, net } from 'electron';
+import { net } from 'electron';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
 import yauzl from 'yauzl';
+import { storageDir, isCustom } from './storage-locations.js';
 
 const PIPER_TAG = '2023.11.14-2';
 const RELEASE = `https://github.com/rhasspy/piper/releases/download/${PIPER_TAG}`;
@@ -42,12 +43,15 @@ export const VOICE_CATALOG = [
   { id: 'en_GB-alba-medium', label: 'Alba (anglais GB)', lang: 'en', path: 'en/en_GB/alba/medium/en_GB-alba-medium', sizeMb: 63 },
 ];
 
-let root = null;
 let current = null; // processus piper en cours
 
+// Dossiers du moteur et des voix : ceux de Réglages → Stockage (par défaut
+// sous les données d'Orbit). Relus à chaque usage : un changement de dossier
+// prend effet sans redémarrer. Le dossier des voix est « à plat » (fichiers
+// <voix>.onnx + <voix>.onnx.json), la disposition standard de Piper : un
+// dossier de voix d'un autre programme s'utilise tel quel.
 function dirs() {
-  if (!root) root = path.join(app.getPath('userData'), 'piper');
-  return { root, bin: path.join(root, 'bin'), voices: path.join(root, 'voices') };
+  return { bin: storageDir('piper-engine'), voices: storageDir('piper-voices') };
 }
 
 function binaryPath() {
@@ -55,8 +59,15 @@ function binaryPath() {
   const exe = process.platform === 'win32' ? 'piper.exe' : 'piper';
   // L'archive contient un dossier « piper/ » ; on le conserve tel quel, les
   // bibliothèques et les données espeak-ng qu'il embarque doivent rester à côté.
-  return path.join(bin, 'piper', exe);
+  // Un dossier choisi par l'utilisateur peut aussi être ce dossier « piper/ »
+  // lui-même (installation d'un autre programme).
+  const nested = path.join(bin, 'piper', exe);
+  const flat = path.join(bin, exe);
+  return !fs.existsSync(nested) && fs.existsSync(flat) ? flat : nested;
 }
+
+// Identifiant de voix sûr : jamais de chemin (« ../ »), jamais caché.
+const VOICE_ID = /^[A-Za-z0-9][\w.-]{0,119}$/;
 
 function assetName() {
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -77,6 +88,7 @@ export function isInstalled() {
 }
 
 function voiceFiles(id) {
+  if (!VOICE_ID.test(String(id || ''))) throw new Error('Identifiant de voix invalide');
   const { voices } = dirs();
   return { model: path.join(voices, `${id}.onnx`), config: path.join(voices, `${id}.onnx.json`) };
 }
@@ -88,7 +100,7 @@ export function installedVoices() {
       .readdirSync(voices)
       .filter((f) => f.endsWith('.onnx'))
       .map((f) => f.replace(/\.onnx$/, ''))
-      .filter((id) => fs.existsSync(voiceFiles(id).config));
+      .filter((id) => VOICE_ID.test(id) && fs.existsSync(voiceFiles(id).config));
   } catch {
     return [];
   }
@@ -101,6 +113,10 @@ export function getState() {
     installed: isInstalled(),
     voices: installedVoices(),
     catalog: VOICE_CATALOG,
+    voicesDir: dirs().voices,
+    engineDir: dirs().bin,
+    sharedVoices: isCustom('piper-voices'),
+    sharedEngine: isCustom('piper-engine'),
   };
 }
 
@@ -177,10 +193,10 @@ function extractTarGz(file, destDir) {
 }
 
 export async function install(onProgress) {
-  const { bin, root: r } = dirs();
+  const { bin } = dirs();
   fs.mkdirSync(bin, { recursive: true });
   const name = assetName();
-  const archive = path.join(r, name);
+  const archive = path.join(bin, `${name}.download`);
   onProgress?.({ phase: 'download', received: 0, total: 0 });
   await download(`${RELEASE}/${name}`, archive, (p) => onProgress?.({ phase: 'download', ...p }));
 
@@ -227,10 +243,16 @@ export function removeVoice(id) {
   return { success: true };
 }
 
+// Retire le MOTEUR. Les voix restent : elles se suppriment une par une, et
+// un dossier de voix partagé avec d'autres programmes n'est jamais vidé d'un
+// coup. Un moteur installé dans un dossier choisi par l'utilisateur (peut-être
+// celui d'un autre programme) n'est pas effacé non plus : Orbit cesse
+// seulement de s'en servir (Réglages → Stockage → dossier par défaut).
 export function uninstall() {
   stop();
+  if (isCustom('piper-engine')) return { success: false, error: 'shared-engine' };
   try {
-    fs.rmSync(dirs().root, { recursive: true, force: true });
+    fs.rmSync(path.join(dirs().bin, 'piper'), { recursive: true, force: true });
   } catch {
     return { success: false };
   }

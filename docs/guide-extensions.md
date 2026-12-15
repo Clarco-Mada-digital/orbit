@@ -240,7 +240,7 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 | `ipc` *(toujours, mais filtré)* | `invoke` d’un canal d’Orbit — **seulement** ceux qu’ouvre une permission (`notes`, `documents`, `database`, `api`, `phone` : liste nominative, `IPC_PERMISSIONS`) |
 | `net` | `fetch` (texte, 5 Mo, sans CORS), `probe` (type de contenu) |
 | `media` | `list` (entrées d’une chaîne/playlist via yt-dlp), `title`, `tools` |
-| `files` | `download` (direct ou yt-dlp, audio ou vidéo — image et son assemblés par ffmpeg si besoin), `record` (direct), `analyse` (ffmpeg), `write` (fichier audio fabriqué par l’app, en base64, 60 Mo au plus — Orbit ≥ 1.25.5), `url` (adresse à jeton), `list`, `remove`, `cancel` |
+| `files` | `download` (direct ou yt-dlp, audio ou vidéo — image et son assemblés par ffmpeg si besoin), `record` (direct), `analyse` (ffmpeg), `write` (fichier audio fabriqué par l’app, en base64, 60 Mo au plus — Orbit ≥ 1.25.5), `url` (adresse à jeton), `list`, `remove`, `cancel`, `location` (dossier de l’app, s’il a été déplacé, sa taille — Orbit ≥ 1.25.9), `reveal` (ouvre ce dossier dans le gestionnaire de fichiers — Orbit ≥ 1.25.9) |
 | `folders` | `pick` (choix de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule, liens symboliques sortants refusés |
 | `dialog` | `openText`, `saveText` |
 | `notify` | `show` — un clic ouvre l’app et lui renvoie `{ type: 'notification', tag }` |

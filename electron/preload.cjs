@@ -224,6 +224,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   downloadMedia: (url, mode, partition) =>
     ipcRenderer.invoke('media:download', { url, mode, partition }),
   startDownloadUrl: (url, options) => ipcRenderer.invoke('downloads:startUrl', url, options),
+  // Zoom par défaut des réglages, pour les fenêtres que le processus principal
+  // ouvre lui-même (pop-ups, fenêtres ouvertes par une page).
+  setDefaultZoom: (factor) => ipcRenderer.send('zoom:setDefault', factor),
   downloadDefaultTarget: (name) => ipcRenderer.invoke('downloads:defaultTarget', name),
   updateDownloadOptions: (id, options) => ipcRenderer.invoke('downloads:updateOptions', id, options),
   openTorrentLink: (url) => ipcRenderer.invoke('downloads:openTorrent', url),
@@ -302,9 +305,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Lecture vocale (moteur système / Piper hors ligne)
+  // Réglages → Stockage : où Orbit range ses fichiers, et changer ces dossiers.
+  storage: {
+    list: () => ipcRenderer.invoke('storage:list'),
+    size: (id) => ipcRenderer.invoke('storage:size', { id }),
+    open: (id) => ipcRenderer.invoke('storage:open', { id }),
+    pick: (id) => ipcRenderer.invoke('storage:pick', { id }),
+    set: (id, dir, move) => ipcRenderer.invoke('storage:set', { id, dir, move }),
+    reset: (id, move) => ipcRenderer.invoke('storage:reset', { id, move }),
+  },
   tts: {
     state: () => ipcRenderer.invoke('tts:state'),
-    setPrefs: (engine, voiceId, pages, rate) => ipcRenderer.invoke('tts:setPrefs', { engine, voiceId, pages, rate }),
+    setPrefs: (engine, voiceId, pages, rate, extra = {}) =>
+      ipcRenderer.invoke('tts:setPrefs', { engine, voiceId, pages, rate, elevenVoiceId: extra.elevenVoiceId, elevenModelId: extra.elevenModelId }),
+    elevenSetKey: (key) => ipcRenderer.invoke('tts:elevenSetKey', { key }),
+    elevenClearKey: () => ipcRenderer.invoke('tts:elevenClearKey'),
     installEngine: () => ipcRenderer.invoke('tts:installEngine'),
     installVoice: (id) => ipcRenderer.invoke('tts:installVoice', { id }),
     removeVoice: (id) => ipcRenderer.invoke('tts:removeVoice', { id }),

@@ -80,3 +80,37 @@ test('installation idempotente', () => {
   installWebviewIpcGuard(ipc, { log: () => {} });
   assert.equal(ipc.handle, wrapped);
 });
+
+// Chaque canal qu'un preload DE PAGE appelle doit être dans la liste blanche :
+// sinon l'appel finit en « Error: forbidden », sans autre signe. C'est
+// exactement ce qui rendait muet le bouton de téléchargement posé sur les
+// vidéos (`media:downloadFromPage`) et l'état des autorisations
+// (`permissions:state`).
+test('tout canal appelé par un preload de page est autorisé', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = path.join(import.meta.dirname, '..', 'electron');
+  const pagePreloads = [
+    'credentials-preload.cjs',
+    'media-button-preload.cjs',
+    'media-codecs-preload.cjs',
+    'tts-bridge-preload.cjs',
+    'extension-app-preload.cjs',
+  ];
+  const missing = [];
+  for (const file of pagePreloads) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    for (const m of text.matchAll(/ipcRenderer\s*\.\s*(?:invoke|send|sendSync)\(\s*['"]([^'"]+)['"]/g)) {
+      if (!isGuestChannel(m[1])) missing.push(`${m[1]} (${file})`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('la barre d’Orbit garde son canal de téléchargement pour elle', () => {
+  // `media:download` accepte une partition choisie par l'appelant : une page
+  // ne doit pas pouvoir l'atteindre (elle utiliserait les cookies d'une autre
+  // app). Sa porte à elle est `media:downloadFromPage`.
+  assert.equal(isGuestChannel('media:download'), false);
+  assert.equal(isGuestChannel('media:downloadFromPage'), true);
+});

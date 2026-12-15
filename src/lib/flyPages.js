@@ -117,7 +117,7 @@ export function buildFlyPage({ id, target, isPrivate = false, filePath = null, o
     ...(containerNumber ? { container: containerNumber } : {}),
     unread: 0,
     sleeping: false,
-    zoom: 1,
+    zoom: null, // suit le zoom par défaut (src/lib/pageZoom.js)
     order,
     createdAt: now,
   };

@@ -5,13 +5,17 @@
 // cachée (mini-lecteur, cartes). Voir electron/extension-apps.js.
 // ---------------------------------------------------------------------------
 import { create } from 'zustand';
+import { clampZoom } from './pageZoom.js';
 
 // Zoom de chaque app (0.5 → 3), retenu d'une session à l'autre.
 const ZOOM_KEY = 'orbit-extapp-zoom';
 function readZoom() {
   try {
     const raw = JSON.parse(localStorage.getItem(ZOOM_KEY) || '{}');
-    return raw && typeof raw === 'object' ? raw : {};
+    if (!raw || typeof raw !== 'object') return {};
+    // 100 % était la valeur d'une remise à zéro, pas un choix : ces apps
+    // suivent désormais le zoom par défaut des réglages.
+    return Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && v !== 1));
   } catch {
     return {};
   }
@@ -35,15 +39,20 @@ export const useExtensionApps = create((set) => ({
   setFeed: (id, feed) => set((s) => ({ feeds: { ...s.feeds, [id]: feed || null } })),
   setBadge: (id, count) => set((s) => ({ badges: { ...s.badges, [id]: count } })),
   zoom: typeof localStorage === 'undefined' ? {} : readZoom(), // id → facteur
-  adjustZoom: (id, delta) =>
+  // `base` : zoom par défaut des réglages, point de départ d'une app qui n'a
+  // pas encore son propre zoom (voir src/lib/pageZoom.js).
+  adjustZoom: (id, delta, base = 1) =>
     set((s) => {
-      const next = { ...s.zoom, [id]: Math.min(3, Math.max(0.5, Math.round(((s.zoom[id] || 1) + delta) * 100) / 100)) };
+      const next = { ...s.zoom, [id]: clampZoom((s.zoom[id] ?? base) + delta) };
       writeZoom(next);
       return { zoom: next };
     }),
+  // `null` : l'app revient au zoom par défaut.
   setZoom: (id, factor) =>
     set((s) => {
-      const next = { ...s.zoom, [id]: Math.min(3, Math.max(0.5, Math.round(Number(factor) * 100) / 100 || 1)) };
+      const next = { ...s.zoom };
+      if (factor === null || factor === undefined) delete next[id];
+      else next[id] = clampZoom(factor);
       writeZoom(next);
       return { zoom: next };
     }),

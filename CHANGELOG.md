@@ -8,6 +8,39 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.9] — 2026-12-15
+
+### Ajouté
+- Réglages → Stockage : où Orbit range ses fichiers (voix, modèles d'IA,
+  données des extensions, sessions, cache), combien ils pèsent, et un bouton
+  pour ouvrir chaque dossier. Les voix Piper, le moteur Piper, le modèle
+  malgache, les modèles de l'assistant et les données des extensions peuvent
+  vivre dans un autre dossier : soit en y déplaçant les fichiers (un fichier
+  déjà présent n'est pas recopié, le doublon est supprimé), soit en utilisant
+  tel quel le dossier d'un autre programme — par exemple ses voix Piper, pour
+  ne plus les télécharger une fois par projet.
+- Lecture vocale : ElevenLabs (voix du nuage, clé d'API personnelle chiffrée
+  par le trousseau du système). Choix de la voix et du modèle, caractères
+  consommés affichés ; sans réseau ou quota épuisé, Orbit lit avec la voix du
+  système. Les voix Piper trouvées dans le dossier des voix apparaissent même
+  si elles ne sont pas au catalogue d'Orbit.
+- Réglages → Navigation : zoom par défaut (de 50 % à 200 %). Il s'applique à
+  l'ouverture des apps, pages volantes, fenêtres et pop-ups ; une app zoomée
+  à la main garde son zoom, et Ctrl 0 la ramène au zoom par défaut.
+- Extensions : outils `files.location` et `files.reveal` (dossier de l'app,
+  sa taille, l'ouvrir dans le gestionnaire de fichiers).
+
+### Corrigé
+- Le bouton de téléchargement posé sur les vidéos échouait à chaque clic
+  (« Error: forbidden »). Il fonctionne, et la pastille, le clic droit et la
+  barre passent désormais par la même décision : yt-dlp pour une page de
+  vidéo, moteur accéléré pour un fichier vidéo direct (comme « Télécharger le
+  lien… »), navigateur pour une vidéo fabriquée par la page.
+- Des sites affichaient « caméra / micro bloqué » sans qu'Orbit pose la
+  question : l'état « pas encore demandé » ne leur parvenait pas.
+- « Désinstaller Piper » effaçait aussi toutes les voix ; il ne retire plus
+  que le moteur, et ne touche jamais un dossier choisi par l'utilisateur.
+
 ## [1.25.8] — 2026-12-14
 
 ### Corrigé

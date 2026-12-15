@@ -5,6 +5,7 @@ import { useLoadingStore } from '../lib/loadingStore';
 import { useMediaStore } from '../lib/mediaStore';
 import { registerWebview, unregisterWebview } from '../lib/webviewRegistry';
 import { useHistoryStore } from '../lib/historyStore';
+import { effectiveZoom as appZoom } from '../lib/pageZoom.js';
 
 // Accès hors composant au magasin d'historique : ces gestionnaires tournent
 // dans des écouteurs d'événements du <webview>, pas pendant un rendu.
@@ -292,7 +293,9 @@ export default function WebView({ app, active, visible, flexLayout }) {
   // responsive, celui de l'app sinon. Lu par tous les endroits qui
   // (ré)appliquent le zoom — dont le rechargement provoqué par l'agent
   // mobile, qui sinon remettait le zoom de l'app.
-  const effectiveZoom = devicePlan ? devicePlan.zoom : Math.min(3, Math.max(0.5, app.zoom || 1));
+  // Sans zoom propre, l'app suit le zoom par défaut des réglages.
+  const defaultZoom = useStore((s) => s.settings?.defaultZoom);
+  const effectiveZoom = devicePlan ? devicePlan.zoom : appZoom(app, { defaultZoom });
   const zoomRef = useRef(effectiveZoom);
   useEffect(() => {
     zoomRef.current = effectiveZoom;

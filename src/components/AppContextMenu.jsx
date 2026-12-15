@@ -30,6 +30,7 @@ import { appPartition } from '../lib/session';
 import { useT } from '../lib/i18n';
 import EditAppModal from './EditAppModal';
 import { useGuestDismiss } from '../lib/useDismiss';
+import { effectiveZoom as appZoom } from '../lib/pageZoom.js';
 
 // Menu contextuel (clic droit) sur une app de la sidebar :
 // ouvrir / mettre en veille / réveiller / renommer / désinstaller.
@@ -186,7 +187,7 @@ export default function AppContextMenu({ appId, x, y, onClose }) {
       title: app.name,
       profileId: app.profileId,
       // Même taille de texte que l'onglet embarqué (et zoom mémorisé).
-      zoom: app.zoom,
+      zoom: appZoom(app, settings),
     });
     onClose();
   };

@@ -941,6 +941,37 @@ const SETTINGS_SECTIONS = [
 ];
 let settingsQuery = '';
 
+// Où Onda range ses épisodes : demandé une fois à Orbit (outil
+// `files.location`, Orbit 1.25.9 et plus). Le dossier se change dans
+// Réglages d'Orbit → Stockage ; une ancienne version d'Orbit ne connaît pas
+// l'outil, on le dit au lieu d'afficher un chemin faux.
+let ondaFolder = null; // null | { loading } | { path, custom } | { error }
+
+function loadOndaFolder() {
+  if (ondaFolder) return;
+  ondaFolder = { loading: true };
+  call('files', 'location').then((r) => {
+    ondaFolder = r.ok ? { path: r.path, custom: r.custom } : { error: r.error || 'indisponible' };
+    render();
+  });
+}
+
+function ondaFolderRow() {
+  loadOndaFolder();
+  const f = ondaFolder || {};
+  const hint = f.loading
+    ? 'Recherche du dossier…'
+    : f.error
+      ? (f.error === 'unknown-action' ? 'Mets Orbit à jour (1.25.9 ou plus) pour voir et ouvrir ce dossier.' : `Dossier introuvable (${f.error}).`)
+      : `${f.path}${f.custom ? ' — dossier choisi' : ''}. Pour le déplacer : Réglages d’Orbit → Stockage.`;
+  return row('Dossier d’Onda', hint,
+    h('button', {
+      class: 'btn sm',
+      disabled: !f.path,
+      onclick: () => call('files', 'reveal').then((r) => !r.ok && toast(r.error || 'Ouverture impossible')),
+    }, icon('folder'), 'Ouvrir le dossier'));
+}
+
 function settingsView() {
   const s = state.settings;
   const save = (patch) => {
@@ -1019,6 +1050,7 @@ function settingsView() {
         select(s.retention, [['listened', 'jusqu’à l’écoute (+1 h)'], ['1d', '1 jour'], ['3d', '3 jours'], ['7d', '7 jours'], ['30d', '30 jours']], (v) => save({ retention: v }))),
       row('Place maximum', `Utilisée : ${L.megabytes(disk)} (${Math.min(100, Math.round((disk / max) * 100))} %).`,
         select(s.maxDiskMb, [[500, '500 Mo'], [1000, '1 Go'], [2000, '2 Go'], [5000, '5 Go'], [10000, '10 Go'], [20000, '20 Go']], (v) => save({ maxDiskMb: Number(v) }))),
+      ondaFolderRow(),
     ],
     subs: [
       row('Podcasts (OPML)', 'Reprendre tes podcasts depuis une autre application, ou les emporter ailleurs.',

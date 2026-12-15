@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assistantModelCorsHeaders } from './assistant-cors.js';
+import { storageDir } from './storage-locations.js';
 import { findOrtAssets, ortAssetDirectory, serveOrtAsset as streamOrtAsset } from './assistant-ort.js';
 import {
   assistantModelIntegrityMatches,
@@ -147,7 +148,6 @@ export const ASSISTANT_MODELS = {
   },
 };
 
-let root;
 let installPromise = null;
 let progressReporter = () => {};
 let modelServer;
@@ -160,9 +160,10 @@ export function setAssistantProgressReporter(reporter) {
   progressReporter = reporter;
 }
 
+// Dossier des modèles : celui de Réglages → Stockage (par défaut sous les
+// données d'Orbit), relu à chaque usage.
 function modelRoot() {
-  if (!root) root = path.join(app.getPath('userData'), 'orbit-assistant');
-  return root;
+  return storageDir('assistant');
 }
 
 function discoveredModelMap() {

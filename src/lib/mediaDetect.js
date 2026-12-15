@@ -191,3 +191,43 @@ export function mediaTargetUrl({ pageUrl = '', links = [], src = '' } = {}) {
   if (/^https?:/i.test(direct)) return { url: direct, reason: 'video-src' };
   return { url: pageUrl, reason: 'page-fallback' };
 }
+
+// --- QUEL MOTEUR pour une demande « vidéo / audio » -------------------------
+//
+// Trois portes mènent à un téléchargement de vidéo : la pastille posée sur la
+// vidéo, le clic droit, et la barre d'Orbit. Elles passent toutes par CETTE
+// décision (electron/main.js → downloadVideoRequest), pour qu'une même vidéo
+// se télécharge de la même façon quelle que soit la porte.
+//
+//   engine 'media'   → yt-dlp, à partir d'une PAGE (publication, page de
+//                      vidéo d'un site connu) ou d'un flux découpé (.m3u8…) ;
+//   engine 'file'    → moteur accéléré d'Orbit (le même que « Télécharger le
+//                      lien… ») : un fichier vidéo direct, avec les cookies
+//                      et le Referer de la page ;
+//   engine 'browser' → téléchargement du navigateur : une vidéo fabriquée
+//                      par la page (blob:) que seule la page sait lire.
+//
+//   mode          'video' | 'audio'
+//   pageUrl       adresse de la page
+//   links, src    comme pour mediaTargetUrl
+//   blobReadable  la source blob: est-elle un vrai fichier (lisible), et non
+//                 un flux MediaSource (que seul yt-dlp, par la page, peut tirer) ?
+const STREAM_MANIFEST = /\.(m3u8|mpd)(?:$|[?#])/i;
+
+export function mediaDownloadPlan({ mode = 'video', pageUrl = '', links = [], src = '', blobReadable = false } = {}) {
+  const target = mediaTargetUrl({ pageUrl, links, src });
+  if (target.reason === 'post-link' || target.reason === 'page') {
+    return { engine: 'media', url: target.url, reason: target.reason };
+  }
+  if (target.reason === 'video-src') {
+    // L'audio seul demande une extraction ; un flux découpé, un assemblage.
+    if (mode === 'audio' || STREAM_MANIFEST.test(target.url)) {
+      return { engine: 'media', url: target.url, reason: 'video-src' };
+    }
+    return { engine: 'file', url: target.url, reason: 'video-src' };
+  }
+  if (mode === 'video' && /^blob:/i.test(String(src)) && blobReadable) {
+    return { engine: 'browser', url: String(src), reason: 'blob' };
+  }
+  return { engine: 'media', url: pageUrl, reason: 'page-fallback' };
+}

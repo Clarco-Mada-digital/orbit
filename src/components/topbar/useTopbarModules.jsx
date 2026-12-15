@@ -59,6 +59,7 @@ import ProfileWidget from './ProfileWidget';
 import ShieldsPanel from './ShieldsPanel';
 import PermissionsButton from './PermissionsButton';
 import MediaDownloadButton, { topbarEnabled } from './MediaDownloadButton';
+import { effectiveZoom as appZoom } from '../../lib/pageZoom.js';
 
 // Bouton « Traduire la page » : allumé tant que la page affichée est traduite.
 function TranslateButton({ disabled, activeApp, t }) {
@@ -847,7 +848,7 @@ const app = apps.find((a) => a.id === activeApp)
                   className="text-xs font-medium min-w-[44px] px-1 py-1 text-center rounded hover:bg-bg-hover transition-colors"
                   title={t('tb.zoomReset')}
                 >
-                  {Math.round((app?.zoom || 1) * 100)}%
+                  {Math.round(appZoom(app, settings) * 100)}%
                 </button>
                 <button
                   onClick={() => adjustAppZoom(activeApp, 0.1)}

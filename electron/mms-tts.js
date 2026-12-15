@@ -9,21 +9,23 @@
 //   Entrées  : x (tokens), x_length, noise_scale, length_scale, noise_scale_w
 //   Sortie   : y (waveform PCM float32)
 // ---------------------------------------------------------------------------
-import { app, net } from 'electron';
+import { net } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import ort from 'onnxruntime-node';
+import { storageDir, isCustom } from './storage-locations.js';
 
 const MODEL_BASE = 'https://huggingface.co/willwade/mms-tts-multilingual-models-onnx/resolve/main/mlg';
 const SAMPLE_RATE = 16000;
 
-let root = null;
 let current = null; // processus en cours (pour isSpeaking / stop)
 let session = null; // ONNX Runtime session
 let tokens = null; // Map<character, id>
 
+// Dossier du modèle : celui de Réglages → Stockage (par défaut sous les
+// données d'Orbit), relu à chaque usage.
 function dirs() {
-  if (!root) root = path.join(app.getPath('userData'), 'mms-tts');
+  const root = storageDir('mms-tts');
   return {
     root,
     model: path.join(root, 'model.onnx'),
@@ -234,8 +236,12 @@ export function uninstall() {
   stop();
   session = null;
   tokens = null;
+  // Seulement NOS fichiers : le dossier peut être partagé avec d'autres
+  // programmes (Réglages → Stockage).
+  const d = dirs();
   try {
-    fs.rmSync(dirs().root, { recursive: true, force: true });
+    for (const f of [d.model, d.tokens, `${d.model}.part`, `${d.tokens}.part`]) fs.rmSync(f, { force: true });
+    if (!isCustom('mms-tts') && fs.existsSync(d.root) && fs.readdirSync(d.root).length === 0) fs.rmdirSync(d.root);
   } catch {
     return { success: false };
   }

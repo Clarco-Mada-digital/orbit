@@ -78,6 +78,7 @@ import { restoreNetwork as restoreOrbitVpnNetwork } from './lib/orbitVpn';
 import OrbitToolBridge from './components/OrbitToolBridge';
 import UsageCoach from './components/UsageCoach';
 import { noteShortcut } from './lib/usageTracker';
+import { effectiveZoom as appZoom, defaultZoomOf } from './lib/pageZoom.js';
 
 function AssistantHost() {
   const [Assistant, setAssistant] = useState(null);
@@ -377,6 +378,13 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
       if (typeof off === 'function') off();
     };
   }, []);
+
+  // Zoom par défaut (Réglages → Navigation) : le processus principal en a
+  // besoin pour les fenêtres qu'il ouvre lui-même (pop-ups, fenêtres de page).
+  const defaultZoomSetting = useStore((s) => defaultZoomOf(s.settings));
+  useEffect(() => {
+    window.electronAPI?.setDefaultZoom?.(defaultZoomSetting);
+  }, [defaultZoomSetting]);
 
   // Liens venus de l'EXTÉRIEUR : le système a lancé (ou rappelé) Orbit avec une
   // URL ou le chemin d'un fichier — parce que l'utilisateur a choisi Orbit dans
@@ -1129,7 +1137,10 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
   // Moteur vocal choisi, poussé au processus principal.
   useEffect(() => {
     const cfg = settings.tts || {};
-    window.electronAPI?.tts?.setPrefs?.(cfg.engine || 'system', cfg.voiceId || '', cfg.pages !== false, cfg.rate || 1);
+    window.electronAPI?.tts?.setPrefs?.(cfg.engine || 'system', cfg.voiceId || '', cfg.pages !== false, cfg.rate || 1, {
+      elevenVoiceId: cfg.elevenVoiceId || '',
+      elevenModelId: cfg.elevenModelId || '',
+    });
   }, [settings.tts]);
 
   // Proxy/VPN : applique à chaque partition (app/profil) son proxy effectif.
@@ -1474,7 +1485,7 @@ const openEditUrl = useCallback((id) => {
         partition: appPartition(app, sharedSession),
         title: app.name,
         profileId: app.profileId,
-        zoom: app.zoom,
+        zoom: appZoom(app, st.settings),
       });
       return;
     }
@@ -1594,9 +1605,10 @@ const openEditUrl = useCallback((id) => {
     const extApp = useExtensionApps.getState().open;
     if (extApp && /^zoom-/.test(action)) {
       const st = useExtensionApps.getState();
-      if (action === 'zoom-in') st.adjustZoom(extApp, 0.1);
-      else if (action === 'zoom-out') st.adjustZoom(extApp, -0.1);
-      else st.setZoom(extApp, 1);
+      const base = defaultZoomOf(useStore.getState().settings);
+      if (action === 'zoom-in') st.adjustZoom(extApp, 0.1, base);
+      else if (action === 'zoom-out') st.adjustZoom(extApp, -0.1, base);
+      else st.setZoom(extApp, null);
       return;
     }
     const { activeApp, adjustAppZoom, resetAppZoom } = useStore.getState();

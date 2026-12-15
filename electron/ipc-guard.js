@@ -27,6 +27,18 @@ const GUEST_CHANNELS = new Set([
   // entrée, l'invoke était refusé : le preload retombait sur son défaut, et le
   // choix « jamais sur la vidéo » restait sans effet.
   'media:buttonSurface',
+  // Pastille de téléchargement posée sur les vidéos. Absente de cette liste,
+  // chaque clic finissait en « Error: forbidden » : le bouton n'a jamais pu
+  // télécharger quoi que ce soit. Le handler (main.js) n'utilise QUE la
+  // session et l'adresse de l'expéditeur — jamais une partition fournie par
+  // la page. `media:download` (barre d'Orbit, qui choisit la partition) reste
+  // réservé à l'interface.
+  'media:downloadFromPage',
+  // État « pas encore demandé » d'une autorisation (caméra, micro,
+  // notifications), lu en synchrone par credentials-preload.cjs. Refusé, la
+  // page voyait « bloqué » et renonçait à demander. Lecture seule, et le
+  // handler ne répond que pour l'origine de l'expéditeur.
+  'permissions:state',
   // Données de test personnalisées, lues par credentials-preload.cjs pour
   // l'extension Fake Data. Même symptôme : refusé, donc le formulaire se
   // remplissait de valeurs génériques au lieu de celles de l'utilisateur.

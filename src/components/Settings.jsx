@@ -15,6 +15,7 @@ import {
   Ban,
   Archive,
   Stethoscope,
+  HardDrive,
   Volume2,
   Workflow,
   Home,
@@ -57,10 +58,12 @@ const TRANSLATE_LANG_KEYS = {
   nl: 'st.tlang.nl',
 };
 import VoiceSettings from './VoiceSettings';
+import StorageSettings from './StorageSettings';
 import AssistantSettings from './AssistantSettings';
 import TopbarSettings from './TopbarSettings';
 import ShortcutsSettings from './ShortcutsSettings';
 import { useT } from '../lib/i18n';
+import { DEFAULT_ZOOM_CHOICES, defaultZoomOf, hasOwnZoom } from '../lib/pageZoom.js';
 import SitePermissions from './SitePermissions';
 import ShieldSettings from './ShieldSettings';
 import HistorySettings from './HistorySettings';
@@ -339,6 +342,7 @@ export default function Settings({ onClose }) {
     {
       label: t('st.group.system'),
       items: [
+        { id: 'storage', name: t('st.tab.storage'), icon: HardDrive },
         { id: 'diagnostics', name: t('st.tab.diagnostics'), icon: Stethoscope },
         { id: 'about', name: t('st.tab.about'), icon: Info },
       ],
@@ -1429,6 +1433,7 @@ export default function Settings({ onClose }) {
 
               {activeTab === 'browsing' && (
                 <div className="space-y-6">
+                  <DefaultZoomCard settings={settings} updateSettings={updateSettings} t={t} />
                   <div className="card">
                     <h4 className="font-semibold mb-1">{t('st.nav.pages')}</h4>
                     <p className="text-sm text-text-muted mb-4">{t('st.nav.pagesDesc')}</p>
@@ -1792,6 +1797,7 @@ export default function Settings({ onClose }) {
               )}
 
               {activeTab === 'voice' && <VoiceSettings />}
+              {activeTab === 'storage' && <StorageSettings />}
               {activeTab === 'assistant' && <AssistantSettings />}
 
               {activeTab === 'diagnostics' && <Diagnostics />}
@@ -1918,5 +1924,49 @@ export default function Settings({ onClose }) {
       </div>
 
     </>
+  );
+}
+
+// Zoom par défaut : appliqué à toute app, page volante ou fenêtre qui n'a pas
+// son propre zoom (voir src/lib/pageZoom.js).
+function DefaultZoomCard({ settings, updateSettings, t }) {
+  const apps = useStore((s) => s.apps);
+  const updateApp = useStore((s) => s.updateApp);
+  const current = defaultZoomOf(settings);
+  const custom = apps.filter(hasOwnZoom);
+  const choices = DEFAULT_ZOOM_CHOICES.includes(current)
+    ? DEFAULT_ZOOM_CHOICES
+    : [...DEFAULT_ZOOM_CHOICES, current].sort((a, b) => a - b);
+  return (
+    <div className="card">
+      <h4 className="font-semibold mb-1">{t('st.nav.zoom')}</h4>
+      <p className="text-sm text-text-muted mb-4">{t('st.nav.zoomDesc')}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={String(current)}
+          onChange={(e) => updateSettings({ defaultZoom: Number(e.target.value) })}
+          className="input w-32"
+          aria-label={t('st.nav.zoom')}
+        >
+          {choices.map((value) => (
+            <option key={value} value={String(value)}>
+              {Math.round(value * 100)} %
+            </option>
+          ))}
+        </select>
+        {custom.length > 0 && (
+          <>
+            <span className="text-sm text-text-muted">{t('st.nav.zoomCustom', { count: custom.length })}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => custom.forEach((app) => updateApp(app.id, { zoom: null }))}
+            >
+              {t('st.nav.zoomResetAll')}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

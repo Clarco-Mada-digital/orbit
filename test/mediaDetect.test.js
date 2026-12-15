@@ -187,3 +187,49 @@ test('mediaTargetUrl : un lien vers un autre site ne décide pas du télécharge
   assert.equal(mediaTargetUrl({ pageUrl: 'https://m.facebook.com/', links: ['https://www.facebook.com/reel/1'] }).reason, 'post-link');
   assert.equal(mediaTargetUrl({ pageUrl: 'https://www.youtube.com/', links: ['https://youtu.be/abc'] }).reason, 'post-link');
 });
+
+// --- Un seul chemin pour toutes les portes de téléchargement vidéo ----------
+import { mediaDownloadPlan } from '../src/lib/mediaDetect.js';
+
+test('mediaDownloadPlan : publication ou page connue → yt-dlp', () => {
+  const feed = mediaDownloadPlan({
+    pageUrl: 'https://www.facebook.com/',
+    links: ['https://www.facebook.com/watch/?v=123'],
+    src: 'blob:https://www.facebook.com/abc',
+  });
+  assert.deepEqual(feed, { engine: 'media', url: 'https://www.facebook.com/watch/?v=123', reason: 'post-link' });
+  const page = mediaDownloadPlan({ pageUrl: 'https://www.youtube.com/watch?v=x', src: 'blob:https://www.youtube.com/1' });
+  assert.equal(page.engine, 'media');
+  assert.equal(page.url, 'https://www.youtube.com/watch?v=x');
+});
+
+test('mediaDownloadPlan : fichier vidéo direct → moteur accéléré, comme le clic droit', () => {
+  const plan = mediaDownloadPlan({ pageUrl: 'https://exemple.fr/studio', src: 'https://cdn.exemple.fr/rendu.mp4' });
+  assert.deepEqual(plan, { engine: 'file', url: 'https://cdn.exemple.fr/rendu.mp4', reason: 'video-src' });
+  // L'audio seul se tire avec yt-dlp (extraction), et un flux découpé aussi.
+  assert.equal(mediaDownloadPlan({ mode: 'audio', pageUrl: 'https://exemple.fr/', src: 'https://cdn.exemple.fr/v.mp4' }).engine, 'media');
+  assert.equal(mediaDownloadPlan({ pageUrl: 'https://exemple.fr/', src: 'https://cdn.exemple.fr/v.m3u8?t=1' }).engine, 'media');
+});
+
+test('mediaDownloadPlan : vidéo fabriquée par la page (blob lisible) → navigateur', () => {
+  const blob = 'blob:https://exemple.fr/3f2a';
+  assert.deepEqual(mediaDownloadPlan({ pageUrl: 'https://exemple.fr/', src: blob, blobReadable: true }), {
+    engine: 'browser',
+    url: blob,
+    reason: 'blob',
+  });
+  // Flux MediaSource (illisible) : seul yt-dlp, par la page, peut essayer.
+  assert.deepEqual(mediaDownloadPlan({ pageUrl: 'https://exemple.fr/', src: blob, blobReadable: false }), {
+    engine: 'media',
+    url: 'https://exemple.fr/',
+    reason: 'page-fallback',
+  });
+});
+
+test('mediaDownloadPlan : un lien vers un AUTRE site ne décide pas', () => {
+  const plan = mediaDownloadPlan({
+    pageUrl: 'https://exemple.fr/article',
+    links: ['https://www.youtube.com/watch?v=pirate'],
+  });
+  assert.equal(plan.url, 'https://exemple.fr/article');
+});

@@ -4,6 +4,7 @@ import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
 import { pointInHits, hitsAllowed } from '../lib/extensionApps';
 import { useStore } from '../stores/useStore';
 import { openExtensionApp } from '../lib/nativeApps';
+import { defaultZoomOf } from '../lib/pageZoom.js';
 
 // ---------------------------------------------------------------------------
 // Apps d'extension (Onda…) : leur PAGE, venue du ZIP, tourne dans un <webview>
@@ -44,7 +45,12 @@ function AppPage({ app, visible }) {
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const zoom = useExtensionApps((s) => s.zoom[app.id] || 1);
+  const defaultZoom = useStore((s) => defaultZoomOf(s.settings));
+  const zoom = useExtensionApps((s) => s.zoom[app.id] ?? defaultZoom);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
 
   // Zoom d'Orbit (Ctrl +/−/0, boutons de la barre, Ctrl + molette) : appliqué
   // à la page de l'app, comme à une page web.
@@ -61,7 +67,7 @@ function AppPage({ app, visible }) {
     if (!wv) return undefined;
     const apply = () => {
       try {
-        wv.setZoomFactor(useExtensionApps.getState().zoom[app.id] || 1);
+        wv.setZoomFactor(zoomRef.current);
         // Montée déjà visible : la page n'écoutait pas encore quand on le lui a dit.
         wv.send('orbit-app:event', { type: 'visibility', visible: visibleRef.current });
       } catch {
@@ -71,7 +77,7 @@ function AppPage({ app, visible }) {
     const onMessage = (e) => {
       if (e.channel !== 'orbit-app:zoom') return;
       const dir = Math.sign(Number(e.args?.[0]) || 0);
-      if (dir) useExtensionApps.getState().adjustZoom(app.id, dir * 0.1);
+      if (dir) useExtensionApps.getState().adjustZoom(app.id, dir * 0.1, defaultZoomOf(useStore.getState().settings));
     };
     wv.addEventListener('dom-ready', apply);
     wv.addEventListener('ipc-message', onMessage);
