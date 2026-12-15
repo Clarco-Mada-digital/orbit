@@ -194,6 +194,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // chaque fois ». `pickFolder` ouvre le sélecteur de dossiers du système.
   setDownloadPrefs: (prefs) => ipcRenderer.invoke('downloads:setPrefs', prefs),
   pickDownloadFolder: () => ipcRenderer.invoke('downloads:pickFolder'),
+  homeBackground: {
+    pickFolder: () => ipcRenderer.invoke('homeBackground:pickFolder'),
+    getFolder: (profileId) => ipcRenderer.invoke('homeBackground:getFolder', { profileId }),
+    setFolder: (profileId, folderPath) => ipcRenderer.invoke('homeBackground:setFolder', { profileId, folderPath }),
+    nextFolderImage: (payload) => ipcRenderer.invoke('homeBackground:nextFolderImage', payload),
+    desktopImage: (previous) => ipcRenderer.invoke('homeBackground:desktopImage', previous || {}),
+    dailyImage: (locale, previousDay) => ipcRenderer.invoke('homeBackground:dailyImage', { locale, previousDay }),
+  },
   // Documents (visionneuse) : lire un fichier que l'utilisateur a ouvert, ou
   // récupérer un document distant via la session JETABLE d'une page volante
   // (jamais avec les cookies d'un compte connecté). Le processus principal

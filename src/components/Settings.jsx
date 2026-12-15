@@ -19,6 +19,7 @@ import {
   Volume2,
   Workflow,
   Home,
+  FolderOpen,
   Upload,
   Link2,
   Download,
@@ -126,6 +127,8 @@ export default function Settings({ onClose }) {
   const [downloadFolderError, setDownloadFolderError] = useState('');
   const [pickingDownloadFolder, setPickingDownloadFolder] = useState(false);
   const [homeImageError, setHomeImageError] = useState('');
+  const [homeFolderBusy, setHomeFolderBusy] = useState(false);
+  const [homeFolderPath, setHomeFolderPath] = useState('');
   // Niveau de listes du bloqueur : il vit dans le processus principal (il doit
   // survivre au redémarrage et reste lié au cache du moteur), pas dans les
   // réglages de l'interface.
@@ -172,6 +175,16 @@ export default function Settings({ onClose }) {
   const home = normalizeHome(homeSource);
   const updateHome = (updates) =>
     updateProfile(activeProfile, { home: { ...home, ...updates } });
+  useEffect(() => {
+    let live = true;
+    setHomeFolderPath('');
+    const getFolder = window.electronAPI?.homeBackground?.getFolder;
+    if (!getFolder) return () => { live = false; };
+    getFolder(activeProfile).then((result) => {
+      if (live && result?.success) setHomeFolderPath(result.folderPath || '');
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [activeProfile]);
   const homeFileRef = useRef(null);
   // Fond d'accueil décrit par le thème actif, s'il en a un.
   const activeThemeHomeBg = (() => {
@@ -197,11 +210,45 @@ export default function Settings({ onClose }) {
         const profile = useStore.getState().profiles.find((item) => item.id === activeProfile);
         const cur = normalizeHome(profile?.home || useStore.getState().settings.home);
         useStore.getState().updateProfile(activeProfile, {
-          home: { ...cur, imageUrl: String(reader.result || '') },
+          home: { ...cur, backgroundMode: 'custom', imageUrl: String(reader.result || '') },
         });
       };
       reader.onerror = () => setHomeImageError(t('st.homeImageReadError'));
       reader.readAsDataURL(file);
+    }
+  };
+
+  const chooseHomeFolder = async () => {
+    const api = window.electronAPI?.homeBackground;
+    if (!api) {
+      setHomeImageError(t('st.homeSourceUnavailable'));
+      return;
+    }
+    setHomeFolderBusy(true);
+    setHomeImageError('');
+    try {
+      const picked = await api.pickFolder();
+      if (!picked?.success || !picked.folderPath) return;
+      const preview = await api.nextFolderImage({ folderPath: picked.folderPath, order: 'random' });
+      if (!preview?.success) {
+        setHomeImageError(preview?.error === 'folder-empty' ? t('st.homeFolderEmpty') : t('st.homeFolderReadError'));
+        return;
+      }
+      const saved = await api.setFolder(activeProfile, picked.folderPath);
+      if (!saved?.success) {
+        setHomeImageError(t('st.homeFolderReadError'));
+        return;
+      }
+      setHomeFolderPath(picked.folderPath);
+      const profile = useStore.getState().profiles.find((item) => item.id === activeProfile);
+      const cur = normalizeHome(profile?.home || useStore.getState().settings.home);
+      useStore.getState().updateProfile(activeProfile, {
+        home: { ...cur, backgroundMode: 'folder', imageUrl: '' },
+      });
+    } catch {
+      setHomeImageError(t('st.homeFolderReadError'));
+    } finally {
+      setHomeFolderBusy(false);
     }
   };
 
@@ -842,9 +889,72 @@ export default function Settings({ onClose }) {
 
                     {/* Fonds proposés */}
                     <div className="text-sm font-medium mb-2">{t('st.homeBackground')}</div>
+                    <label className="mb-3 block">
+                      <span className="mb-1 block text-xs text-text-muted">{t('st.homeSource')}</span>
+                      <select
+                        className="input w-full"
+                        value={home.backgroundMode}
+                        onChange={(e) => {
+                          const backgroundMode = e.target.value;
+                          updateHome({ backgroundMode, ...(backgroundMode !== 'custom' ? { imageUrl: '' } : {}) });
+                        }}
+                      >
+                        <option value="preset">{t('st.homeSourcePresets')}</option>
+                        <option value="folder">{t('st.homeSourceFolder')}</option>
+                        <option value="desktop">{t('st.homeSourceDesktop')}</option>
+                        <option value="daily">{t('st.homeSourceDaily')}</option>
+                        <option value="custom">{t('st.homeSourceCustom')}</option>
+                      </select>
+                    </label>
+                    {home.backgroundMode === 'folder' ? (
+                      <div className="mb-4 rounded-xl border border-border bg-bg-primary/40 p-3 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button className="btn btn-secondary" onClick={chooseHomeFolder} disabled={homeFolderBusy}>
+                            <FolderOpen size={15} />
+                            {homeFolderBusy ? t('st.homeFolderChoosing') : t('st.homeFolderChoose')}
+                          </button>
+                          <span className="min-w-0 flex-1 truncate text-xs text-text-muted" title={homeFolderPath}>
+                            {homeFolderPath || t('st.homeFolderNone')}
+                          </span>
+                        </div>
+                        <label className="block">
+                          <span className="mb-1 block text-xs text-text-muted">{t('st.homeRotateEvery')}</span>
+                          <select
+                            className="input w-full"
+                            value={home.rotateMinutes}
+                            onChange={(e) => updateHome({ rotateMinutes: Number(e.target.value) })}
+                          >
+                            {[5, 15, 30, 60, 180, 360, 720, 1440].map((minutes) => (
+                              <option key={minutes} value={minutes}>{t(`st.homeInterval.${minutes}`)}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-xs text-text-muted">{t('st.homeFolderOrder')}</span>
+                          <select
+                            className="input w-full"
+                            value={home.folderOrder}
+                            onChange={(e) => updateHome({ folderOrder: e.target.value })}
+                          >
+                            <option value="random">{t('st.homeFolderRandom')}</option>
+                            <option value="sequence">{t('st.homeFolderSequence')}</option>
+                          </select>
+                        </label>
+                      </div>
+                    ) : null}
+                    {home.backgroundMode === 'desktop' ? (
+                      <p className="mb-4 rounded-lg border border-border bg-bg-primary/50 px-3 py-2 text-xs text-text-muted">
+                        {t('st.homeDesktopHint')}
+                      </p>
+                    ) : null}
+                    {home.backgroundMode === 'daily' ? (
+                      <p className="mb-4 rounded-lg border border-border bg-bg-primary/50 px-3 py-2 text-xs text-text-muted">
+                        {t('st.homeDailyHint')}
+                      </p>
+                    ) : null}
                     <div className="flex flex-wrap gap-3">
                       {HOME_BACKGROUNDS.map((b) => {
-                        const selected = !home.imageUrl && home.background === b.id;
+                        const selected = home.backgroundMode === 'preset' && !home.imageUrl && home.background === b.id;
                         // Le fond par défaut laisse parler le thème : si le
                         // thème actif décrit un fond d'accueil, c'est lui que
                         // cette pastille montre (src/lib/themeHome.js).
@@ -853,9 +963,7 @@ export default function Settings({ onClose }) {
                         return (
                           <button
                             key={b.id}
-                            onClick={() =>
-                              updateHome({ background: b.id, imageUrl: '' })
-                            }
+                            onClick={() => updateHome({ background: b.id, backgroundMode: 'preset', imageUrl: '' })}
                             title={label}
                             aria-label={label}
                             className={`h-12 w-20 rounded-xl border-2 transition-all ${
@@ -872,7 +980,9 @@ export default function Settings({ onClose }) {
                         );
                       })}
                     </div>
-                    <p className="mt-2 text-xs text-text-muted">{t('st.homeImagePresetsNote')}</p>
+                    {home.backgroundMode === 'preset' ? (
+                      <p className="mt-2 text-xs text-text-muted">{t('st.homeImagePresetsNote')}</p>
+                    ) : null}
 
                     {/* Image personnalisée : URL ou fichier local */}
                     <div className="mt-5 pt-4 border-t border-border space-y-3">
@@ -881,7 +991,7 @@ export default function Settings({ onClose }) {
                         <input
                           type="text"
                           value={home.imageUrl}
-                          onChange={(e) => updateHome({ imageUrl: e.target.value })}
+                          onChange={(e) => updateHome({ backgroundMode: 'custom', imageUrl: e.target.value })}
                           placeholder={t('st.homeImageUrl')}
                           className="input flex-1"
                         />
@@ -904,41 +1014,37 @@ export default function Settings({ onClose }) {
                         <p role="alert" className="text-xs text-error">{homeImageError}</p>
                       ) : null}
 
-                      {home.imageUrl && (
-                        <>
-                          <div className="flex items-center gap-3">
-                            <div
-                              className="h-16 w-28 rounded-lg border border-border bg-cover bg-center"
-                              style={{ backgroundImage: `url("${home.imageUrl}")` }}
-                            />
-                            <button
-                              onClick={() =>
-                                updateHome({ imageUrl: '' })
-                              }
-                              className="btn btn-ghost btn-sm"
-                            >
-                              {t('st.homeRemoveImage')}
-                            </button>
+                      {home.imageUrl ? (
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="h-16 w-28 rounded-lg border border-border bg-cover bg-center"
+                            style={{ backgroundImage: `url("${home.imageUrl}")` }}
+                          />
+                          <button
+                            onClick={() => updateHome({ backgroundMode: 'preset', imageUrl: '' })}
+                            className="btn btn-ghost btn-sm"
+                          >
+                            {t('st.homeRemoveImage')}
+                          </button>
+                        </div>
+                      ) : null}
+                      {(home.imageUrl || ['folder', 'desktop', 'daily'].includes(home.backgroundMode)) ? (
+                        <label className="block">
+                          <div className="flex items-center justify-between text-sm">
+                            <span>{t('st.homeBlur')}</span>
+                            <span className="text-text-muted tabular-nums">{home.blur} px</span>
                           </div>
-                          <label className="block">
-                            <div className="flex items-center justify-between text-sm">
-                              <span>{t('st.homeBlur')}</span>
-                              <span className="text-text-muted tabular-nums">{home.blur} px</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="0"
-                              max="24"
-                              step="1"
-                              value={home.blur}
-                              onChange={(e) =>
-                                updateHome({ blur: parseInt(e.target.value, 10) })
-                              }
-                              className="w-full accent-accent-primary mt-1"
-                            />
-                          </label>
-                        </>
-                      )}
+                          <input
+                            type="range"
+                            min="0"
+                            max="24"
+                            step="1"
+                            value={home.blur}
+                            onChange={(e) => updateHome({ blur: parseInt(e.target.value, 10) })}
+                            className="w-full accent-accent-primary mt-1"
+                          />
+                        </label>
+                      ) : null}
 
                       {/* Voile sombre : garde le texte lisible sur une photo claire */}
                       <label className="block">

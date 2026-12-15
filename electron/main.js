@@ -11016,6 +11016,233 @@ function handleFromUi(channel, fn) {
   });
 }
 
+// Fonds de l'accueil : lecture des fichiers locaux réservée à l'interface
+// Orbit. Les pages embarquées ne peuvent ni parcourir un dossier ni lire le
+// fond du bureau. Les images ne sont jamais copiées dans le profil synchronisé.
+const HOME_IMAGE_MIME = new Map([
+  ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'], ['.gif', 'image/gif'], ['.avif', 'image/avif'],
+]);
+const dailyHomeImages = new Map();
+let homeFolderMap = null;
+
+async function readHomeFolderMap() {
+  if (homeFolderMap) return homeFolderMap;
+  try {
+    const file = path.join(app.getPath('userData'), 'home-backgrounds', 'folders.json');
+    const saved = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    homeFolderMap = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  } catch {
+    homeFolderMap = {};
+  }
+  return homeFolderMap;
+}
+
+function validHomeProfileId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128;
+}
+
+async function homeImageDataUrl(file) {
+  const ext = path.extname(file).toLowerCase();
+  const mime = HOME_IMAGE_MIME.get(ext);
+  if (!mime) throw new Error('unsupported-image');
+  const info = await fs.promises.stat(file);
+  if (!info.isFile() || info.size <= 0 || info.size > 20 * 1024 * 1024) {
+    throw new Error('image-size-limit');
+  }
+  const data = await fs.promises.readFile(file);
+  return `data:${mime};base64,${data.toString('base64')}`;
+}
+
+async function desktopWallpaperPath() {
+  if (process.platform === 'win32') {
+    const { stdout } = await execFileAsync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name Wallpaper).Wallpaper",
+    ], { timeout: 5000, windowsHide: true });
+    return String(stdout || '').trim();
+  }
+  if (process.platform === 'darwin') {
+    const { stdout } = await execFileAsync('osascript', [
+      '-e', 'tell application "System Events" to get picture of item 1 of (get every desktop)',
+    ], { timeout: 7000 });
+    return String(stdout || '').trim();
+  }
+  if (process.platform === 'linux') {
+    for (const [schema, key] of [
+      ['org.gnome.desktop.background', 'picture-uri'],
+      ['org.cinnamon.desktop.background', 'picture-uri'],
+      ['org.mate.background', 'picture-filename'],
+    ]) {
+      try {
+        const { stdout } = await execFileAsync('gsettings', ['get', schema, key], { timeout: 4000 });
+        const value = String(stdout || '').trim().replace(/^['"]|['"]$/g, '');
+        if (value.startsWith('file://')) return decodeURIComponent(new URL(value).pathname);
+        if (path.isAbsolute(value)) return value;
+      } catch {
+        /* essayer l'environnement Linux suivant */
+      }
+    }
+    try {
+      const kde = await fs.promises.readFile(path.join(os.homedir(), '.config', 'plasma-org.kde.plasma.desktop-appletsrc'), 'utf8');
+      const match = /^Image=(.+)$/m.exec(kde);
+      if (match) {
+        const value = match[1].trim();
+        return value.startsWith('file://') ? decodeURIComponent(new URL(value).pathname) : value;
+      }
+    } catch {
+      /* KDE non installé */
+    }
+    try {
+      const { stdout } = await execFileAsync('xfconf-query', [
+        '-c', 'xfce4-desktop', '-p', '/backdrop/screen0/monitor0/image-path',
+      ], { timeout: 4000 });
+      if (path.isAbsolute(String(stdout || '').trim())) return String(stdout).trim();
+    } catch {
+      /* XFCE non installé ou chemin non défini */
+    }
+    throw new Error('wallpaper-unsupported');
+  }
+  throw new Error('wallpaper-unsupported');
+}
+
+handleFromUi('homeBackground:pickFolder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choisir le dossier des fonds d’écran',
+    properties: ['openDirectory'],
+  });
+  return result.canceled ? { success: false, canceled: true } : { success: true, folderPath: result.filePaths[0] };
+});
+
+handleFromUi('homeBackground:getFolder', async (_event, { profileId } = {}) => {
+  if (!validHomeProfileId(profileId)) return { success: false, error: 'invalid-profile' };
+  const folders = await readHomeFolderMap();
+  return { success: true, folderPath: typeof folders[profileId] === 'string' ? folders[profileId] : '' };
+});
+
+handleFromUi('homeBackground:setFolder', async (_event, { profileId, folderPath } = {}) => {
+  if (!validHomeProfileId(profileId) || typeof folderPath !== 'string' || folderPath.length > 4096) {
+    return { success: false, error: 'invalid-folder' };
+  }
+  if (folderPath) {
+    if (!path.isAbsolute(folderPath)) return { success: false, error: 'invalid-folder' };
+    const info = await fs.promises.stat(folderPath).catch(() => null);
+    if (!info?.isDirectory()) return { success: false, error: 'invalid-folder' };
+  }
+  const folders = await readHomeFolderMap();
+  if (folderPath) folders[profileId] = folderPath;
+  else delete folders[profileId];
+  const dir = path.join(app.getPath('userData'), 'home-backgrounds');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const file = path.join(dir, 'folders.json');
+  const temp = `${file}.tmp`;
+  await fs.promises.writeFile(temp, JSON.stringify(folders));
+  await fs.promises.rename(temp, file);
+  return { success: true };
+});
+
+handleFromUi('homeBackground:nextFolderImage', async (_event, { folderPath, previousPath, order } = {}) => {
+  try {
+    if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath)) throw new Error('invalid-folder');
+    const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
+    const files = entries
+      .filter((entry) => entry.isFile() && HOME_IMAGE_MIME.has(path.extname(entry.name).toLowerCase()))
+      .map((entry) => path.join(folderPath, entry.name))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    if (!files.length) throw new Error('folder-empty');
+    let index = 0;
+    const previousIndex = files.indexOf(previousPath);
+    if (order === 'sequence') index = previousIndex < 0 ? 0 : (previousIndex + 1) % files.length;
+    else if (files.length > 1) {
+      const options = files.map((_, i) => i).filter((i) => i !== previousIndex);
+      index = options[Math.floor(Math.random() * options.length)];
+    } else if (previousIndex >= 0) index = previousIndex;
+    const file = files[index];
+    return { success: true, imageUrl: await homeImageDataUrl(file), filePath: file, fileName: path.basename(file), count: files.length };
+  } catch (error) {
+    return { success: false, error: String(error?.message || 'folder-read-failed') };
+  }
+});
+
+handleFromUi('homeBackground:desktopImage', async (_event, { previousPath, previousMtime } = {}) => {
+  try {
+    const file = await desktopWallpaperPath();
+    const info = await fs.promises.stat(file);
+    const mtime = info.mtimeMs;
+    if (file === previousPath && mtime === previousMtime) {
+      return { success: true, unchanged: true, filePath: file, mtime };
+    }
+    return { success: true, imageUrl: await homeImageDataUrl(file), filePath: file, mtime, fileName: path.basename(file) };
+  } catch (error) {
+    return { success: false, error: String(error?.message || 'wallpaper-unavailable') };
+  }
+});
+
+handleFromUi('homeBackground:dailyImage', async (_event, { locale, previousDay } = {}) => {
+  const markets = new Set(['en-US', 'en-GB', 'en-CA', 'en-AU', 'fr-FR', 'fr-CA', 'de-DE', 'es-ES', 'it-IT', 'pt-BR', 'ja-JP', 'zh-CN', 'zh-TW', 'ko-KR', 'nl-NL', 'ru-RU', 'pl-PL', 'tr-TR']);
+  const requestedMarket = String(locale || '');
+  const market = markets.has(requestedMarket)
+    ? requestedMarket
+    : requestedMarket.toLowerCase().startsWith('fr')
+      ? 'fr-FR'
+      : requestedMarket.toLowerCase().startsWith('de')
+        ? 'de-DE'
+        : requestedMarket.toLowerCase().startsWith('es')
+          ? 'es-ES'
+          : 'en-US';
+  const today = new Date().toISOString().slice(0, 10);
+  let cached = dailyHomeImages.get(market);
+  if (!cached) {
+    try {
+      const cacheFile = path.join(app.getPath('userData'), 'home-backgrounds', `${market}.json`);
+      const saved = JSON.parse(await fs.promises.readFile(cacheFile, 'utf8'));
+      if (saved?.day && typeof saved.imageUrl === 'string' && saved.imageUrl.startsWith('data:image/')) {
+        cached = saved;
+        dailyHomeImages.set(market, saved);
+      }
+    } catch {
+      /* première utilisation ou cache absent */
+    }
+  }
+  if (cached?.day === today) {
+    return previousDay === today
+      ? { success: true, unchanged: true, day: today }
+      : { success: true, ...cached };
+  }
+  try {
+    const archiveUrl = `https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=${market}`;
+    const archive = await net.fetch(archiveUrl, { signal: AbortSignal.timeout(12_000) });
+    if (!archive.ok) throw new Error('daily-image-unavailable');
+    const payload = await archive.json();
+    const imagePath = payload?.images?.[0]?.url;
+    if (typeof imagePath !== 'string') throw new Error('daily-image-unavailable');
+    const imageUrl = new URL(imagePath, 'https://www.bing.com');
+    if (imageUrl.protocol !== 'https:' || !/(^|\.)bing\.com$/i.test(imageUrl.hostname)) throw new Error('daily-image-url-invalid');
+    const response = await net.fetch(imageUrl.toString(), { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error('daily-image-download-failed');
+    const mime = (response.headers.get('content-type')?.split(';')[0] || 'image/jpeg').toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mime)) throw new Error('daily-image-format-invalid');
+    const length = Number(response.headers.get('content-length'));
+    if (Number.isFinite(length) && length > 20 * 1024 * 1024) throw new Error('image-size-limit');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error('image-size-limit');
+    const value = { day: today, imageUrl: `data:${mime};base64,${bytes.toString('base64')}`, credit: payload.images[0].copyright || '' };
+    dailyHomeImages.set(market, value);
+    try {
+      const cacheDir = path.join(app.getPath('userData'), 'home-backgrounds');
+      await fs.promises.mkdir(cacheDir, { recursive: true });
+      await fs.promises.writeFile(path.join(cacheDir, `${market}.json`), JSON.stringify(value));
+    } catch {
+      /* le cache en mémoire suffit pour cette session */
+    }
+    return { success: true, ...value };
+  } catch (error) {
+    return cached
+      ? { success: true, ...cached, stale: true }
+      : { success: false, error: String(error?.message || 'daily-image-unavailable') };
+  }
+});
+
 // ---------------------------------------------------------------------------
 // IPC — Studio d'enregistrement
 // ---------------------------------------------------------------------------

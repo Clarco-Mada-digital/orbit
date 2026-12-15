@@ -38,7 +38,10 @@ export const HOME_BACKGROUNDS = [
 
 export const DEFAULT_HOME = {
   background: 'accent', // id de HOME_BACKGROUNDS
+  backgroundMode: 'preset', // preset | folder | desktop | daily | custom
   imageUrl: '', // image personnalisée (URL ou data URL) — prime sur le dégradé
+  rotateMinutes: 30,
+  folderOrder: 'random',
   blur: 0, // 0-24 px de flou appliqué à l'image
   dim: 30, // 0-80 % de voile sombre posé sur le fond (lisibilité)
   widgets: { clock: true, weather: true, apps: true },
@@ -55,10 +58,18 @@ function clampInt(value, min, max, fallback) {
 // les réglages passent TOUJOURS par ici : jamais de `settings.home.xxx` brut.
 export function normalizeHome(home) {
   const h = home || {};
+  const validModes = new Set(['preset', 'folder', 'desktop', 'daily', 'custom']);
   return {
     ...DEFAULT_HOME,
     ...h,
     imageUrl: typeof h.imageUrl === 'string' ? h.imageUrl : '',
+    backgroundMode: validModes.has(h.backgroundMode)
+      ? h.backgroundMode
+      : typeof h.imageUrl === 'string' && h.imageUrl
+        ? 'custom'
+        : 'preset',
+    rotateMinutes: clampInt(h.rotateMinutes, 5, 1440, DEFAULT_HOME.rotateMinutes),
+    folderOrder: h.folderOrder === 'sequence' ? 'sequence' : 'random',
     blur: clampInt(h.blur, 0, 24, DEFAULT_HOME.blur),
     dim: clampInt(h.dim, 0, 80, DEFAULT_HOME.dim),
     widgets: { ...DEFAULT_HOME.widgets, ...(h.widgets || {}) },

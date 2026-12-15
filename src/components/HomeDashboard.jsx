@@ -35,6 +35,88 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
   const profile = profiles.find((p) => p.id === activeProfile);
   const homeSettings = profile?.home || settings?.home;
   const home = useMemo(() => normalizeHome(homeSettings), [homeSettings]);
+  const [deviceFolder, setDeviceFolder] = useState({ profileId: '', folderPath: '' });
+  useEffect(() => {
+    const profileId = profile?.id;
+    const api = window.electronAPI?.homeBackground;
+    let live = true;
+    setDeviceFolder({ profileId: profileId || '', folderPath: '' });
+    if (profileId && api?.getFolder) {
+      api.getFolder(profileId).then((result) => {
+        if (live && result?.success) setDeviceFolder({ profileId, folderPath: result.folderPath || '' });
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [profile?.id]);
+  const folderPath = deviceFolder.profileId === profile?.id ? deviceFolder.folderPath : '';
+  const backgroundKey = `${profile?.id || ''}|${home.backgroundMode}|${folderPath}`;
+  const [dynamicBackground, setDynamicBackground] = useState(null);
+  const [backgroundError, setBackgroundError] = useState(null);
+
+  // Les images d'un dossier restent locales à la machine. Le bureau est lu
+  // via l'IPC protégé d'Orbit, et l'image du jour est mise en cache par le
+  // processus principal. Chaque profil conserve son propre mode et calendrier.
+  useEffect(() => {
+    const mode = home.backgroundMode;
+    const api = window.electronAPI?.homeBackground;
+    if (!api || mode === 'preset' || mode === 'custom' || (mode === 'folder' && !folderPath)) return undefined;
+    let live = true;
+    let previousPath = '';
+    let previousDesktopPath = '';
+    let previousDesktopMtime = null;
+    let previousDailyDay = '';
+    const loadImage = async () => {
+      try {
+        let result;
+        if (mode === 'folder') {
+          result = await api.nextFolderImage({
+            folderPath,
+            previousPath,
+            order: home.folderOrder,
+          });
+          if (result?.success) previousPath = result.filePath || '';
+        } else if (mode === 'desktop') {
+          result = await api.desktopImage({ previousPath: previousDesktopPath, previousMtime: previousDesktopMtime });
+          if (result?.success) {
+            previousDesktopPath = result.filePath || previousDesktopPath;
+            previousDesktopMtime = result.mtime ?? previousDesktopMtime;
+          }
+        } else {
+          result = await api.dailyImage(Intl.DateTimeFormat().resolvedOptions().locale, previousDailyDay);
+          if (result?.success && result.day) previousDailyDay = result.day;
+        }
+        if (live && result?.success && result.imageUrl) {
+          setDynamicBackground({ key: backgroundKey, imageUrl: result.imageUrl, credit: result.credit || '' });
+          setBackgroundError(null);
+        } else if (live && result?.success === false) {
+          const key = mode === 'desktop'
+            ? 'st.homeDesktopUnavailable'
+            : mode === 'daily'
+              ? 'st.homeDailyUnavailable'
+              : result.error === 'folder-empty'
+                ? 'st.homeFolderEmpty'
+                : 'st.homeFolderReadError';
+          setBackgroundError({ key: backgroundKey, message: key });
+        }
+      } catch {
+        if (!live) return;
+        const key = mode === 'desktop'
+          ? 'st.homeDesktopUnavailable'
+          : mode === 'daily'
+            ? 'st.homeDailyUnavailable'
+            : 'st.homeFolderReadError';
+        setBackgroundError({ key: backgroundKey, message: key });
+      }
+    };
+    loadImage();
+    const interval = mode === 'desktop'
+      ? 60_000
+      : mode === 'daily'
+        ? 30 * 60_000
+        : home.rotateMinutes * 60_000;
+    const timer = setInterval(loadImage, interval);
+    return () => { live = false; clearInterval(timer); };
+  }, [backgroundKey, home.backgroundMode, folderPath, home.folderOrder, home.rotateMinutes]);
 
   // Le thème peut décrire sa présentation de l'accueil : disposition des apps
   // et fond (champ `home`, voir src/lib/themeHome.js). L'ambiance ne compte
@@ -46,13 +128,16 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
     return resolveTheme(skin, mode, false, custom);
   }, [settings, customThemes]);
   const appsLayout = homeAppsLayout(theme);
-  const bg = useMemo(
+  const fallbackBg = useMemo(
     () =>
-      themeBackgroundApplies(homeSettings, theme)
+      home.backgroundMode === 'preset' && !home.imageUrl && themeBackgroundApplies(homeSettings, theme)
         ? { kind: 'gradient', css: homeBackgroundCss(theme.home.background) }
         : resolveBackground(homeSettings),
-    [homeSettings, theme],
+    [homeSettings, theme, home.backgroundMode, home.imageUrl],
   );
+  const bg = dynamicBackground?.key === backgroundKey
+    ? { kind: 'image', imageUrl: dynamicBackground.imageUrl }
+    : fallbackBg;
 
   // L'heure sert au message (« Bonjour » / « Bonsoir ») et à l'horloge.
   const [now, setNow] = useState(() => new Date());
@@ -94,6 +179,22 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
       )}
       {/* Léger halo en bas : l'accueil se détache du fond même sur une photo */}
       <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/40" />
+      {backgroundError?.key === backgroundKey ? (
+        <div className="absolute bottom-3 left-3 z-10 max-w-[45vw] rounded-lg border border-white/10 bg-black/55 px-3 py-2 text-xs text-white/75 backdrop-blur">
+          {t(backgroundError.message)}
+        </div>
+      ) : null}
+      {dynamicBackground?.key === backgroundKey && dynamicBackground.credit ? (
+        <a
+          href="https://www.bing.com/"
+          target="_blank"
+          rel="noreferrer"
+          className="absolute bottom-2 right-3 z-10 max-w-[45vw] truncate text-[10px] text-white/45 hover:text-white/80"
+          title={dynamicBackground.credit}
+        >
+          {dynamicBackground.credit}
+        </a>
+      ) : null}
 
       <div
         className="relative h-full w-full flex flex-col items-center text-white overflow-y-auto"

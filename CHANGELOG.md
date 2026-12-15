@@ -8,6 +8,15 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.11] — 2026-12-15
+
+### Ajouté
+- Page d’accueil : choix d’un fond propre à chaque profil — photos d’un dossier
+  local avec rotation réglable, fond du bureau synchronisé automatiquement,
+  ou image du jour Bing mise en cache sur l’ordinateur. Les dossiers restent
+  configurés localement et ne sont pas envoyés avec la synchronisation des
+  profils.
+
 ## [1.25.10] — 2026-12-15
 
 ### Corrigé
