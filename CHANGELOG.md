@@ -8,6 +8,16 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.10] — 2026-12-15
+
+### Corrigé
+- Les voix Piper rééditées au format 1.5 (téléchargées par un autre
+  programme dans un dossier de voix partagé) arrêtaient net la lecture :
+  Orbit en adapte les réglages pour son moteur, la voix est identique.
+- Réglages → Stockage : un dossier qui n'est qu'un lien vers le dossier
+  actuel est refusé. « Déplacer » y aurait pris chaque fichier pour son
+  propre doublon et l'aurait supprimé.
+
 ## [1.25.9] — 2026-12-15
 
 ### Ajouté

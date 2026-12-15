@@ -162,6 +162,22 @@ const inside = (child, parent) => {
 
 // Un dossier acceptable pour y ranger des données ? (absolu, pas la racine,
 // pas à l'intérieur de l'ancien emplacement ni l'inverse).
+// Chemin réel (liens symboliques résolus), même si la fin n'existe pas encore.
+function realPath(p) {
+  const rest = [];
+  let cur = path.resolve(p);
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(cur), ...rest.reverse());
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(p);
+      rest.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 export function checkTarget(id, target) {
   const dir = path.resolve(String(target || ''));
   if (!target || !path.isAbsolute(String(target))) return { ok: false, error: 'not-absolute' };
@@ -169,6 +185,11 @@ export function checkTarget(id, target) {
   const current = storageDir(id);
   if (path.resolve(current) === dir) return { ok: false, error: 'same' };
   if (inside(dir, current) || inside(current, dir)) return { ok: false, error: 'nested' };
+  // Un lien symbolique peut cacher le même dossier : déplacer reviendrait à
+  // prendre chaque fichier pour son propre doublon et à le supprimer.
+  const [realDir, realCurrent] = [realPath(dir), realPath(current)];
+  if (realDir === realCurrent) return { ok: false, error: 'same' };
+  if (inside(realDir, realCurrent) || inside(realCurrent, realDir)) return { ok: false, error: 'nested' };
   return { ok: true, dir };
 }
 

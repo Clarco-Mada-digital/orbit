@@ -127,3 +127,17 @@ test('listLocations et folderSize', async () => {
   const size = await folderSize(storageDir('piper-voices'));
   assert.deepEqual(size, { bytes: 7, files: 2, partial: false });
 });
+
+test('un lien symbolique vers le même dossier est refusé (sinon chaque fichier passerait pour son doublon)', async () => {
+  const { base, userData } = sandbox();
+  const shared = path.join(base, 'voix-partagees');
+  write(path.join(shared, 'v.onnx'), '12345');
+  const res = await setLocation('piper-voices', shared, { move: false });
+  assert.equal(res.success, true);
+  // l'ancien emplacement devient un lien vers le dossier partagé
+  fs.mkdirSync(path.join(userData, 'piper'), { recursive: true });
+  fs.symlinkSync(shared, path.join(userData, 'piper', 'voices'));
+  assert.equal(checkTarget('piper-voices', defaultDir('piper-voices')).error, 'same');
+  assert.equal((await resetLocation('piper-voices')).error, 'same');
+  assert.equal(fs.readFileSync(path.join(shared, 'v.onnx'), 'utf8'), '12345');
+});

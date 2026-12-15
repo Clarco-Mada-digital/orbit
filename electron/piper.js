@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 import { net } from 'electron';
 import { spawn } from 'child_process';
+import { compatibleConfig } from './piper-compat.js';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
@@ -91,6 +92,20 @@ function voiceFiles(id) {
   if (!VOICE_ID.test(String(id || ''))) throw new Error('Identifiant de voix invalide');
   const { voices } = dirs();
   return { model: path.join(voices, `${id}.onnx`), config: path.join(voices, `${id}.onnx.json`) };
+}
+
+function engineArgs(voiceId, rate) {
+  const { model, config } = voiceFiles(voiceId);
+  return [
+    '--model',
+    model,
+    '--config',
+    compatibleConfig(config),
+    '--output-raw',
+    // --length_scale : durée des phonèmes, l'inverse de la vitesse.
+    '--length_scale',
+    (1 / Math.min(2.5, Math.max(0.5, Number(rate) || 1))).toFixed(3),
+  ];
 }
 
 export function installedVoices() {
@@ -233,7 +248,7 @@ export async function installVoice(id, onProgress) {
 
 export function removeVoice(id) {
   const { model, config } = voiceFiles(id);
-  for (const f of [model, config]) {
+  for (const f of [model, config, config.replace(/\.onnx\.json$/, '.compat.json')]) {
     try {
       fs.unlinkSync(f);
     } catch {
@@ -295,11 +310,7 @@ export function synthesizeToPcm(text, { voiceId, rate = 1, timeoutMs = 120_000 }
   if (!isInstalled()) return Promise.reject(new Error('not-installed'));
   if (!fs.existsSync(model)) return Promise.reject(new Error('voice-missing'));
   return new Promise((resolve, reject) => {
-    const proc = spawn(
-      binaryPath(),
-      ['--model', model, '--output-raw', '--length_scale', (1 / Math.min(2.5, Math.max(0.5, Number(rate) || 1))).toFixed(3)],
-      { stdio: ['pipe', 'pipe', 'ignore'] }
-    );
+    const proc = spawn(binaryPath(), engineArgs(voiceId, rate), { stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks = [];
     const timer = setTimeout(() => proc.kill('SIGTERM'), timeoutMs);
     proc.stdout.on('data', (c) => chunks.push(c));
@@ -326,15 +337,10 @@ export function speak(text, { voiceId, onStart, onAudio, onEnd, rate = 1 } = {})
   if (!fs.existsSync(model)) return { success: false, error: 'voice-missing' };
 
   stop();
-  const proc = spawn(
-    binaryPath(),
-    // --output-raw : le PCM sort au fil de la synthèse, phrase par phrase. La
-    // lecture démarre donc presque tout de suite au lieu d'attendre que toute
-    // la page soit synthétisée.
-    // --length_scale : durée des phonèmes, l'inverse de la vitesse.
-    ['--model', model, '--output-raw', '--length_scale', (1 / Math.min(2.5, Math.max(0.5, Number(rate) || 1))).toFixed(3)],
-    { stdio: ['pipe', 'pipe', 'ignore'] }
-  );
+  // --output-raw : le PCM sort au fil de la synthèse, phrase par phrase. La
+  // lecture démarre donc presque tout de suite au lieu d'attendre que toute
+  // la page soit synthétisée.
+  const proc = spawn(binaryPath(), engineArgs(voiceId, rate), { stdio: ['pipe', 'pipe', 'ignore'] });
   current = proc;
 
   onStart?.({ sampleRate: sampleRateOf(voiceId) });
