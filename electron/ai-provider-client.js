@@ -22,7 +22,7 @@ function requestHeaders(provider, apiKey, { geminiNative = false } = {}) {
     }
   }
   if (provider.id === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://orbit.app';
+    headers['HTTP-Referer'] = 'https://clarco-mada-digital.github.io/orbit/';
     headers['X-OpenRouter-Title'] = 'Orbit';
   }
   return headers;

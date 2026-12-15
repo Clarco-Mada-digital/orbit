@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseAppManifest, hasPermission, safeFileName, safeRelPath, parseRange, normalizeStatus, normalizePrompt, audioExtFrom,
   parseAudioAnalysis, firstPlaylistUrl, appForFile, allowedChannel, IPC_PERMISSIONS, LEGACY_STORAGE, normalizeSearchItems,
+  extensionIdFromUrl,
 } from '../src/lib/extensionApps.js';
 import { planExtensionUpdates } from '../src/lib/extensionCatalog.js';
 import { validateAction, ACTION_TYPES } from '../src/lib/automations.js';
@@ -12,6 +13,14 @@ import { validateToolCall } from '../src/lib/orbitTools.js';
 // génériques. Ce qui se décide ici est de la sécurité (chemins, permissions).
 
 const manifest = (orbit) => ({ name: 'Demo', version: '1.0.0', orbit });
+
+test('les pages d’extension sont identifiées par leur hôte chrome-extension', () => {
+  assert.equal(extensionIdFromUrl('chrome-extension://first/app.html'), 'first');
+  assert.equal(extensionIdFromUrl('chrome-extension://second/app.html'), 'second');
+  for (const url of ['file:///first/app.html', 'https://first/app.html', 'about:blank', 'invalid']) {
+    assert.equal(extensionIdFromUrl(url), null);
+  }
+});
 
 test('manifeste : une app valide, ses permissions et contributions', () => {
   const app = parseAppManifest(manifest({

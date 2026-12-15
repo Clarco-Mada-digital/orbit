@@ -8,6 +8,27 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.25.12] — 2026-12-15
+
+### Ajouté
+- Les fonds d’écran tirés d’un dossier peuvent changer à chaque ouverture de
+  l’accueil, selon le réglage du profil.
+
+### Corrigé
+- Le fond d’écran d’un dossier reste affiché pendant l’intervalle choisi,
+  même après avoir quitté l’accueil ou redémarré Orbit.
+- Les liens des extensions et les informations de l’application pointent vers
+  le site officiel d’Orbit.
+
+### Modifié
+- La palette de commandes, le mode lecture et l’assistant se chargent à la
+  demande. La barre latérale regroupe les relevés de mémoire des apps.
+
+### Sécurité
+- Orbit applique les mêmes restrictions aux commandes internes des sites
+  intégrés et des fenêtres détachées. La navigation des pages d’extension
+  reste dans leur extension.
+
 ## [1.25.11] — 2026-12-15
 
 ### Ajouté

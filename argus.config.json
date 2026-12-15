@@ -24,7 +24,7 @@
   "minSeverity": "info",
   "failOn": "high",
   "failUnderScore": 0,
-  "siteUrl": "https://orbit.app",
+  "siteUrl": "https://clarco-mada-digital.github.io/orbit/",
   "disabledRules": [],
   "ruleSeverity": {},
   "options": {

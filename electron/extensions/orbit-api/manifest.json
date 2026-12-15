@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Orbit API",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Client API façon Postman et REST Client : requêtes en formulaire ou fichiers .http exécutables d'un clic, collections, environnements et variables, import cURL / OpenAPI / Postman, historique. Les requêtes partent d'Orbit : pas de blocage CORS.",
   "author": "Orbit",
-  "homepage_url": "https://orbit.app",
+  "homepage_url": "https://clarco-mada-digital.github.io/orbit/",
   "icons": {
     "128": "icon128.png"
   },

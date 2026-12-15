@@ -41,6 +41,7 @@ export const DEFAULT_HOME = {
   backgroundMode: 'preset', // preset | folder | desktop | daily | custom
   imageUrl: '', // image personnalisée (URL ou data URL) — prime sur le dégradé
   rotateMinutes: 30,
+  folderRotation: 'interval',
   folderOrder: 'random',
   blur: 0, // 0-24 px de flou appliqué à l'image
   dim: 30, // 0-80 % de voile sombre posé sur le fond (lisibilité)
@@ -69,6 +70,7 @@ export function normalizeHome(home) {
         ? 'custom'
         : 'preset',
     rotateMinutes: clampInt(h.rotateMinutes, 5, 1440, DEFAULT_HOME.rotateMinutes),
+    folderRotation: h.folderRotation === 'on-open' ? 'on-open' : 'interval',
     folderOrder: h.folderOrder === 'sequence' ? 'sequence' : 'random',
     blur: clampInt(h.blur, 0, 24, DEFAULT_HOME.blur),
     dim: clampInt(h.dim, 0, 80, DEFAULT_HOME.dim),

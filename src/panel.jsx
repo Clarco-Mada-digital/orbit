@@ -12,11 +12,13 @@
 // Le paramètre `?panel=` choisit le panneau : `proofread` (défaut) ou
 // `assistant`.
 // ---------------------------------------------------------------------------
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import OfflineProofreader from './components/OfflineProofreader';
-import OrbitAssistant from './components/OrbitAssistant';
+import ErrorBoundary from './components/ErrorBoundary';
+
+const OrbitAssistant = lazy(() => import('./components/OrbitAssistant'));
 
 const kind = new URLSearchParams(window.location.search).get('panel') === 'assistant'
   ? 'assistant'
@@ -66,11 +68,19 @@ function AssistantPanel() {
     return () => cancelAnimationFrame(id);
   }, [pending]);
 
-  return <OrbitAssistant onReady={onReady} />;
+  return (
+    <Suspense fallback={null}>
+      <OrbitAssistant onReady={onReady} />
+    </Suspense>
+  );
 }
 
 function Panel() {
   return kind === 'assistant' ? <AssistantPanel /> : <OfflineProofreader />;
 }
 
-createRoot(document.getElementById('root')).render(<Panel />);
+createRoot(document.getElementById('root')).render(
+  <ErrorBoundary>
+    <Panel />
+  </ErrorBoundary>
+);

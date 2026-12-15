@@ -1,8 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isGuestChannel, isAllowedSender, installWebviewIpcGuard } from '../electron/ipc-guard.js';
+import { EventEmitter } from 'node:events';
+import {
+  isGuestChannel, isAllowedSender, installWebviewIpcGuard, isOrbitUiSender, trustOrbitPage,
+} from '../electron/ipc-guard.js';
 
-const fakeEvent = (type) => ({ sender: { getType: () => type } });
+function fakeEvent(type, url = 'https://example.com/') {
+  const sender = new EventEmitter();
+  sender.getType = () => type;
+  return { sender, senderFrame: { url, parent: null } };
+}
+
+function uiEvent(url = 'file:///orbit/dist/index.html') {
+  const event = fakeEvent('window', url);
+  trustOrbitPage(event.sender, url);
+  return event;
+}
 
 function fakeIpc() {
   const handlers = new Map();
@@ -44,22 +57,54 @@ test('autoriser ces canaux n’ouvre pas leurs voisins', () => {
   // le journal des échecs de média ni l'écriture des données de test.
   assert.equal(isGuestChannel('media:failures'), false);
   assert.equal(isGuestChannel('fakedata:set'), false);
+  assert.equal(isGuestChannel('credentials:setSource'), false);
+  assert.equal(isGuestChannel('credentials:setTotpOffer'), false);
 });
 
-test("l'interface atteint tout, une page seulement ses canaux", () => {
-  assert.equal(isAllowedSender(fakeEvent('window'), 'documents:read'), true);
+test("seul le cadre principal de l'interface atteint les canaux privilégiés", () => {
+  const ui = uiEvent();
+  assert.equal(isAllowedSender(ui, 'documents:read'), true);
+  assert.equal(isOrbitUiSender(ui), true);
+  assert.equal(isAllowedSender(fakeEvent('window', ui.senderFrame.url), 'documents:read'), false);
   assert.equal(isAllowedSender(fakeEvent('webview'), 'documents:read'), false);
+  assert.equal(isAllowedSender(fakeEvent('window'), 'documents:read'), false);
+  assert.equal(isAllowedSender(fakeEvent('window'), 'credentials:totp'), true);
   assert.equal(isAllowedSender(fakeEvent('webview'), 'credentials:totp'), true);
+  assert.equal(isAllowedSender({ ...ui, senderFrame: { ...ui.senderFrame, parent: ui.senderFrame } }, 'documents:read'), false);
+  assert.equal(isAllowedSender({ ...ui, senderFrame: null }, 'documents:read'), false);
+  ui.senderFrame.url = 'file:///tmp/document.html';
+  assert.equal(isAllowedSender(ui, 'documents:read'), false);
   // webContents détruit : refus par prudence
   const broken = { sender: { getType: () => { throw new Error('destroyed'); } } };
   assert.equal(isAllowedSender(broken, 'documents:read'), false);
+});
+
+test('une fenêtre auxiliaire ne reçoit que ses canaux', () => {
+  const popup = fakeEvent('window', 'file:///orbit/electron/popup.html?url=https%3A%2F%2Fexample.com');
+  trustOrbitPage(popup.sender, 'file:///orbit/electron/popup.html', ['popup:close']);
+  assert.equal(isAllowedSender(popup, 'popup:close'), true);
+  assert.equal(isAllowedSender(popup, 'documents:read'), false);
+  assert.equal(isOrbitUiSender(popup), false);
+});
+
+test('la navigation et les redirections gardent le cadre principal sur la page déclarée', () => {
+  const panel = uiEvent('http://localhost:5173/panel.html?panel=assistant');
+  const blocked = (eventName, url, isMainFrame = true) => {
+    let prevented = false;
+    panel.sender.emit(eventName, { url, isMainFrame, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(blocked('will-navigate', 'http://localhost:5173/panel.html?panel=proofread#anchor'), false);
+  assert.equal(blocked('will-navigate', 'http://localhost:5173/another.html'), true);
+  assert.equal(blocked('will-redirect', 'https://example.com/'), true);
+  assert.equal(blocked('will-redirect', 'https://example.com/', false), false);
 });
 
 test('handle : une page embarquée est refusée sur un canal de l’interface', async () => {
   const ipc = installWebviewIpcGuard(fakeIpc(), { log: () => {} });
   ipc.handle('documents:read', () => 'ok');
   const fn = ipc.handlers.get('documents:read');
-  assert.equal(await fn(fakeEvent('window')), 'ok');
+  assert.equal(await fn(uiEvent()), 'ok');
   assert.throws(() => fn(fakeEvent('webview')), /forbidden/);
 });
 

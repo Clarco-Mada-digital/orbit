@@ -198,7 +198,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pickFolder: () => ipcRenderer.invoke('homeBackground:pickFolder'),
     getFolder: (profileId) => ipcRenderer.invoke('homeBackground:getFolder', { profileId }),
     setFolder: (profileId, folderPath) => ipcRenderer.invoke('homeBackground:setFolder', { profileId, folderPath }),
-    nextFolderImage: (payload) => ipcRenderer.invoke('homeBackground:nextFolderImage', payload),
+    folderImage: (payload) => ipcRenderer.invoke('homeBackground:folderImage', payload),
+    onFolderChanged: (callback) => {
+      const listener = (_event, profileId) => callback(profileId);
+      ipcRenderer.on('homeBackground:folderChanged', listener);
+      return () => ipcRenderer.removeListener('homeBackground:folderChanged', listener);
+    },
     desktopImage: (previous) => ipcRenderer.invoke('homeBackground:desktopImage', previous || {}),
     dailyImage: (locale, previousDay) => ipcRenderer.invoke('homeBackground:dailyImage', { locale, previousDay }),
   },
@@ -871,8 +876,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setPopupStyle: (payload) => ipcRenderer.invoke('popup:setStyle', payload),
   // Charge CPU / mémoire de la machine (widget « moniteur » de l'en-tête)
   getSystemStats: () => ipcRenderer.invoke('system:stats'),
-  // Mémoire (et CPU) d'une app précise — bulle au survol de la barre latérale.
-  // `webContentsId` vient de webviewRegistry.getWebContentsIdFor(appId).
-  getAppMemory: (webContentsId) => ipcRenderer.invoke('app:memory', { webContentsId }),
+  // Mémoire et CPU des apps affichées, pour la bulle de la barre latérale.
+  getAppsMemory: (webContentsIds) => ipcRenderer.invoke('app:memory', { webContentsIds }),
   platform: process.platform,
 });

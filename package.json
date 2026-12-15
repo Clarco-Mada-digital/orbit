@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "1.25.11",
+  "version": "1.25.12",
   "description": "Orbit — toutes vos apps web dans une seule fenêtre (Windows, macOS, Linux)",
   "main": "electron/main.js",
   "type": "module",
@@ -35,9 +35,9 @@
   ],
   "author": {
     "name": "Orbit",
-    "email": "contact@orbit.app"
+    "email": "contact@mada-digital.net"
   },
-  "homepage": "https://orbit.app",
+  "homepage": "https://clarco-mada-digital.github.io/orbit/",
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^9.39.5",

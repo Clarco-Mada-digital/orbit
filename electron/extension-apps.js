@@ -31,6 +31,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
   parseAppManifest,
+  extensionIdFromUrl,
   hasPermission,
   safeFileName,
   safeRelPath,
@@ -1029,12 +1030,8 @@ export function createExtensionApps({
     list: list_,
     has: (appId) => apps.has(appId),
     isAppPage(url) {
-      try {
-        const u = new URL(String(url || ''));
-        return u.protocol === 'chrome-extension:' && Boolean(byExtId(u.hostname));
-      } catch {
-        return false;
-      }
+      const extId = extensionIdFromUrl(url);
+      return extId !== null && Boolean(byExtId(extId));
     },
     handle,
     serveFile,

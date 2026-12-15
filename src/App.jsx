@@ -5,7 +5,6 @@ import { basenameOf, isViewerKind } from './lib/fileTypes';
 import Topbar from './components/Topbar';
 import Bottombar from './components/Bottombar';
 import { useAutoHide, RevealStrip, REVEALED_BAR_Z, useAutoHideStore } from './lib/autoHide';
-import QuickSwitcher from './components/QuickSwitcher';
 // Surimpressions chargées À LA DEMANDE. Ce sont les écrans les plus lourds
 // (réglages et leurs sept onglets, coffre-fort, boutique et son catalogue de
 // recettes) et les seuls qu'on n'ouvre jamais au démarrage : les inclure dans
@@ -15,6 +14,8 @@ const Settings = lazy(() => import('./components/Settings'));
 const DownloadsPage = lazy(() => import('./components/DownloadsPage'));
 const ProfileManager = lazy(() => import('./components/ProfileManager'));
 const AppStore = lazy(() => import('./components/AppStore'));
+const QuickSwitcher = lazy(() => import('./components/QuickSwitcher'));
+const ReaderView = lazy(() => import('./components/ReaderView'));
 import ExtensionAppsHost, { ExtensionAppPages, ExtensionAppOverlays } from './components/ExtensionApps';
 import ProfileTransition from './components/ProfileTransition';
 // Même raison pour ces quatre-là, et une de plus pour la visionneuse : elle
@@ -43,7 +44,6 @@ import SplitDropOverlay from './components/SplitDropOverlay';
 import SpeakingIndicator from './components/SpeakingIndicator';
 import CloseTabGuard from './components/CloseTabGuard';
 import TranslateOffer from './components/TranslateOffer';
-import ReaderView from './components/ReaderView';
 import KeyboardSwitcher from './components/KeyboardSwitcher';
 import { splitForDrop } from './lib/splitDrop';
 
@@ -2144,43 +2144,47 @@ const openEditUrl = useCallback((id) => {
 
       {/* Overlays — au-dessus des webviews car ils sont dans le DOM */}
       {readerFor ? (
-        <ReaderView
-          webview={readerFor.webview}
-          onClose={() => setReaderFor(null)}
-          onOpenLink={(href) => {
-            setReaderFor(null);
-            try {
-              readerFor.webview.loadURL(href);
-            } catch {
-              /* page fermée entre-temps */
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <ReaderView
+            webview={readerFor.webview}
+            onClose={() => setReaderFor(null)}
+            onOpenLink={(href) => {
+              setReaderFor(null);
+              try {
+                readerFor.webview.loadURL(href);
+              } catch {
+                /* page fermée entre-temps */
+              }
+            }}
+          />
+        </Suspense>
       ) : null}
       <KeyboardSwitcher />
       <SpeakingIndicator />
       <CloseTabGuard />
       <TranslateOffer />
       {showQuickSwitcher && (
-        <QuickSwitcher
-          initialQuery={quickSwitcherQuery}
-          onClose={() => {
-            setShowQuickSwitcher(false);
-            setQuickSwitcherQuery('');
-          }}
-          onOpenSettings={() => {
-            setShowQuickSwitcher(false);
-            setShowSettings(true);
-          }}
-          onOpenStore={() => {
-            setShowQuickSwitcher(false);
-            setShowAppStore(true);
-          }}
-          onOpenProfileManager={() => {
-            setShowQuickSwitcher(false);
-            setShowProfileManager(true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <QuickSwitcher
+            initialQuery={quickSwitcherQuery}
+            onClose={() => {
+              setShowQuickSwitcher(false);
+              setQuickSwitcherQuery('');
+            }}
+            onOpenSettings={() => {
+              setShowQuickSwitcher(false);
+              setShowSettings(true);
+            }}
+            onOpenStore={() => {
+              setShowQuickSwitcher(false);
+              setShowAppStore(true);
+            }}
+            onOpenProfileManager={() => {
+              setShowQuickSwitcher(false);
+              setShowProfileManager(true);
+            }}
+          />
+        </Suspense>
       )}
       {/* Menu contextuel des apps embarquées (remplace le menu natif) */}
       <GuestContextMenu />

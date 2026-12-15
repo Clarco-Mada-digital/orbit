@@ -7,15 +7,25 @@
 // réglages, coffre, téléchargements…). Ce garde réduit cette surface aux seuls
 // canaux dont une page embarquée a réellement besoin.
 //
-// Règle : un émetteur de type `webview` n'atteint qu'un canal de la liste
-// blanche ci-dessous. L'interface d'Orbit (fenêtres, panneaux) n'est pas
-// concernée. Les handlers plus sensibles gardent en plus leur propre contrôle
-// (`handleFromUi` dans main.js).
+// Les sites intégrés, détachés et leurs fenêtres de connexion partagent la
+// même liste de canaux. Seul le cadre principal d'une fenêtre locale déclarée
+// par le processus principal peut utiliser les autres canaux.
 
 // Canaux utilisés par le preload des pages (credentials-preload.cjs) et par
 // le preload du bloqueur de publicités (@ghostery/adblocker-electron).
-const GUEST_PREFIXES = ['credentials:', '@ghostery/adblocker/'];
 const GUEST_CHANNELS = new Set([
+  '@ghostery/adblocker/inject-cosmetic-filters',
+  '@ghostery/adblocker/is-mutation-observer-enabled',
+  'credentials:createAndSave',
+  'credentials:generate',
+  'credentials:getLogins',
+  'credentials:ignore',
+  'credentials:save',
+  'credentials:shouldOffer',
+  'credentials:stashPending',
+  'credentials:takePending',
+  'credentials:totp',
+  'credentials:unlockAndSave',
   'guest:zoom',
   'guest:interact',
   'keepass:dbg',
@@ -66,21 +76,60 @@ const GUEST_CHANNELS = new Set([
 // aurait aussi ouvert les canaux voisins (`media:failures`…).
 
 export function isGuestChannel(channel) {
-  const name = String(channel || '');
-  return GUEST_CHANNELS.has(name) || GUEST_PREFIXES.some((prefix) => name.startsWith(prefix));
+  return GUEST_CHANNELS.has(channel);
 }
 
-function senderType(event) {
+const orbitPages = new WeakMap();
+
+function documentUrl(value) {
   try {
-    return event?.sender?.getType?.() || '';
+    const url = new URL(value);
+    url.search = '';
+    url.hash = '';
+    return url.href;
   } catch {
-    // webContents détruit : on le traite comme une page, par prudence.
-    return 'webview';
+    return null;
+  }
+}
+
+export function trustOrbitPage(contents, url, channels = null) {
+  const pageUrl = documentUrl(url);
+  if (!pageUrl) throw new TypeError('Invalid Orbit page URL');
+  orbitPages.set(contents, { url: pageUrl, channels: channels && new Set(channels) });
+
+  const preventLeaving = (event) => {
+    if (documentUrl(event.url) !== pageUrl) event.preventDefault();
+  };
+  contents.on('will-navigate', preventLeaving);
+  contents.on('will-redirect', (event) => {
+    if (event.isMainFrame) preventLeaving(event);
+  });
+}
+
+function trustedPage(event) {
+  const page = orbitPages.get(event.sender);
+  const frame = event.senderFrame;
+  if (!page || !frame || frame.parent !== null || documentUrl(frame.url) !== page.url) return null;
+  return page;
+}
+
+export function isOrbitUiSender(event) {
+  try {
+    return trustedPage(event)?.channels === null;
+  } catch {
+    return false;
   }
 }
 
 export function isAllowedSender(event, channel) {
-  return senderType(event) !== 'webview' || isGuestChannel(channel);
+  try {
+    const page = trustedPage(event);
+    if (page && (!page.channels || page.channels.has(channel))) return true;
+    const type = event.sender.getType();
+    return !!event.senderFrame && (type === 'webview' || type === 'window') && isGuestChannel(channel);
+  } catch {
+    return false;
+  }
 }
 
 // Enveloppe `handle` et `on` d'un ipcMain. À appeler AVANT d'enregistrer le
@@ -89,7 +138,7 @@ export function installWebviewIpcGuard(ipc, { log = console.warn } = {}) {
   if (!ipc || ipc.__orbitGuarded) return ipc;
   const rawHandle = ipc.handle.bind(ipc);
   const rawOn = ipc.on.bind(ipc);
-  const deny = (channel) => log(`[orbit] IPC refusé : « ${channel} » depuis une page embarquée`);
+  const deny = (channel) => log(`[orbit] IPC refusé : « ${channel} » depuis un émetteur non autorisé`);
 
   ipc.handle = (channel, listener) =>
     rawHandle(channel, (event, ...args) => {

@@ -55,8 +55,10 @@ import * as mouseGestures from './mouse-gestures.js';
 import * as pageTranslate from './page-translate.js';
 import * as themeStore from './theme-store.js';
 import { createNotesLibrary } from './notes-library.js';
+import { createHomeFolderStore, homeImageDataUrl } from './home-folders.js';
 import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
-import { pathToFileURL } from 'node:url';
+import { extensionIdFromUrl } from '../src/lib/extensionApps.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pickVoiceFor, baseLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
 import * as tts from './tts.js';
@@ -90,8 +92,7 @@ import { mediaFormatOptions, parseDownloadUrl } from '../src/lib/downloadOptions
 import { mediaDownloadPlan } from '../src/lib/mediaDetect.js';
 import { selectCookiesForUrl } from '../src/lib/mediaCookies.js';
 import { getDomain } from 'tldts-experimental';
-import { fileURLToPath } from 'url';
-import { installWebviewIpcGuard } from './ipc-guard.js';
+import { installWebviewIpcGuard, isOrbitUiSender, trustOrbitPage } from './ipc-guard.js';
 import {
   clear as clearClipboardText,
   copyImage as copyImageToClipboard,
@@ -118,6 +119,22 @@ const uiHandlers = new Map();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function loadOrbitFile(win, relativePath, channels = null, options) {
+  const file = path.join(__dirname, relativePath);
+  trustOrbitPage(win.webContents, pathToFileURL(file), channels);
+  return win.loadFile(file, options);
+}
+
+function loadOrbitDevPage(win, url) {
+  trustOrbitPage(win.webContents, url);
+  return win.loadURL(url);
+}
+
+function isOrbitUiContents(contents) {
+  return !!contents && !contents.isDestroyed() &&
+    isOrbitUiSender({ sender: contents, senderFrame: contents.mainFrame });
+}
 
 let mainWindow;
 let assistantChatShortcutKey = 'a';
@@ -304,7 +321,7 @@ async function triggerPanic() {
     captureContents.delete(id);
     const wc = webContents.fromId(id);
     try {
-      if (wc && !wc.isDestroyed() && !fromOrbitUi({ sender: wc })) wc.reload();
+      if (wc && !wc.isDestroyed() && !isOrbitUiContents(wc)) wc.reload();
     } catch {
       /* page fermée */
     }
@@ -1935,7 +1952,7 @@ function setupPermissions(ses) {
       // Depuis Electron 45, la capture d'écran (getDisplayMedia) arrive ici
       // sous `display-capture` et non plus `media` : le studio a besoin des
       // deux, sinon l'enregistrement d'écran est refusé en silence.
-      if ((permission === 'media' || permission === 'display-capture') && fromOrbitUi({ sender: wc })) {
+      if ((permission === 'media' || permission === 'display-capture') && isOrbitUiContents(wc)) {
         permLog(
           studio.hasPendingSource()
             ? 'media — studio Orbit, source déjà choisie par l’utilisateur : accordé'
@@ -1996,7 +2013,7 @@ function setupPermissions(ses) {
       // l'interface d'Orbit passait pour un site non identifiable, donc non
       // autorisé. Résultat : `enumerateDevices` ne livrait que des entrées
       // anonymes — aucune webcam nommable, DroidCam incluse.
-      if ((permission === 'media' || permission === 'display-capture') && fromOrbitUi({ sender: wc })) return true;
+      if ((permission === 'media' || permission === 'display-capture') && isOrbitUiContents(wc)) return true;
       const origin = sitePermissions.originOf(requestingOrigin || '');
       return permissionCheckAllowed(
         permission,
@@ -3935,7 +3952,7 @@ function openPinnedShot(image, filename, pixelRatio = 1) {
   // système — une capture épinglée ne doit pas masquer un dialogue.
   win.setAlwaysOnTop(true, 'floating');
   win.setAspectRatio(size.width / size.height);
-  win.loadFile(path.join(__dirname, 'pinned-shot.html'));
+  loadOrbitFile(win, 'pinned-shot.html', ['pin:copy', 'pin:save', 'pin:close']);
   // L'identifiant est retenu MAINTENANT : dans `closed`, la fenêtre est déjà
   // détruite et lire `win.webContents` lève « Object has been destroyed » —
   // une exception non rattrapée dans le processus principal, donc une boîte
@@ -4010,7 +4027,9 @@ function createAnnotateOverlay() {
   // qu'on est en train de montrer passerait devant les annotations.
   annotateWindow.setAlwaysOnTop(true, 'screen-saver');
   annotateWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  annotateWindow.loadFile(path.join(__dirname, 'annotate-overlay.html'));
+  loadOrbitFile(annotateWindow, 'annotate-overlay.html', [
+    'annotate:mode', 'annotate:hover', 'annotate:close', 'annotate:state',
+  ]);
   annotateWindow.once('ready-to-show', () => {
     if (annotateWindow?.isDestroyed()) return;
     annotateWindow.show();
@@ -5323,7 +5342,9 @@ function createOrbitPopup(url, partition) {
   // venant de son <webview> repasse par le gestionnaire global.
   win.webContents.setWindowOpenHandler(openExternalHandler);
 
-  win.loadFile(path.join(__dirname, 'popup.html'), {
+  loadOrbitFile(win, 'popup.html', [
+    'popup:close', 'popup:minimize', 'popup:maximize', 'popup:openExternal', 'popup:getBounds', 'popup:setBounds',
+  ], {
     query: {
       url,
       partition: partition || '',
@@ -5651,12 +5672,12 @@ function createWindow() {
   }
 
   if (isDev) {
-    mainWindow.loadURL(VITE_DEV_SERVER_URL);
+    loadOrbitDevPage(mainWindow, VITE_DEV_SERVER_URL);
     if (process.env.ORBIT_DEVTOOLS !== '0') {
       mainWindow.webContents.openDevTools({ mode: 'detach' });
     }
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    loadOrbitFile(mainWindow, '../dist/index.html');
   }
 
   // Mémorise la taille/position au redimensionnement / déplacement
@@ -5752,12 +5773,16 @@ function createWindow() {
 
     // Page d'une app d'extension : elle reste chez elle. Un lien web s'ouvre
     // dans Orbit au lieu de remplacer l'app (et de garder son pont).
-    guestContents.on('will-navigate', (event, url) => {
+    const keepExtensionPage = (event) => {
       const current = guestContents.getURL();
       if (!extensionApps.isAppPage(current)) return;
-      if (new URL(url).origin === new URL(current).origin) return;
+      if (extensionIdFromUrl(event.url) === extensionIdFromUrl(current)) return;
       event.preventDefault();
-      if (isWebUrl(url)) openUrlInOrbitWindow(url);
+      if (isWebUrl(event.url)) openUrlInOrbitWindow(event.url);
+    };
+    guestContents.on('will-navigate', keepExtensionPage);
+    guestContents.on('will-redirect', (event) => {
+      if (event.isMainFrame) keepExtensionPage(event);
     });
 
     // Diagnostic : UA réellement reçue par chaque webview. Tout écart avec
@@ -7813,7 +7838,7 @@ function createMiniPlayer() {
     },
   });
   miniPlayerWindow.setAlwaysOnTop(true, 'floating');
-  miniPlayerWindow.loadFile(path.join(__dirname, 'miniplayer.html'));
+  loadOrbitFile(miniPlayerWindow, 'miniplayer.html', ['miniplayer:action']);
   miniPlayerWindow.once('ready-to-show', () => {
     miniPlayerWindow.show();
     // Demande à la fenêtre principale de pousser l'état courant
@@ -7866,48 +7891,36 @@ ipcMain.handle('system:stats', () => {
   };
 });
 
-// Mémoire (et CPU) d'UNE app, pour la bulle au survol de la barre latérale.
-// Chaque <webview> vit dans son propre processus de rendu : le renderer fournit
-// l'id de son webContents, on lit le pid de ce processus et on le rapproche des
-// métriques d'Electron. Renvoie null quand l'app n'est pas montée (en veille,
-// fermée, jamais ouverte) OU quand son processus n'est pas encore né : le
-// renderer affiche « en veille » / « … » au lieu d'un chiffre trompeur.
-//
-// ⚠️ `webContents.getProcessMemoryInfo()` N'EXISTE PAS dans le build Electron
-// épinglé (43.2.0) : l'appeler levait `is not a function`, l'erreur était
-// avalée par le try/catch, et la bulle restait bloquée sur « … » pour toutes
-// les apps. On passe donc par `app.getAppMetrics()` — l'API publique qui donne,
-// par pid, la mémoire résidente (`workingSetSize`, en Ko) ET le CPU.
-//
-// NB : Chromium peut regrouper plusieurs webviews du même site dans un seul
-// processus — le chiffre est alors celui du processus partagé, comme dans le
-// gestionnaire de tâches du navigateur.
-ipcMain.handle('app:memory', (_event, { webContentsId } = {}) => {
-  const id = Number(webContentsId);
-  if (!Number.isInteger(id)) return null;
-  try {
-    const wc = webContents.fromId(id);
-    if (!wc || wc.isDestroyed()) return null;
-    let pid = 0;
+// Un instantané Electron pour toute la barre latérale. Plusieurs webviews
+// peuvent partager le même processus et donc le même relevé.
+handleFromUi('app:memory', (event, { webContentsIds } = {}) => {
+  if (!Array.isArray(webContentsIds) || !webContentsIds.length) return {};
+  const pids = new Map();
+  for (const id of new Set(webContentsIds)) {
+    if (!Number.isInteger(id) || id <= 0) continue;
     try {
-      pid = wc.getOSProcessId();
+      const wc = webContents.fromId(id);
+      if (wc?.isDestroyed() === false && wc.hostWebContents?.id === event.sender.id) {
+        const pid = wc.getOSProcessId();
+        if (pid) pids.set(id, pid);
+      }
     } catch {
-      pid = 0;
+      // La page s'est fermée depuis le relevé de la barre latérale.
     }
-    // 0 = le processus de rendu n'est pas encore rattaché (webview tout juste
-    // monté). Le prochain relevé (2 s plus tard) le trouvera.
-    if (!pid) return null;
-    const proc = app.getAppMetrics().find((m) => m.pid === pid);
-    if (!proc || !proc.memory) return null;
-    return {
-      residentSet: Math.round(proc.memory.workingSetSize || 0), // Ko
-      peak: Math.round(proc.memory.peakWorkingSetSize || 0),
+  }
+  if (!pids.size) return {};
+  const metrics = new Map(app.getAppMetrics().map((process) => [process.pid, process]));
+  const result = {};
+  for (const [id, pid] of pids) {
+    const proc = metrics.get(pid);
+    if (!proc?.memory) continue;
+    result[id] = {
+      residentSet: Math.round(proc.memory.workingSetSize || 0),
       pid,
       cpu: proc.cpu ? Math.round(proc.cpu.percentCPUUsage * 10) / 10 : null,
     };
-  } catch {
-    return null;
   }
+  return result;
 });
 
 ipcMain.handle('miniplayer:open', () => {
@@ -9233,8 +9246,8 @@ function panelWindowFor(ownerContents, kind) {
   attachUiEditMenu(win.webContents);
   win.once('ready-to-show', () => win.show());
   const load = isDev
-    ? win.loadURL(`${VITE_DEV_SERVER_URL}/panel.html?panel=${kind}`)
-    : win.loadFile(path.join(__dirname, '../dist/panel.html'), { query: { panel: kind } });
+    ? loadOrbitDevPage(win, `${VITE_DEV_SERVER_URL}/panel.html?panel=${kind}`)
+    : loadOrbitFile(win, '../dist/panel.html', null, { query: { panel: kind } });
   load.catch((err) => console.error('[orbit] panneau : chargement impossible', err?.message || err));
   orbitPanelWindows.set(key, win);
   win.on('closed', () => orbitPanelWindows.delete(key));
@@ -10990,18 +11003,7 @@ const vaultWindow = (event) => BrowserWindow.fromWebContents(event.sender) || ma
 // embarquée n'a aucune raison légitime de lire le coffre : elle passe par
 // `credentials:*`, qui ne lui rend que les identifiants de SON propre domaine.
 function fromOrbitUi(event) {
-  try {
-    // Les fenêtres-panneaux (relecture, assistant) hébergent la MÊME interface
-    // — mêmes composants, même preload — et doivent donc passer les contrôles
-    // réservés à l'interface. Une page embarquée, non.
-    const isMainUi =
-      mainWindow &&
-      !mainWindow.isDestroyed() &&
-      event.sender.id === mainWindow.webContents.id;
-    return event.sender.getType() !== 'webview' && (isMainUi || isOrbitPanel(event.sender));
-  } catch {
-    return false;
-  }
+  return isOrbitUiSender(event);
 }
 
 // Enregistre un handler réservé à l'interface d'Orbit.
@@ -11019,40 +11021,8 @@ function handleFromUi(channel, fn) {
 // Fonds de l'accueil : lecture des fichiers locaux réservée à l'interface
 // Orbit. Les pages embarquées ne peuvent ni parcourir un dossier ni lire le
 // fond du bureau. Les images ne sont jamais copiées dans le profil synchronisé.
-const HOME_IMAGE_MIME = new Map([
-  ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
-  ['.webp', 'image/webp'], ['.gif', 'image/gif'], ['.avif', 'image/avif'],
-]);
 const dailyHomeImages = new Map();
-let homeFolderMap = null;
-
-async function readHomeFolderMap() {
-  if (homeFolderMap) return homeFolderMap;
-  try {
-    const file = path.join(app.getPath('userData'), 'home-backgrounds', 'folders.json');
-    const saved = JSON.parse(await fs.promises.readFile(file, 'utf8'));
-    homeFolderMap = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
-  } catch {
-    homeFolderMap = {};
-  }
-  return homeFolderMap;
-}
-
-function validHomeProfileId(value) {
-  return typeof value === 'string' && value.length > 0 && value.length <= 128;
-}
-
-async function homeImageDataUrl(file) {
-  const ext = path.extname(file).toLowerCase();
-  const mime = HOME_IMAGE_MIME.get(ext);
-  if (!mime) throw new Error('unsupported-image');
-  const info = await fs.promises.stat(file);
-  if (!info.isFile() || info.size <= 0 || info.size > 20 * 1024 * 1024) {
-    throw new Error('image-size-limit');
-  }
-  const data = await fs.promises.readFile(file);
-  return `data:${mime};base64,${data.toString('base64')}`;
-}
+const homeFolders = createHomeFolderStore(path.join(app.getPath('userData'), 'home-backgrounds'));
 
 async function desktopWallpaperPath() {
   if (process.platform === 'win32') {
@@ -11114,55 +11084,18 @@ handleFromUi('homeBackground:pickFolder', async () => {
   return result.canceled ? { success: false, canceled: true } : { success: true, folderPath: result.filePaths[0] };
 });
 
-handleFromUi('homeBackground:getFolder', async (_event, { profileId } = {}) => {
-  if (!validHomeProfileId(profileId)) return { success: false, error: 'invalid-profile' };
-  const folders = await readHomeFolderMap();
-  return { success: true, folderPath: typeof folders[profileId] === 'string' ? folders[profileId] : '' };
-});
+handleFromUi('homeBackground:getFolder', (_event, { profileId } = {}) => homeFolders.getFolder(profileId));
 
 handleFromUi('homeBackground:setFolder', async (_event, { profileId, folderPath } = {}) => {
-  if (!validHomeProfileId(profileId) || typeof folderPath !== 'string' || folderPath.length > 4096) {
-    return { success: false, error: 'invalid-folder' };
+  const result = await homeFolders.setFolder(profileId, folderPath);
+  if (result.success && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('homeBackground:folderChanged', profileId);
   }
-  if (folderPath) {
-    if (!path.isAbsolute(folderPath)) return { success: false, error: 'invalid-folder' };
-    const info = await fs.promises.stat(folderPath).catch(() => null);
-    if (!info?.isDirectory()) return { success: false, error: 'invalid-folder' };
-  }
-  const folders = await readHomeFolderMap();
-  if (folderPath) folders[profileId] = folderPath;
-  else delete folders[profileId];
-  const dir = path.join(app.getPath('userData'), 'home-backgrounds');
-  await fs.promises.mkdir(dir, { recursive: true });
-  const file = path.join(dir, 'folders.json');
-  const temp = `${file}.tmp`;
-  await fs.promises.writeFile(temp, JSON.stringify(folders));
-  await fs.promises.rename(temp, file);
-  return { success: true };
+  return result;
 });
 
-handleFromUi('homeBackground:nextFolderImage', async (_event, { folderPath, previousPath, order } = {}) => {
-  try {
-    if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath)) throw new Error('invalid-folder');
-    const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
-    const files = entries
-      .filter((entry) => entry.isFile() && HOME_IMAGE_MIME.has(path.extname(entry.name).toLowerCase()))
-      .map((entry) => path.join(folderPath, entry.name))
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-    if (!files.length) throw new Error('folder-empty');
-    let index = 0;
-    const previousIndex = files.indexOf(previousPath);
-    if (order === 'sequence') index = previousIndex < 0 ? 0 : (previousIndex + 1) % files.length;
-    else if (files.length > 1) {
-      const options = files.map((_, i) => i).filter((i) => i !== previousIndex);
-      index = options[Math.floor(Math.random() * options.length)];
-    } else if (previousIndex >= 0) index = previousIndex;
-    const file = files[index];
-    return { success: true, imageUrl: await homeImageDataUrl(file), filePath: file, fileName: path.basename(file), count: files.length };
-  } catch (error) {
-    return { success: false, error: String(error?.message || 'folder-read-failed') };
-  }
-});
+handleFromUi('homeBackground:folderImage', (_event, { profileId, ...options } = {}) =>
+  homeFolders.getImage(profileId, options));
 
 handleFromUi('homeBackground:desktopImage', async (_event, { previousPath, previousMtime } = {}) => {
   try {

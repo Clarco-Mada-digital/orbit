@@ -29,6 +29,13 @@ test('normalizeHome : les valeurs partielles complètent les défauts', () => {
   assert.deepEqual(h.widgets, DEFAULT_HOME.widgets);
 });
 
+test('normalizeHome préserve la rotation de 12 heures des profils existants', () => {
+  const home = normalizeHome({ backgroundMode: 'folder', rotateMinutes: 720 });
+  assert.equal(home.rotateMinutes, 720);
+  assert.equal(home.folderRotation, 'interval');
+  assert.equal(normalizeHome({ ...home, folderRotation: 'on-open' }).folderRotation, 'on-open');
+});
+
 test('normalizeHome : widgets fusionnés un par un', () => {
   // Un utilisateur qui décoche la météo ne doit pas perdre l'horloge et les apps.
   const h = normalizeHome({ widgets: { weather: false } });

@@ -229,14 +229,9 @@ export default function Settings({ onClose }) {
     try {
       const picked = await api.pickFolder();
       if (!picked?.success || !picked.folderPath) return;
-      const preview = await api.nextFolderImage({ folderPath: picked.folderPath, order: 'random' });
-      if (!preview?.success) {
-        setHomeImageError(preview?.error === 'folder-empty' ? t('st.homeFolderEmpty') : t('st.homeFolderReadError'));
-        return;
-      }
       const saved = await api.setFolder(activeProfile, picked.folderPath);
       if (!saved?.success) {
-        setHomeImageError(t('st.homeFolderReadError'));
+        setHomeImageError(saved?.error === 'folder-empty' ? t('st.homeFolderEmpty') : t('st.homeFolderReadError'));
         return;
       }
       setHomeFolderPath(picked.folderPath);
@@ -921,9 +916,15 @@ export default function Settings({ onClose }) {
                           <span className="mb-1 block text-xs text-text-muted">{t('st.homeRotateEvery')}</span>
                           <select
                             className="input w-full"
-                            value={home.rotateMinutes}
-                            onChange={(e) => updateHome({ rotateMinutes: Number(e.target.value) })}
+                            value={home.folderRotation === 'on-open' ? 'on-open' : home.rotateMinutes}
+                            onChange={(e) => {
+                              const choice = e.target.value;
+                              updateHome(choice === 'on-open'
+                                ? { folderRotation: choice }
+                                : { folderRotation: 'interval', rotateMinutes: Number(choice) });
+                            }}
                           >
+                            <option value="on-open">{t('st.homeRotateOnOpen')}</option>
                             {[5, 15, 30, 60, 180, 360, 720, 1440].map((minutes) => (
                               <option key={minutes} value={minutes}>{t(`st.homeInterval.${minutes}`)}</option>
                             ))}

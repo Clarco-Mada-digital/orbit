@@ -39,6 +39,15 @@ export const APP_PERMISSIONS = [
 ];
 export const ALWAYS_GRANTED = ['app', 'data', 'ipc'];
 
+export function extensionIdFromUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'chrome-extension:' ? url.hostname || null : null;
+  } catch {
+    return null;
+  }
+}
+
 // Canaux d'Orbit qu'une permission ouvre à l'app : `invoke` (appels) et
 // `events` (messages qu'Orbit envoie à son interface, relayés à l'app). Une
 // liste NOMINATIVE : une permission n'ouvre jamais un préfixe entier.

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-15T06:52:50.663Z",
+  "generatedAt": "2026-12-15T12:16:45.305Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -49,46 +49,46 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "2.8.0",
+      "version": "2.8.1",
       "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale, émission de remplacement, et une antenne : musique en continu selon tes rotations, jingles et heure annoncée.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 128866,
-      "sha256": "423f2feef2fe5b2358ea3af37801e7d02a51ad85d107c4bc5e5ba0527fd44c46"
+      "size": 128886,
+      "sha256": "f139114316e2bbc3562dde02e78709e17502bd3207bd94c8c926fb4c1a9a7e8d"
     },
     {
       "file": "orbit-api.zip",
       "name": "Orbit API",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "description": "Client API façon Postman et REST Client : requêtes en formulaire ou fichiers .http exécutables d'un clic, collections, environnements et variables, import cURL / OpenAPI / Postman, historique. Les requêtes partent d'Orbit : pas de blocage CORS.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 103619,
-      "sha256": "b5ec367278224ef1fd03fcf10da0e2b433968bb48821786f52eabf7fc65a5cb1"
+      "size": 103831,
+      "sha256": "ced20617ca6928defaab70d6905c7e67b75a117f054511a9531b97d209f0a1c6"
     },
     {
       "file": "orbit-database.zip",
       "name": "Orbit Base de données",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "description": "Client SQL intégré : SQLite, MySQL/MariaDB, PostgreSQL, SQL Server et Oracle. Connexions épinglées (mot de passe chiffré) ou jetables, fichiers .sql exécutables requête par requête, édition des données, analyse des colonnes, export CSV/JSON/SQL.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 111962,
-      "sha256": "aa716717ea86f612baa4fd45d42f5d20676c69a0cc579aa1fb0a8e784e9a4a55"
+      "size": 112174,
+      "sha256": "715f53e6d7314ebeb75591fe5dac752a6a6c6d2a46f0b29e2d3de47326b7ea86"
     },
     {
       "file": "orbit-phone.zip",
       "name": "Téléphone Orbit",
-      "version": "2.0.2",
+      "version": "2.0.3",
       "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 148811,
-      "sha256": "20bce4eb6c82bfd87a5f674df9fb6f2416b8070a6097bf543164ead91196f484"
+      "size": 149027,
+      "sha256": "de5dce49b224a7f6acb63d8671254387d4d48557f645992a5802882ad30c97c8"
     },
     {
       "file": "page-to-markdown.zip",

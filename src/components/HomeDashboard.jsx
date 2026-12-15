@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Settings2, Plus, CloudSun, Clock3, LayoutGrid } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import AppIcon from './AppIcon';
@@ -35,46 +35,42 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
   const profile = profiles.find((p) => p.id === activeProfile);
   const homeSettings = profile?.home || settings?.home;
   const home = useMemo(() => normalizeHome(homeSettings), [homeSettings]);
-  const [deviceFolder, setDeviceFolder] = useState({ profileId: '', folderPath: '' });
-  useEffect(() => {
-    const profileId = profile?.id;
-    const api = window.electronAPI?.homeBackground;
-    let live = true;
-    setDeviceFolder({ profileId: profileId || '', folderPath: '' });
-    if (profileId && api?.getFolder) {
-      api.getFolder(profileId).then((result) => {
-        if (live && result?.success) setDeviceFolder({ profileId, folderPath: result.folderPath || '' });
-      }).catch(() => {});
-    }
-    return () => { live = false; };
-  }, [profile?.id]);
-  const folderPath = deviceFolder.profileId === profile?.id ? deviceFolder.folderPath : '';
-  const backgroundKey = `${profile?.id || ''}|${home.backgroundMode}|${folderPath}`;
+  const mode = home.backgroundMode;
+  const backgroundKey = JSON.stringify([activeProfile, mode]);
+  const openedBackground = useRef(null);
   const [dynamicBackground, setDynamicBackground] = useState(null);
   const [backgroundError, setBackgroundError] = useState(null);
 
-  // Les images d'un dossier restent locales à la machine. Le bureau est lu
-  // via l'IPC protégé d'Orbit, et l'image du jour est mise en cache par le
-  // processus principal. Chaque profil conserve son propre mode et calendrier.
   useEffect(() => {
-    const mode = home.backgroundMode;
     const api = window.electronAPI?.homeBackground;
-    if (!api || mode === 'preset' || mode === 'custom' || (mode === 'folder' && !folderPath)) return undefined;
+    if (!api || mode === 'preset' || mode === 'custom') return undefined;
     let live = true;
-    let previousPath = '';
+    let timer;
+    let request = 0;
     let previousDesktopPath = '';
     let previousDesktopMtime = null;
     let previousDailyDay = '';
-    const loadImage = async () => {
+    const errorMessage = (error) => mode === 'desktop'
+      ? 'st.homeDesktopUnavailable'
+      : mode === 'daily'
+        ? 'st.homeDailyUnavailable'
+        : error === 'folder-empty'
+          ? 'st.homeFolderEmpty'
+          : 'st.homeFolderReadError';
+
+    const loadImage = async (opening = false) => {
+      clearTimeout(timer);
+      const current = ++request;
+      let delay = mode === 'daily' ? 30 * 60_000 : 60_000;
       try {
         let result;
         if (mode === 'folder') {
-          result = await api.nextFolderImage({
-            folderPath,
-            previousPath,
+          result = await api.folderImage({
+            profileId: activeProfile,
             order: home.folderOrder,
+            rotateMinutes: home.rotateMinutes,
+            rotateOnOpen: opening && home.folderRotation === 'on-open',
           });
-          if (result?.success) previousPath = result.filePath || '';
         } else if (mode === 'desktop') {
           result = await api.desktopImage({ previousPath: previousDesktopPath, previousMtime: previousDesktopMtime });
           if (result?.success) {
@@ -85,38 +81,44 @@ export default function HomeDashboard({ apps = [], onOpenSearch, onOpenStore, on
           result = await api.dailyImage(Intl.DateTimeFormat().resolvedOptions().locale, previousDailyDay);
           if (result?.success && result.day) previousDailyDay = result.day;
         }
-        if (live && result?.success && result.imageUrl) {
-          setDynamicBackground({ key: backgroundKey, imageUrl: result.imageUrl, credit: result.credit || '' });
+        if (!live || current !== request) return;
+        if (result?.success) {
+          if (result.imageUrl) {
+            setDynamicBackground({ key: backgroundKey, imageUrl: result.imageUrl, credit: result.credit || '' });
+          } else if (mode === 'folder') {
+            setDynamicBackground(null);
+          }
           setBackgroundError(null);
-        } else if (live && result?.success === false) {
-          const key = mode === 'desktop'
-            ? 'st.homeDesktopUnavailable'
-            : mode === 'daily'
-              ? 'st.homeDailyUnavailable'
-              : result.error === 'folder-empty'
-                ? 'st.homeFolderEmpty'
-                : 'st.homeFolderReadError';
-          setBackgroundError({ key: backgroundKey, message: key });
+          if (mode === 'folder') {
+            delay = home.folderRotation === 'interval' && result.nextAt
+              ? Math.max(250, result.nextAt - Date.now())
+              : null;
+          }
+        } else {
+          setBackgroundError({ key: backgroundKey, message: errorMessage(result?.error) });
         }
       } catch {
-        if (!live) return;
-        const key = mode === 'desktop'
-          ? 'st.homeDesktopUnavailable'
-          : mode === 'daily'
-            ? 'st.homeDailyUnavailable'
-            : 'st.homeFolderReadError';
-        setBackgroundError({ key: backgroundKey, message: key });
+        if (!live || current !== request) return;
+        setBackgroundError({ key: backgroundKey, message: errorMessage() });
       }
+      if (delay !== null) timer = setTimeout(loadImage, delay);
     };
-    loadImage();
-    const interval = mode === 'desktop'
-      ? 60_000
-      : mode === 'daily'
-        ? 30 * 60_000
-        : home.rotateMinutes * 60_000;
-    const timer = setInterval(loadImage, interval);
-    return () => { live = false; clearInterval(timer); };
-  }, [backgroundKey, home.backgroundMode, folderPath, home.folderOrder, home.rotateMinutes]);
+
+    const off = mode === 'folder' ? api.onFolderChanged?.((profileId) => {
+      if (profileId === activeProfile) loadImage();
+    }) : undefined;
+    // Laisse le nettoyage annuler l'ouverture lors du remontage de React en développement.
+    timer = setTimeout(() => {
+      const opening = openedBackground.current !== backgroundKey;
+      openedBackground.current = backgroundKey;
+      loadImage(opening);
+    }, 0);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      off?.();
+    };
+  }, [activeProfile, backgroundKey, mode, home.folderOrder, home.folderRotation, home.rotateMinutes]);
 
   // Le thème peut décrire sa présentation de l'accueil : disposition des apps
   // et fond (champ `home`, voir src/lib/themeHome.js). L'ambiance ne compte

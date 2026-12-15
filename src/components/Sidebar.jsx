@@ -228,40 +228,39 @@ export default function Sidebar({
   // que la souris reste dessus.
   const [memPopup, setMemPopup] = useState(null); // { appId, name, top, left }
   const [memData, setMemData] = useState({}); // appId -> { residentSet, cpu… }
-  const memHoveredRef = useRef(null);
-
-  const readAppMemory = async () => {
-    const next = {};
-    await Promise.all(
-      getRegisteredWebviews().map(async ([id, wv]) => {
-        let wcId = null;
-        try {
-          wcId = wv.getWebContentsId();
-        } catch {
-          return; // webview pas encore attaché (pas de dom-ready)
-        }
-        try {
-          const data = await window.electronAPI?.getAppMemory?.(wcId);
-          if (data) next[id] = data;
-        } catch {
-          /* process fermé entre-temps */
-        }
-      })
-    );
-    // La souris est peut-être repartie pendant l'attente : on ne publie rien
-    // dans ce cas (sinon la bulle se rouvrirait toute seule).
-    if (memHoveredRef.current) setMemData(next);
-  };
 
   useEffect(() => {
-    const hovered = memPopup?.appId;
-    if (!hovered) return undefined;
-    memHoveredRef.current = hovered;
+    if (!memPopup?.appId) return undefined;
+    let stopped = false;
+    let timer;
+    const readAppMemory = async () => {
+      const views = [];
+      for (const [id, wv] of getRegisteredWebviews()) {
+        try {
+          views.push([id, wv.getWebContentsId()]);
+        } catch {
+          // Webview en cours de montage.
+        }
+      }
+      try {
+        const snapshot = views.length
+          ? await window.electronAPI?.getAppsMemory?.(views.map(([, wcId]) => wcId))
+          : {};
+        if (!stopped) {
+          setMemData(Object.fromEntries(views.flatMap(([id, wcId]) =>
+            snapshot?.[wcId] ? [[id, snapshot[wcId]]] : []
+          )));
+        }
+      } catch {
+        if (!stopped) setMemData({});
+      } finally {
+        if (!stopped) timer = setTimeout(readAppMemory, 2000);
+      }
+    };
     readAppMemory();
-    const timer = setInterval(readAppMemory, 2000);
     return () => {
-      memHoveredRef.current = null;
-      clearInterval(timer);
+      stopped = true;
+      clearTimeout(timer);
     };
   }, [memPopup?.appId]);
 
@@ -289,7 +288,7 @@ export default function Sidebar({
 
   // Classement des webviews ouvertes (top 5) : répond d'un coup d'œil à
   // « quelle app consomme le plus », sans survoler chacune.
-  const memRanked = Object.entries(memData)
+  const memRanked = Object.entries(memPopup ? memData : {})
     .map(([id, d]) => ({
       id,
       name:
@@ -297,10 +296,12 @@ export default function Sidebar({
         flyPages.find((p) => p.id === id)?.name ||
         id,
       kb: d?.residentSet || 0,
+      pid: d?.pid,
     }))
     .sort((a, b) => b.kb - a.kb)
     .slice(0, 5);
-  const memTotal = memRanked.reduce((sum, r) => sum + r.kb, 0);
+  const memTotal = [...new Map(memRanked.map(({ pid, kb }) => [pid, kb])).values()]
+    .reduce((sum, kb) => sum + kb, 0);
 
   // Menu contextuel (clic droit) : { appId, x, y } | null
   const [menu, setMenu] = useState(null);

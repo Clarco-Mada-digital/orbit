@@ -9,9 +9,8 @@ name: Tests
 #    lisible (voir test/helpers/optional-dep.mjs). D'où le `npm ci` ICI : c'est
 #    ce qui les fait réellement s'exécuter, au lieu d'être ignorés partout.
 #
-#  - `lint` : ESLint a besoin de ses paquets, d'où le `npm ci`. Le plafond
-#    `--max-warnings` (dans package.json) empêche la dette de repartir à la
-#    hausse : on le baisse au fur et à mesure qu'on résorbe les avertissements.
+#  - `lint` : vérifie le code, la compilation du rendu et les archives
+#    d'extensions publiables à partir de la même installation npm.
 on:
   push:
     branches: [master]
@@ -42,3 +41,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run build
+      - run: node scripts/export-extensions.cjs --check
