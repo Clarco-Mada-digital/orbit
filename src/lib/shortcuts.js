@@ -83,6 +83,8 @@ export function matchCombo({ key, code, ctrl, alt, meta, shift }, mac, assistant
       case 'n': return 'detach';
       // Traduire la page / revenir à l'original (« R » comme tRaduire : T est pris).
       case 'r': return 'translate-page';
+      // Changer de voix de lecture (« L » comme Lecture vocale).
+      case 'l': return 'voice';
       // Écran partagé
       case 'x': return 'split-toggle';
       case 'c': return 'split-direction';
@@ -198,6 +200,7 @@ export function shortcutKeys(t, assistantOptions = {}) {
     g('tools', [M, '⇧', 'E'], d('sc.proofreadEditor', 'Relire le texte du champ actif (sans IA)')),
     g('tools', [M, '⇧', 'I'], d('sc.assistantEditor', 'Relire le texte du champ actif avec l’IA')),
     g('tools', [M, '⇧', 'T'], d('sc.downloads', 'Téléchargements')),
+    g('tools', [M, '⇧', 'L'], d('sc.voice', 'Changer de voix de lecture')),
     g('tools', [M, '⇧', 'V'], d('sc.vault', 'Coffre-fort de mots de passe')),
     g('tools', [M, 'A'], d('sc.appKey', 'Commande d’une app d’extension (Air Focus…)')),
   ];

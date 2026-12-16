@@ -109,7 +109,8 @@
     "minimatch": "^11.0.8",
     "follow-redirects": "^1.16.2",
     "cross-spawn": "^7.1.2",
-    "tar": "^8.0.2"
+    "tar": "^8.0.2",
+    "semver@^7": "^7.8.6"
   },
   "build": {
     "appId": "com.orbit.app",
@@ -130,6 +131,9 @@
       "electron/**/*",
       "!electron/extensions/**/*",
       "src/lib/extensionCatalog.js",
+      "src/lib/voiceCatalog.js",
+      "src/lib/mgText.js",
+      "THIRD_PARTY_NOTICES.md",
       "src/lib/themeCatalog.js",
       "src/lib/shortcuts.js",
       "src/lib/rules.js",

@@ -43,11 +43,12 @@ import { BookOpen,
   FolderOpen,
   Puzzle,
   History as HistoryIcon,
+  AudioLines,
 } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import AppIcon from './AppIcon';
-import { shortcutKeys } from '../lib/shortcuts';
+import { shortcutKeys, isMac } from '../lib/shortcuts';
 import { useT, resolveLang } from '../lib/i18n';
 import { useSmartResults } from '../lib/smartSearch';
 import { resolveOmniInput, engineUrl } from '../lib/searchEngines';
@@ -228,6 +229,22 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
   const rlMatch = /^rl(?:\s+(.*))?$/i.exec(query.trim());
   const rlQuery = rlMatch ? (rlMatch[1] || '').toLowerCase() : null;
   const readLater = useStore((s) => s.readLater) || EMPTY_LIST;
+  // « voix … » / « voice … » → les voix de lecture installées (Alt+⇧+L).
+  const voiceMatch = /^(?:voix|voice)(?:\s+(.*))?$/i.exec(query.trim());
+  const voiceQuery = voiceMatch ? (voiceMatch[1] || '').toLowerCase() : null;
+  const voiceMode = voiceQuery !== null;
+  const [voiceState, setVoiceState] = useState(null);
+  useEffect(() => {
+    if (!voiceMode) return undefined;
+    let alive = true;
+    // Le module des voix n'est chargé qu'ici : rien au démarrage d'Orbit.
+    Promise.all([window.electronAPI?.tts?.state?.(), import('../lib/voiceCatalog.js')]).then(([res, lib]) => {
+      if (alive && res?.success) setVoiceState({ ...res, lib });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [voiceMode]);
   const [clipItems, setClipItems] = useState([]);
   const cbMode = cbQuery !== null;
   useEffect(() => {
@@ -243,7 +260,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
 
   // « help » → afficher le panneau d'aide complet
   const trimmed = query.trim().toLowerCase();
-  const isHelpQuery = askQuestion === null && cbQuery === null && rlQuery === null && (
+  const isHelpQuery = askQuestion === null && cbQuery === null && rlQuery === null && voiceQuery === null && (
     /^(help|aide|raccourci|shortcut|\?)$/.test(trimmed) ||
     /(raccourci|aide|help|shortcut)/.test(trimmed));
 
@@ -368,6 +385,16 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         color: '#0ea5e9',
         keywords: ['lire', 'plus tard', 'lecture', 'read', 'later', 'liste', 'rl'],
         run: () => setQuery('rl '),
+        keepOpen: true,
+      },
+      {
+        id: 'voice-switch',
+        name: t('qs.voice.open'),
+        subtitle: t('qs.voice.openSub', { keys: isMac() ? '⌘⇧L' : 'Alt+⇧+L' }),
+        icon: <AudioLines size={22} />,
+        color: '#8b5cf6',
+        keywords: ['voix', 'voice', 'lecture vocale', 'lire', 'tts', 'piper', 'mms', 'mg-voca', 'malgache', 'elevenlabs', 'synthèse vocale'],
+        run: () => setQuery('voix '),
         keepOpen: true,
       },
       ...(clipboardHistoryOn ? [{
@@ -759,6 +786,69 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
         : [{ type: 'action', id: 'cb-empty', name: t('qs.clipboard.empty'), subtitle: t('qs.clipboard.emptySub'), icon: <ClipboardList size={22} />, color: '#64748b', keywords: [], keepOpen: true, action: () => {} }];
     }
 
+    // « voix … » : choisir la voix de lecture. Elle dit bonjour aussitôt —
+    // on entend le changement sans quitter la page.
+    if (voiceQuery !== null) {
+      const names = (() => {
+        try {
+          return new Intl.DisplayNames([lang], { type: 'language' });
+        } catch {
+          return null;
+        }
+      })();
+      const langName = (code, fallback) => {
+        try {
+          const n = code && names ? names.of(code) : '';
+          return n && n !== code ? n.charAt(0).toUpperCase() + n.slice(1) : fallback || code || '';
+        } catch {
+          return fallback || code || '';
+        }
+      };
+      const cfg = useStore.getState().settings.tts || {};
+      const lib = voiceState?.lib;
+      const rows = (lib ? lib.voiceChoices(voiceState, cfg) : [])
+        .map((c) => {
+          const name = c.engine === 'system'
+            ? t('qs.voice.system')
+            : `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)}${c.speaker ? ` · ${c.speaker}` : ''}`;
+          const detail = [
+            c.engine === 'system' ? t('qs.voice.systemSub') : c.engine === 'elevenlabs' ? 'ElevenLabs' : langName(c.lang, c.langName),
+            { piper: 'Piper', mms: 'MMS', mgvoca: 'MG-Voca' }[c.engine],
+            c.active ? t('qs.voice.current') : '',
+          ].filter(Boolean).join(' · ');
+          return { c, name, detail };
+        })
+        .filter(({ name, detail }) => !voiceQuery || `${name} ${detail}`.toLowerCase().includes(voiceQuery))
+        .map(({ c, name, detail }) => ({
+          type: 'action',
+          id: `voice-${c.id}`,
+          name: `${c.active ? '✓ ' : ''}${name}`,
+          subtitle: detail,
+          icon: <AudioLines size={22} />,
+          color: c.active ? '#8b5cf6' : '#64748b',
+          keywords: [],
+          action: () => {
+            const store = useStore.getState();
+            store.updateSettings({ tts: lib.applyVoiceChoice(store.settings.tts || {}, c) });
+            if (c.ref) {
+              const hello = { fr: 'Bonjour !', mg: 'Manao ahoana !', en: 'Hello!', es: '¡Hola!', de: 'Hallo!', it: 'Ciao!', pt: 'Olá!' };
+              window.electronAPI?.tts?.tryVoice?.(c.ref, hello[c.lang] || hello[lang] || 'Hello!');
+            }
+          },
+        }));
+      rows.push({
+        type: 'action',
+        id: 'voice-settings',
+        name: t('qs.voice.more'),
+        subtitle: t('qs.voice.moreSub'),
+        icon: <Settings size={22} />,
+        color: '#64748b',
+        keywords: [],
+        action: () => onOpenSettings?.('voice'),
+      });
+      return rows;
+    }
+
     // « rl … » : pages à lire plus tard (non lues d'abord).
     if (rlQuery !== null) {
       const rows = [...readLater]
@@ -1051,7 +1141,7 @@ export default function QuickSwitcher({ onClose, onOpenSettings, onOpenStore, on
     setActiveApp, setActiveProfile, openFlyPage, history, forgetPage, vaultEntries,
     searchHistoryOn, searchOpenPagesOn, searchVault, searchVaultTotp,
     omni, webSearchOn, lang, searchRows, appHits,
-    askQuestion, cbQuery, clipItems, rlQuery, readLater,
+    askQuestion, cbQuery, clipItems, rlQuery, readLater, voiceQuery, voiceState, onOpenSettings,
   ]);
 
   // Navigation clavier

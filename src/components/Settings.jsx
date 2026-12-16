@@ -119,8 +119,8 @@ const fontGroups = [
   },
 ];
 
-export default function Settings({ onClose }) {
-  const [activeTab, setActiveTab] = useState('general');
+export default function Settings({ onClose, initialTab = 'general' }) {
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [appVersion, setAppVersion] = useState('');
   const [updateMsg, setUpdateMsg] = useState('');
   const [checking, setChecking] = useState(false);

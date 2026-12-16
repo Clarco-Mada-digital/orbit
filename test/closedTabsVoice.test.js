@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pushClosed, popClosed, closedEntryFor } from '../src/lib/closedTabs.js';
-import { pickVoiceFor, voiceLang, baseLang } from '../electron/voice-pick.js';
+import { baseLang } from '../electron/voice-pick.js';
 import { pageDecision, siteOf } from '../electron/page-translate.js';
 
 test('onglets fermés : jamais les pages privées, sans doublon, bornés', () => {
@@ -20,16 +20,10 @@ test('onglets fermés : jamais les pages privées, sans doublon, bornés', () =>
   assert.deepEqual(popClosed([]), { entry: null, rest: [] });
 });
 
-test('voix : celle des réglages, sauf si une voix installée parle la langue du texte', () => {
-  const installed = ['fr_FR-siwis-low', 'en_US-amy-medium'];
-  assert.equal(voiceLang('en_GB-alba-medium'), 'en');
+// Le choix de la voix selon la langue : voir test/voices.test.js.
+test('langue courte d’une page', () => {
   assert.equal(baseLang('en-US'), 'en');
   assert.equal(baseLang('n importe quoi'), '');
-  assert.equal(pickVoiceFor('en-US', 'fr_FR-siwis-low', installed), 'en_US-amy-medium');
-  assert.equal(pickVoiceFor('fr', 'fr_FR-siwis-low', installed), 'fr_FR-siwis-low');
-  // Aucune voix dans la langue : on garde le choix de l'utilisateur.
-  assert.equal(pickVoiceFor('de', 'fr_FR-siwis-low', installed), 'fr_FR-siwis-low');
-  assert.equal(pickVoiceFor('', 'fr_FR-siwis-low', installed), 'fr_FR-siwis-low');
 });
 
 test('traduction automatique : toujours / jamais / proposer', () => {

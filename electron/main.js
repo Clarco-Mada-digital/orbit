@@ -59,7 +59,7 @@ import { createHomeFolderStore, homeImageDataUrl } from './home-folders.js';
 import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
 import { extensionIdFromUrl } from '../src/lib/extensionApps.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { pickVoiceFor, baseLang } from './voice-pick.js';
+import { baseLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
 import * as tts from './tts.js';
 import * as downloader from './downloader.js';
@@ -2624,7 +2624,9 @@ let translateConfig = { target: 'fr', engine: 'google', url: '', apiKey: '' };
 // n'est lancé et rien n'est téléchargé.
 let ttsPrefs = { engine: 'system', voiceId: '', pages: true, rate: 1, elevenVoiceId: '', elevenModelId: '' };
 let piperMod = null; // module chargé paresseusement
-let mmsMod = null; // module MMS-TTS chargé paresseusement
+let voicesMod = null; // voix neuronales locales (Piper, MMS, MG-Voca), chargées à la demande
+// Voix locale choisie : nom et langue, pour la voix annoncée aux sites.
+let localVoiceInfo = { name: '', lang: '' };
 let elevenMod = null; // module ElevenLabs chargé paresseusement
 
 async function loadEleven() {
@@ -2647,9 +2649,24 @@ async function loadPiper() {
   return piperMod;
 }
 
-async function loadMms() {
-  if (!mmsMod) mmsMod = await import('./mms-tts.js');
-  return mmsMod;
+async function loadVoices() {
+  if (!voicesMod) voicesMod = await import('./voices.js');
+  return voicesMod;
+}
+
+// « piper » et « mms-tts » (réglages d'avant) : des voix locales comme les autres.
+const LOCAL_ENGINES = ['local', 'piper', 'mms-tts'];
+const isLocalVoice = () => LOCAL_ENGINES.includes(ttsPrefs.engine) && Boolean(ttsPrefs.voiceId);
+
+// Voix locale pour ce texte : celle choisie, ou une voix installée qui parle la
+// langue du texte.
+async function localVoiceFor(textLang) {
+  const voices = await loadVoices();
+  const { parseVoiceRef, pickVoiceFor: pickLocal } = await import('../src/lib/voiceCatalog.js');
+  const chosen = ttsPrefs.voiceId;
+  const base = parseVoiceRef(chosen)?.model || chosen;
+  const picked = pickLocal(textLang, base, voices.installedVoiceLangs());
+  return { voices, ref: picked === base ? chosen : picked };
 }
 
 // Le PCM produit par Piper est rejoué par l'interface (Web Audio) : c'est le
@@ -2676,15 +2693,14 @@ async function speakText(wc, text, lang = null) {
 // extensions (jingles, messages…). → { success, error?, hint? }
 async function renderSpeechFile(text, file, lang = 'fr') {
   const { pcmToWav } = tts;
-  if (ttsPrefs.engine === 'piper' && ttsPrefs.voiceId) {
+  if (isLocalVoice()) {
     try {
-      const piper = await loadPiper();
-      const voiceId = pickVoiceFor(lang, ttsPrefs.voiceId, piper.installedVoices());
-      const { pcm, sampleRate } = await piper.synthesizeToPcm(text, { voiceId, rate: ttsPrefs.rate });
+      const { voices, ref } = await localVoiceFor(lang);
+      const { pcm, sampleRate } = await voices.synthesizeToPcm(text, { ref, rate: ttsPrefs.rate });
       fs.writeFileSync(file, pcmToWav(pcm, sampleRate));
-      return { success: true, engine: 'piper' };
+      return { success: true, engine: voices.modelOf(ref)?.model.engine || 'piper' };
     } catch (err) {
-      console.error('[orbit] piper (fichier) :', err.message);
+      console.error('[orbit] voix locale (fichier) :', err.message);
     }
   } else if (ttsPrefs.engine === 'elevenlabs') {
     try {
@@ -2695,16 +2711,6 @@ async function renderSpeechFile(text, file, lang = 'fr') {
       }
     } catch (err) {
       console.error('[orbit] elevenlabs (fichier) :', err.message);
-    }
-  } else if (ttsPrefs.engine === 'mms-tts') {
-    try {
-      const res = await (await loadMms()).synthesize(text);
-      if (res?.pcm?.length) {
-        fs.writeFileSync(file, pcmToWav(res.pcm, res.sampleRate));
-        return { success: true, engine: 'mms-tts' };
-      }
-    } catch (err) {
-      console.error('[orbit] mms-tts (fichier) :', err.message);
     }
   }
   const res = await tts.renderToFile(text, file, { lang: baseLang(lang) || 'fr', rate: ttsPrefs.rate });
@@ -2728,7 +2734,7 @@ function stopSpeaking() {
   endSpeech('end');
   tts.stop();
   if (piperMod) piperMod.stop();
-  if (mmsMod) mmsMod.stop();
+  if (voicesMod) voicesMod.stop();
   if (elevenMod) elevenMod.stop();
   // Un VRAI arrêt pour le lecteur de l'interface. Avant, on lui envoyait
   // « tts-end » — qui veut dire « la synthèse est finie, laisse jouer ce qui
@@ -2742,7 +2748,7 @@ function stopSpeaking() {
 // de calculer mais que l'interface joue encore la fin : sinon « Arrêter la
 // lecture » disparaissait du clic droit alors que la voix continuait.
 function speakingNow() {
-  return Boolean(speech) || tts.isSpeaking() || Boolean(piperMod && piperMod.isSpeaking()) || Boolean(mmsMod && mmsMod.isSpeaking()) || Boolean(elevenMod && elevenMod.isSpeaking());
+  return Boolean(speech) || tts.isSpeaking() || Boolean(piperMod && piperMod.isSpeaking()) || Boolean(voicesMod && voicesMod.isSpeaking()) || Boolean(elevenMod && elevenMod.isSpeaking());
 }
 
 // Lit tout le texte visible de la page. Le texte est extrait dans la page, la
@@ -2786,11 +2792,13 @@ function endSpeech(type = 'end', only = null) {
 
 function pageVoiceInfo() {
   const target = (translateConfig.target || 'fr').slice(0, 2);
-  if (ttsPrefs.engine === 'piper' && ttsPrefs.voiceId) {
+  if (isLocalVoice()) {
     const m = /^([a-z]{2,3})_([A-Z]{2})/.exec(ttsPrefs.voiceId);
-    return { name: `Orbit — ${ttsPrefs.voiceId}`, lang: m ? `${m[1]}-${m[2]}` : target };
+    return {
+      name: `Orbit — ${localVoiceInfo.name || ttsPrefs.voiceId}`,
+      lang: m ? `${m[1]}-${m[2]}` : localVoiceInfo.lang || target,
+    };
   }
-  if (ttsPrefs.engine === 'mms-tts') return { name: 'Orbit — malgache (MMS)', lang: 'mg-MG' };
   if (ttsPrefs.engine === 'elevenlabs') return { name: 'Orbit — ElevenLabs', lang: target };
   return { name: 'Orbit — voix du système', lang: target };
 }
@@ -2834,23 +2842,24 @@ function playbackTracker(entry) {
 // Choix du moteur : Piper ou MMS si choisis et disponibles, sinon le moteur
 // du système (repli).
 async function runSpeech(entry, text, rate, wc = null, textLang = '') {
-  if (ttsPrefs.engine === 'piper' && ttsPrefs.voiceId) {
+  if (isLocalVoice()) {
     try {
-      const piper = await loadPiper();
       // Une voix installée dans la langue du texte, sinon celle des réglages.
-      const voiceId = pickVoiceFor(textLang, ttsPrefs.voiceId, piper.installedVoices());
-      const res = await piper.speak(text, { voiceId, rate, ...playbackTracker(entry) });
+      const { voices, ref } = await localVoiceFor(textLang);
+      const res = await voices.speak(text, { ref, rate, ...playbackTracker(entry) });
       if (res?.success) return res;
       if (wc) {
         showPageToast(
           wc,
           res?.error === 'voice-missing'
-            ? 'Voix Piper introuvable — réinstallez-la dans Réglages → Lecture vocale.'
-            : 'Moteur Piper non installé — Réglages → Lecture vocale.'
+            ? 'Voix introuvable — réinstallez-la dans Réglages → Lecture vocale.'
+            : res?.error === 'not-installed'
+              ? 'Moteur Piper non installé — Réglages → Lecture vocale.'
+              : `Voix indisponible (${res?.error || 'erreur'}) — voix du système.`
         );
       }
     } catch (err) {
-      console.error('[orbit] piper indisponible:', err.message);
+      console.error('[orbit] voix locale indisponible:', err.message);
     }
   } else if (ttsPrefs.engine === 'elevenlabs') {
     try {
@@ -2860,14 +2869,6 @@ async function runSpeech(entry, text, rate, wc = null, textLang = '') {
       if (wc) showPageToast(wc, ELEVEN_TOASTS[res?.error] || `ElevenLabs indisponible (${res?.error || 'erreur'}) — voix du système.`);
     } catch (err) {
       console.error('[orbit] elevenlabs indisponible:', err.message);
-    }
-  } else if (ttsPrefs.engine === 'mms-tts') {
-    try {
-      const res = await (await loadMms()).speak(text, playbackTracker(entry));
-      if (res?.success) return res;
-      if (wc) showPageToast(wc, 'Modèle MMS-TTS non installé — Réglages → Lecture vocale.');
-    } catch (err) {
-      console.error('[orbit] mms-tts indisponible:', err.message);
     }
   }
   if (speech !== entry) return { success: false, error: 'interrupted' };
@@ -5851,34 +5852,55 @@ function createWindow() {
 // Réservé à l'interface : installer Piper télécharge et rend exécutable un
 // binaire, ce n'est pas une action qu'une page embarquée doit pouvoir demander.
 handleFromUi('tts:setPrefs', (_e, { engine, voiceId, pages, rate, elevenVoiceId, elevenModelId } = {}) => {
-  const validEngines = ['system', 'piper', 'mms-tts', 'elevenlabs'];
+  const validEngines = ['system', 'local', 'piper', 'mms-tts', 'elevenlabs'];
   const id = (value) => (/^[\w-]{1,80}$/.test(String(value || '')) ? String(value) : '');
+  let chosenEngine = validEngines.includes(engine) ? engine : 'system';
+  let ref = /^[A-Za-z0-9][\w.-]{0,119}(?:#\d{1,4})?$/.test(String(voiceId || '')) ? String(voiceId) : '';
+  // Réglage d'avant : « MMS-TTS malgache » = l'ancien modèle, toujours lisible.
+  if (chosenEngine === 'mms-tts') {
+    chosenEngine = 'local';
+    ref = 'mms-mlg-legacy';
+  }
+  if (chosenEngine === 'piper') chosenEngine = 'local';
   ttsPrefs = {
-    engine: validEngines.includes(engine) ? engine : 'system',
-    voiceId: String(voiceId || '').slice(0, 120),
+    engine: chosenEngine,
+    voiceId: ref,
     pages: pages !== false,
     rate: Math.min(2, Math.max(0.5, Number(rate) || 1)),
     elevenVoiceId: id(elevenVoiceId),
     elevenModelId: id(elevenModelId),
   };
+  localVoiceInfo = { name: '', lang: '' };
+  // Nom et langue de la voix (pour les sites) : seulement si une voix locale
+  // est choisie — sinon le module des voix n'est même pas chargé.
+  if (isLocalVoice()) {
+    loadVoices()
+      .then((voices) => {
+        const v = voices.modelOf(ref);
+        if (v) localVoiceInfo = { name: v.model.speakerNames?.[v.speaker] ? `${v.model.name} · ${v.model.speakerNames[v.speaker]}` : v.model.name, lang: v.model.lang };
+      })
+      .catch(() => {});
+  }
   return { success: true };
 });
 
-// État affiché dans les réglages. Ne déclenche AUCUN téléchargement et ne
-// charge le module Piper que si l'utilisateur ouvre cette section.
+// Voix installée, sans ses chemins (l'interface n'en a pas besoin).
+const publicModel = ({ files: _f, dir: _d, onnx: _o, ...rest }) => rest;
+
+// État affiché dans les réglages. Ne déclenche AUCUN téléchargement.
 handleFromUi('tts:state', async () => {
   const system = { engine: tts.detectEngine(), hint: tts.missingEngineHint() };
   let piper = { installed: false, voices: [], catalog: [] };
-  let mms = { installed: false };
+  let voices = [];
   try {
     piper = (await loadPiper()).getState();
   } catch (err) {
     console.error('[orbit] état piper indisponible:', err.message);
   }
   try {
-    mms = (await loadMms()).getState();
+    voices = (await loadVoices()).installedModels().map(publicModel);
   } catch (err) {
-    console.error('[orbit] état mms-tts indisponible:', err.message);
+    console.error('[orbit] voix locales indisponibles:', err.message);
   }
   // ElevenLabs : aucun appel réseau tant qu'aucune clé n'est enregistrée.
   let eleven = { configured: false, voices: [], models: [], usage: null };
@@ -5887,7 +5909,7 @@ handleFromUi('tts:state', async () => {
   } catch (err) {
     console.error('[orbit] état elevenlabs indisponible:', err.message);
   }
-  return { success: true, system, piper, mms, eleven, prefs: ttsPrefs };
+  return { success: true, system, piper, voices, eleven, prefs: ttsPrefs };
 });
 
 // Clé ElevenLabs : vérifiée auprès d'ElevenLabs puis chiffrée (trousseau du
@@ -5898,6 +5920,7 @@ handleFromUi('tts:elevenClearKey', async () => (await loadEleven()).clearKey());
 // Progression envoyée à l'interface pendant les téléchargements (26 Mo pour le
 // moteur, 28 à 120 Mo par voix : sans jauge, l'utilisateur croit à un blocage).
 const ttsProgress = (payload) => pipeAudioToUi('orbit:tts-progress', payload);
+const ttsFail = (err) => ({ success: false, error: String(err?.message || err) });
 
 handleFromUi('tts:installEngine', async () => {
   try {
@@ -5905,44 +5928,73 @@ handleFromUi('tts:installEngine', async () => {
     await piper.install(ttsProgress);
     return { success: true };
   } catch (err) {
-    return { success: false, error: String(err.message || err) };
+    return ttsFail(err);
   }
 });
-
-handleFromUi('tts:installVoice', async (_e, { id } = {}) => {
-  try {
-    const piper = await loadPiper();
-    await piper.installVoice(id, ttsProgress);
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: String(err.message || err) };
-  }
-});
-
-handleFromUi('tts:removeVoice', async (_e, { id } = {}) => (await loadPiper()).removeVoice(id));
 handleFromUi('tts:uninstall', async () => (await loadPiper()).uninstall());
 
-// MMS-TTS Malagasy : téléchargement du modèle (~250 Mo).
-handleFromUi('tts:installMms', async () => {
+// Catalogue des voix (Hugging Face, en cache). `refresh` : relu au plus une
+// fois par jour, ou tout de suite avec `force`.
+handleFromUi('tts:catalog', async () => {
   try {
-    const mms = await loadMms();
-    // Le modèle est téléchargé au premier appel de synthesize().
-    // On force un téléchargement préventif ici.
-    await mms.synthesize('Manao aho', {
-      onProgress: (p) => mainWindow?.webContents?.send('orbit:tts-progress', p),
-    });
-    return { success: true };
+    return { success: true, ...(await loadVoices()).catalog() };
   } catch (err) {
-    return { success: false, error: String(err.message || err) };
+    return ttsFail(err);
   }
 });
-
-handleFromUi('tts:uninstallMms', async () => {
+handleFromUi('tts:refreshCatalog', async (_e, { force } = {}) => {
   try {
-    const mms = await loadMms();
-    return mms.uninstall();
+    const res = await (await loadVoices()).refresh({ force: force === true });
+    return { success: true, ...res };
   } catch (err) {
-    return { success: false, error: String(err.message || err) };
+    return ttsFail(err);
+  }
+});
+handleFromUi('tts:addRepo', async (_e, { repo } = {}) => {
+  try {
+    return { success: true, ...(await (await loadVoices()).addRepo(repo)) };
+  } catch (err) {
+    return ttsFail(err);
+  }
+});
+// Une voix du catalogue (et le moteur Piper s'il manque).
+handleFromUi('tts:installVoice', async (_e, { id } = {}) => {
+  try {
+    return await (await loadVoices()).install(String(id || ''), ttsProgress);
+  } catch (err) {
+    return ttsFail(err);
+  }
+});
+handleFromUi('tts:removeVoice', async (_e, { id } = {}) => {
+  try {
+    const voices = await loadVoices();
+    if (String(ttsPrefs.voiceId).split('#')[0] === id) stopSpeaking();
+    return voices.remove(String(id || ''));
+  } catch (err) {
+    return ttsFail(err);
+  }
+});
+// Extrait d'une voix pas encore téléchargée (fichier d'exemple du dépôt).
+handleFromUi('tts:sample', async (_e, { id } = {}) => {
+  try {
+    const url = await (await loadVoices()).sample(String(id || ''));
+    return url ? { success: true, url } : { success: false, error: 'no-sample' };
+  } catch (err) {
+    return ttsFail(err);
+  }
+});
+// Essai d'une voix installée précise, sans changer les réglages.
+handleFromUi('tts:tryVoice', async (_e, { ref, text } = {}) => {
+  try {
+    const voices = await loadVoices();
+    const v = voices.modelOf(String(ref || ''));
+    if (!v) return { success: false, error: 'voice-missing' };
+    const entry = beginSpeech({ frame: null, id: 0, timer: null });
+    const res = await voices.speak(String(text || '').slice(0, 400) || 'Bonjour.', { ref, rate: ttsPrefs.rate, ...playbackTracker(entry) });
+    if (!res?.success) endSpeech('error', entry);
+    return res;
+  } catch (err) {
+    return ttsFail(err);
   }
 });
 

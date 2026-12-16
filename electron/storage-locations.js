@@ -10,7 +10,7 @@
 //
 // Chaque emplacement a un dossier PAR DÉFAUT (sous les données d'Orbit) et,
 // éventuellement, un dossier choisi par l'utilisateur, retenu dans
-// `storage-locations.json`. Les modules (piper.js, mms-tts.js, assistant.js,
+// `storage-locations.json`. Les modules (piper.js, voices.js, assistant.js,
 // extension-apps.js…) demandent leur dossier ici à CHAQUE usage : un
 // changement prend effet tout de suite, sans redémarrer.
 //
@@ -31,6 +31,8 @@ export const LOCATIONS = [
   { id: 'piper-voices', group: 'voice', sub: 'piper/voices', movable: true },
   { id: 'piper-engine', group: 'voice', sub: 'piper/bin', movable: true },
   { id: 'mms-tts', group: 'voice', sub: 'mms-tts', movable: true },
+  // Voix découvertes (MMS, MG-Voca, Piper communautaires) : un dossier par modèle.
+  { id: 'tts-models', group: 'voice', sub: 'voices', movable: true },
   { id: 'assistant', group: 'ai', sub: 'orbit-assistant', movable: true },
   { id: 'grammar', group: 'ai', sub: 'orbit-grammar', movable: false },
   { id: 'tools', group: 'tools', sub: 'bin', movable: false },

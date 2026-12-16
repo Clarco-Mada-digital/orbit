@@ -8,6 +8,43 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.26.0] — 2026-12-16
+
+### Ajouté
+- Lecture vocale : catalogue de voix découvert sur Hugging Face, sans
+  liste figée dans Orbit — une nouvelle voix publiée apparaît sans mise à
+  jour. Relu au plus une fois par jour à l’ouverture de Réglages → Lecture
+  vocale (ou sur « Actualiser ») et gardé en cache hors ligne. Recherche par
+  langue, pays ou nom, filtres par moteur et par licence, extrait à écouter
+  avant de télécharger, dépôt Hugging Face ajoutable à la main.
+- Trois moteurs locaux : **Piper** (toutes les voix officielles, plus les
+  voix communautaires ; choix du locuteur pour les voix à plusieurs
+  locuteurs), **MMS** (plus de 1 100 langues, usage non commercial) et
+  **MG-Voca** (malgache, voix de femme et d’homme, nombres et dates dits en
+  malgache).
+- Téléchargement vérifié (taille et empreinte SHA-256) ; le moteur Piper
+  s’installe avec la première voix Piper. Nouvel emplacement « Voix
+  téléchargées » dans Réglages → Stockage.
+- Changer de voix en un geste : **Alt+⇧+L** (⌘⇧L sur macOS) ou « voix »
+  dans la recherche Alt+K — les voix installées, la voix actuelle cochée ;
+  la voix choisie dit bonjour aussitôt.
+
+### Modifié
+- Le catalogue des voix n’est plus chargé au démarrage : ni par l’interface
+  (module à part, chargé à l’ouverture de la palette des voix ou des
+  réglages), ni par le processus principal (le nom d’une voix vient de ses
+  propres fichiers).
+- Code mort retiré : ancienne liste figée de voix Piper, ancien moteur MMS,
+  ancien choix de voix par langue, fonctions plus appelées.
+
+### Sécurité
+- `semver` 7 forcé en 7.8.6 (ReDoS dans l’analyse des plages de versions,
+  GHSA-rfgr-cjwv-66j6) : `npm audit` ne signale plus rien.
+
+### Corrigé
+- Voix MMS inintelligible : il manquait le jeton « blanc » entre les
+  caractères, et l’espace était perdu à la lecture de la liste des jetons.
+
 ## [1.25.12] — 2026-12-15
 
 ### Ajouté

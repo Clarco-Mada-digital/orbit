@@ -45,10 +45,6 @@ async function readKey() {
   return cachedKey;
 }
 
-export async function hasKey() {
-  return Boolean(await readKey());
-}
-
 export async function setKey(key) {
   const value = String(key || '').trim();
   if (!value || value.length > MAX_KEY || /\s/.test(value)) return { success: false, error: 'invalid-key' };

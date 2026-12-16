@@ -81,8 +81,6 @@ export const useExtensionApps = create((set) => ({
     set((s) => ({ prompts: { ...s.prompts, [id]: (s.prompts[id] || []).filter((p) => p.id !== promptId) } })),
 }));
 
-export const appById = (id) => useExtensionApps.getState().apps.find((a) => a.id === id) || null;
-
 // Commande vers une app ; la réponse vient de sa page.
 export async function runAppCommand(appId, command, { args = {}, origin = 'orbit', context = null } = {}) {
   try {

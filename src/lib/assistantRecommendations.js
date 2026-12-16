@@ -76,21 +76,6 @@ const MODEL_SPECS = {
   },
 };
 
-// Nom humain lisible pour chaque modèle (utilisé aussi bien que labelKey i18n)
-const MODEL_LABELS = {
-  'qwen3-1.7b': 'Qwen3 1.7B',
-  'phi3': 'Phi 3',
-  'llama3-8b': 'Llama 3 8B',
-  'gemma2-9b': 'Gemma 2 9B',
-  'qwen3-0.6b': 'Qwen3 0.6B',
-  'gemma3-1b': 'Gemma 3 1B',
-  'lfm2-700m': 'LFM2 700M',
-  'gemma3-270m': 'Gemma 3 270M',
-  'smollm2-360m': 'SmolLM2 360M',
-  'llama2-7b': 'Llama 2 7B',
-  'gemma-2b': 'Gemma 2B',
-};
-
 // Ordre de qualité pour le choix automatique du meilleur modèle
 const QUALITY_ORDER = [
   'qwen3-1.7b',
@@ -110,10 +95,6 @@ const QUALITY_ORDER = [
 // Nouveaux helpers
 export function getModelSpec(modelKey) {
   return MODEL_SPECS[modelKey] || null;
-}
-
-export function getModelLabel(modelKey) {
-  return MODEL_LABELS[modelKey] || modelKey;
 }
 
 // Évalue un modèle selon ses spécifications matérielles.

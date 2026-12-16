@@ -14,10 +14,11 @@
 //   • aucun processus n'est lancé au démarrage, aucune détection, aucun réseau ;
 //   • le processus piper ne vit que le temps d'une lecture.
 //
-// Le binaire est téléchargé depuis les publications GitHub de rhasspy/piper et
-// les voix depuis HuggingFace, en HTTPS. À noter : le projet ne publie pas
-// d'empreinte pour ses archives, on ne peut donc pas en vérifier la signature —
-// d'où l'installation strictement volontaire, jamais automatique.
+// Le binaire est téléchargé depuis les publications GitHub de rhasspy/piper,
+// en HTTPS. Le projet ne publie pas d'empreinte pour ses archives, on ne peut
+// donc pas en vérifier la signature — d'où l'installation strictement
+// volontaire, jamais automatique. Les VOIX, elles, sont découvertes et
+// vérifiées (taille, SHA-256) par voices.js.
 // ---------------------------------------------------------------------------
 import { net } from 'electron';
 import { spawn } from 'child_process';
@@ -30,19 +31,6 @@ import { storageDir, isCustom } from './storage-locations.js';
 
 const PIPER_TAG = '2023.11.14-2';
 const RELEASE = `https://github.com/rhasspy/piper/releases/download/${PIPER_TAG}`;
-const VOICES_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
-
-// Catalogue restreint et vérifié, plutôt que l'index complet de HuggingFace
-// (plus d'un mégaoctet de JSON à télécharger pour afficher une liste).
-export const VOICE_CATALOG = [
-  { id: 'fr_FR-siwis-low', label: 'Siwis (français, légère)', lang: 'fr', path: 'fr/fr_FR/siwis/low/fr_FR-siwis-low', sizeMb: 28 },
-  { id: 'fr_FR-siwis-medium', label: 'Siwis (français)', lang: 'fr', path: 'fr/fr_FR/siwis/medium/fr_FR-siwis-medium', sizeMb: 63 },
-  { id: 'fr_FR-tom-medium', label: 'Tom (français, voix masculine)', lang: 'fr', path: 'fr/fr_FR/tom/medium/fr_FR-tom-medium', sizeMb: 63 },
-  { id: 'fr_FR-upmc-medium', label: 'UPMC (français)', lang: 'fr', path: 'fr/fr_FR/upmc/medium/fr_FR-upmc-medium', sizeMb: 76 },
-  { id: 'en_US-amy-medium', label: 'Amy (anglais US)', lang: 'en', path: 'en/en_US/amy/medium/en_US-amy-medium', sizeMb: 63 },
-  { id: 'en_US-lessac-medium', label: 'Lessac (anglais US)', lang: 'en', path: 'en/en_US/lessac/medium/en_US-lessac-medium', sizeMb: 63 },
-  { id: 'en_GB-alba-medium', label: 'Alba (anglais GB)', lang: 'en', path: 'en/en_GB/alba/medium/en_GB-alba-medium', sizeMb: 63 },
-];
 
 let current = null; // processus piper en cours
 
@@ -94,19 +82,26 @@ function voiceFiles(id) {
   return { model: path.join(voices, `${id}.onnx`), config: path.join(voices, `${id}.onnx.json`) };
 }
 
-function engineArgs(voiceId, rate) {
-  const { model, config } = voiceFiles(voiceId);
-  return [
+// `files` : { model, config } d'une voix (dossier des voix Piper, ou dossier
+// d'un modèle communautaire). `speaker` : locuteur d'une voix à plusieurs voix.
+function engineArgs(files, rate, speaker = null) {
+  const args = [
     '--model',
-    model,
+    files.model,
     '--config',
-    compatibleConfig(config),
+    compatibleConfig(files.config),
     '--output-raw',
     // --length_scale : durée des phonèmes, l'inverse de la vitesse.
     '--length_scale',
     (1 / Math.min(2.5, Math.max(0.5, Number(rate) || 1))).toFixed(3),
   ];
+  if (Number.isInteger(speaker) && speaker >= 0) args.push('--speaker', String(speaker));
+  return args;
 }
+
+// Fichiers d'une voix : identifiant du dossier des voix, ou chemins explicites.
+const filesOf = (voice) => (voice && typeof voice === 'object' ? voice : voiceFiles(voice));
+export const voicePaths = (id) => voiceFiles(id);
 
 export function installedVoices() {
   const { voices } = dirs();
@@ -127,7 +122,6 @@ export function getState() {
   return {
     installed: isInstalled(),
     voices: installedVoices(),
-    catalog: VOICE_CATALOG,
     voicesDir: dirs().voices,
     engineDir: dirs().bin,
     sharedVoices: isCustom('piper-voices'),
@@ -235,17 +229,6 @@ export async function install(onProgress) {
   return { success: true };
 }
 
-export async function installVoice(id, onProgress) {
-  const voice = VOICE_CATALOG.find((v) => v.id === id);
-  if (!voice) throw new Error('Voix inconnue');
-  const { model, config } = voiceFiles(id);
-  await download(`${VOICES_BASE}/${voice.path}.onnx.json`, config);
-  await download(`${VOICES_BASE}/${voice.path}.onnx`, model, (p) =>
-    onProgress?.({ phase: 'voice', ...p })
-  );
-  return { success: true };
-}
-
 export function removeVoice(id) {
   const { model, config } = voiceFiles(id);
   for (const f of [model, config, config.replace(/\.onnx\.json$/, '.compat.json')]) {
@@ -275,9 +258,9 @@ export function uninstall() {
 }
 
 // Fréquence d'échantillonnage de la voix : nécessaire pour rejouer le flux PCM.
-function sampleRateOf(id) {
+function sampleRateOf(voice) {
   try {
-    const cfg = JSON.parse(fs.readFileSync(voiceFiles(id).config, 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(filesOf(voice).config, 'utf8'));
     return cfg?.audio?.sample_rate || 22050;
   } catch {
     return 22050;
@@ -305,12 +288,12 @@ export function isSpeaking() {
 // Synthèse vers la mémoire, SANS toucher à la lecture en cours (processus à
 // part) : pour fabriquer un fichier (jingle d'une extension…).
 // → { pcm: Buffer (PCM 16 bits signé mono), sampleRate }
-export function synthesizeToPcm(text, { voiceId, rate = 1, timeoutMs = 120_000 } = {}) {
-  const { model } = voiceFiles(voiceId);
+export function synthesizeToPcm(text, { voiceId, voice = voiceId, speaker = null, rate = 1, timeoutMs = 120_000 } = {}) {
+  const files = filesOf(voice);
   if (!isInstalled()) return Promise.reject(new Error('not-installed'));
-  if (!fs.existsSync(model)) return Promise.reject(new Error('voice-missing'));
+  if (!fs.existsSync(files.model)) return Promise.reject(new Error('voice-missing'));
   return new Promise((resolve, reject) => {
-    const proc = spawn(binaryPath(), engineArgs(voiceId, rate), { stdio: ['pipe', 'pipe', 'ignore'] });
+    const proc = spawn(binaryPath(), engineArgs(files, rate, speaker), { stdio: ['pipe', 'pipe', 'ignore'] });
     const chunks = [];
     const timer = setTimeout(() => proc.kill('SIGTERM'), timeoutMs);
     proc.stdout.on('data', (c) => chunks.push(c));
@@ -322,7 +305,7 @@ export function synthesizeToPcm(text, { voiceId, rate = 1, timeoutMs = 120_000 }
       clearTimeout(timer);
       const pcm = Buffer.concat(chunks);
       if (!pcm.length) reject(new Error(`piper: aucun son (code ${code})`));
-      else resolve({ pcm, sampleRate: sampleRateOf(voiceId) });
+      else resolve({ pcm, sampleRate: sampleRateOf(files) });
     });
     proc.stdin.on('error', () => {});
     proc.stdin.end(String(text).replace(/\s*\n+\s*/g, ' ') + '\n', 'utf8');
@@ -331,19 +314,19 @@ export function synthesizeToPcm(text, { voiceId, rate = 1, timeoutMs = 120_000 }
 
 // `onAudio(chunk)` reçoit du PCM 16 bits signé, mono, petit-boutiste.
 // `onEnd()` est appelé à la fin (ou à l'arrêt).
-export function speak(text, { voiceId, onStart, onAudio, onEnd, rate = 1 } = {}) {
-  const { model } = voiceFiles(voiceId);
+export function speak(text, { voiceId, voice = voiceId, speaker = null, onStart, onAudio, onEnd, rate = 1 } = {}) {
+  const files = filesOf(voice);
   if (!isInstalled()) return { success: false, error: 'not-installed' };
-  if (!fs.existsSync(model)) return { success: false, error: 'voice-missing' };
+  if (!fs.existsSync(files.model)) return { success: false, error: 'voice-missing' };
 
   stop();
   // --output-raw : le PCM sort au fil de la synthèse, phrase par phrase. La
   // lecture démarre donc presque tout de suite au lieu d'attendre que toute
   // la page soit synthétisée.
-  const proc = spawn(binaryPath(), engineArgs(voiceId, rate), { stdio: ['pipe', 'pipe', 'ignore'] });
+  const proc = spawn(binaryPath(), engineArgs(files, rate, speaker), { stdio: ['pipe', 'pipe', 'ignore'] });
   current = proc;
 
-  onStart?.({ sampleRate: sampleRateOf(voiceId) });
+  onStart?.({ sampleRate: sampleRateOf(files) });
   proc.stdout.on('data', (chunk) => {
     if (current === proc) onAudio?.(chunk);
   });

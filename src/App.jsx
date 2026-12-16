@@ -205,6 +205,8 @@ export default function App() {
   // App d'extension affichée (Onda…) : sa page couvre le contenu.
   const extAppOpen = useExtensionApps((s) => Boolean(s.open));
   const [showSettings, setShowSettings] = useState(false);
+  // Onglet des réglages à ouvrir (« voice » depuis la palette), sinon Général.
+  const [settingsTab, setSettingsTab] = useState('general');
   const [showProfileManager, setShowProfileManager] = useState(false);
   const [showAppStore, setShowAppStore] = useState(false);
   const [storePrefill, setStorePrefill] = useState(null); // app personnalisée pré-remplie depuis une page volante
@@ -1437,6 +1439,11 @@ const openEditUrl = useCallback((id) => {
       setQuickSwitcherQuery('?');
       return setShowQuickSwitcher(true);
     }
+    // Alt+⇧+L : la palette, directement sur les voix installées.
+    if (action === 'voice') {
+      setQuickSwitcherQuery('voix ');
+      return setShowQuickSwitcher(true);
+    }
     if (action === 'reader') {
       window.dispatchEvent(new Event('orbit:reader-open'));
       return;
@@ -2171,8 +2178,9 @@ const openEditUrl = useCallback((id) => {
               setShowQuickSwitcher(false);
               setQuickSwitcherQuery('');
             }}
-            onOpenSettings={() => {
+            onOpenSettings={(tab) => {
               setShowQuickSwitcher(false);
+              setSettingsTab(typeof tab === 'string' ? tab : 'general');
               setShowSettings(true);
             }}
             onOpenStore={() => {
@@ -2221,7 +2229,7 @@ const openEditUrl = useCallback((id) => {
           indicateur ferait clignoter l'interface plus qu'il n'informerait. */}
       <Suspense fallback={null}>
         {showDownloads && <DownloadsPage onClose={() => setShowDownloads(false)} />}
-        {showSettings && <Settings onClose={() => setShowSettings(false)} />}
+        {showSettings && <Settings initialTab={settingsTab} onClose={() => { setShowSettings(false); setSettingsTab('general'); }} />}
         {showProfileManager && <ProfileManager onClose={() => setShowProfileManager(false)} />}
         {showAppStore && (
           <AppStore
