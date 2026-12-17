@@ -153,7 +153,12 @@ export const DEFAULT_SETTINGS = {
   // dans Orbit. Français par défaut : les textes d'Onda (Ma matinale, l'heure)
   // sont en français, quelle que soit la voix d'Orbit.
   voice: { voice: '', lang: 'fr' },
+  // Une voix par usage (Onda 2.10) ; null = la voix d'Onda ci-dessus.
+  // Une source « Voix » (jingle) peut aussi avoir la sienne (`voice.voice`).
+  voiceFor: { matinale: null, announce: null, jingle: null },
 };
+
+export const VOICE_USAGES = ['matinale', 'announce', 'jingle'];
 
 // Voix d'Onda, nettoyée. Absente (avant Onda 2.9) : le défaut, en français.
 export function normalizeVoicePref(raw) {
@@ -164,6 +169,45 @@ export function normalizeVoicePref(raw) {
     voice: /^[A-Za-z0-9][\w.-]{0,119}(?:#\d{1,4})?$/.test(voice) ? voice : '',
     lang: /^[a-z]{2,3}$/.test(lang) ? lang : '',
   };
+}
+
+// Voix d'un usage : `null` (absente, ou non-objet) = la voix d'Onda.
+const optionalVoice = (raw) => (raw && typeof raw === 'object' ? normalizeVoicePref(raw) : null);
+
+export function normalizeVoiceFor(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return Object.fromEntries(VOICE_USAGES.map((u) => [u, optionalVoice(r[u])]));
+}
+
+// La voix qui parle pour un usage : celle de la source (jingle), sinon celle
+// de l'usage, sinon celle d'Onda.
+export function voiceFor(settings, usage, own = null) {
+  return optionalVoice(own) || optionalVoice(settings?.voiceFor?.[usage]) || normalizeVoicePref(settings?.voice);
+}
+
+// « modèle#n » → { model, speaker } (speaker : null sans numéro).
+export function splitVoiceId(id) {
+  const m = /^(.*?)(?:#(\d{1,4}))?$/.exec(String(id || ''));
+  return { model: m[1], speaker: m[2] === undefined ? null : Number(m[2]) };
+}
+
+// Locuteurs d'une voix de `tts.voices` : [{ value, label }] — vide si elle
+// n'en a qu'un. 256 au plus (certains modèles en ont des centaines).
+export function speakerOptions(voice) {
+  const n = Math.min(256, Number(voice?.speakers) || 1);
+  if (n < 2) return [];
+  const names = Array.isArray(voice.speakerNames) ? voice.speakerNames : [];
+  return Array.from({ length: n }, (_, i) => {
+    const name = String(names[i] || '').trim();
+    return { value: i, label: name ? name.charAt(0).toUpperCase() + name.slice(1) : `Locuteur ${i + 1}` };
+  });
+}
+
+// Clé d'une voix pour la signature des fichiers fabriqués (locuteur compris).
+export function voiceKey(pref) {
+  const v = normalizeVoicePref(pref);
+  if (v.voice) return `voice:${v.voice}`;
+  return v.lang ? `lang:${v.lang}` : 'orbit';
 }
 
 // Paramètres de l'outil `tts` d'Orbit pour cette voix : rien pour la voix
@@ -183,7 +227,7 @@ export function voiceChoices(voices = [], langName = (l) => l) {
   const out = [{ value: 'orbit', label: 'Voix choisie dans Orbit', pref: { voice: '', lang: '' } }];
   const langs = [...new Set(['fr', ...list.map((v) => String(v.lang || '').toLowerCase()).filter((l) => /^[a-z]{2,3}$/.test(l))])];
   for (const lang of langs) {
-    out.push({ value: `lang:${lang}`, label: `${langName(lang)} — la voix installée dans cette langue`, group: 'Par langue', pref: { voice: '', lang } });
+    out.push({ value: `lang:${lang}`, label: langName(lang), group: 'Par langue (la voix installée)', pref: { voice: '', lang } });
   }
   for (const v of list) {
     const lang = /^[a-z]{2,3}$/.test(String(v.lang || '')) ? v.lang : '';
@@ -193,10 +237,10 @@ export function voiceChoices(voices = [], langName = (l) => l) {
   return out;
 }
 
-// Valeur du <select> pour une voix enregistrée.
+// Valeur du <select> pour une voix enregistrée (sans le locuteur, choisi à part).
 export function voiceChoiceValue(pref) {
   const v = normalizeVoicePref(pref);
-  if (v.voice) return `voice:${v.voice}`;
+  if (v.voice) return `voice:${splitVoiceId(v.voice).model}`;
   return v.lang ? `lang:${v.lang}` : 'orbit';
 }
 
@@ -258,6 +302,7 @@ export function normalizeSettings(raw) {
     },
     antenna: normalizeAntenna(s.antenna),
     voice: normalizeVoicePref(s.voice),
+    voiceFor: normalizeVoiceFor(s.voiceFor),
   };
 }
 
@@ -1144,6 +1189,7 @@ export function normalizeVoiceSpec(raw) {
     post: secs(v.post, 8),
     bedLevel: clampInt(v.bedLevel, 0, 100, 60), // %
     duck: clampInt(v.duck, 0, 100, 30), // % du fond pendant la voix
+    voice: optionalVoice(v.voice), // null : la voix des jingles
   };
 }
 
@@ -1152,12 +1198,14 @@ export const voiceIsDaily = (spec) => /\{(jour|date|demain)\}/.test(spec?.text |
 
 // Signature d'un fichier fabriqué : refait quand le texte, le mixage, le nom
 // de l'antenne ou le jour (variables du jour) changent.
-// `voice` : la voix d'Onda (`voiceChoiceValue`) ; changer de voix refait le
-// fichier. Absente pour la voix d'Orbit : les signatures d'avant restent valables.
+// `voice` : la voix des jingles (`voiceKey`) ; celle de la source passe
+// avant. Changer de voix refait le fichier. Absente pour la voix d'Orbit :
+// les signatures d'avant restent valables.
 export function voiceSignature(spec, { day = '', station = '', userName = '', voice = '' } = {}) {
   if (!spec) return '';
   const { text: t, bed, fxStart, fxEnd, pre, post, bedLevel, duck } = spec;
-  return `voice:${JSON.stringify([t, bed, fxStart, fxEnd, pre, post, bedLevel, duck, station, userName, voiceIsDaily(spec) ? day : '', ...(voice && voice !== 'orbit' ? [voice] : [])])}`;
+  const key = spec.voice ? voiceKey(spec.voice) : voice;
+  return `voice:${JSON.stringify([t, bed, fxStart, fxEnd, pre, post, bedLevel, duck, station, userName, voiceIsDaily(spec) ? day : '', ...(key && key !== 'orbit' ? [key] : [])])}`;
 }
 
 // Fichier WAV 16 bits à partir de canaux Float32 [-1, 1] (mixage d'Onda).

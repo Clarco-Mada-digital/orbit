@@ -70,8 +70,10 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
 - **Voix d’Onda** (Réglages → Voix, Orbit ≥ 1.27.0) : Ma matinale, l’heure et
   les jingles sont lus par une voix **française** par défaut, même si la voix
   choisie dans Orbit parle une autre langue. Au choix : la voix d’Orbit, une
-  langue (la voix installée dans cette langue) ou une voix précise ; changer de
-  voix refait les jingles fabriqués. Orbit plus ancien : voix d’Orbit.
+  langue (la voix installée dans cette langue) ou une voix précise, et son
+  locuteur ; une voix différente possible pour Ma matinale, les annonces et
+  les jingles, et pour chaque jingle du Studio. Changer de voix refait les
+  jingles fabriqués. Orbit plus ancien : voix d’Orbit.
 - **Enchaînements** au choix (musique composée, dossier, webradio), **Ma
   matinale**, **magnétoscope**, **écouter plus tard**, minuterie de sommeil,
   reprise, vitesse, saut des silences, volume égalisé, conservation réglable.

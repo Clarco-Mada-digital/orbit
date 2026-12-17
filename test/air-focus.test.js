@@ -288,3 +288,12 @@ test('voix des pauses guidées : français par défaut, voix d’Orbit ou voix p
   const picks = LIB.voicePicks([{ id: 'en_US-amy-low', name: 'amy', lang: 'en' }, { id: 'bad id', lang: 'fr' }, null]);
   assert.deepEqual(picks.map((p) => p.value), ['orbit', 'lang:fr', 'lang:en', 'voice:en_US-amy-low']);
 });
+
+test('voix des pauses guidées : locuteur d’une voix à plusieurs', () => {
+  assert.equal(LIB.normalizeConfig({ voicePick: 'voice:fr_FR-upmc-medium#1' }).voicePick, 'voice:fr_FR-upmc-medium#1');
+  assert.deepEqual(LIB.voiceParams('voice:fr_FR-upmc-medium#1', [{ id: 'fr_FR-upmc-medium', lang: 'fr' }]), { voice: 'fr_FR-upmc-medium#1', lang: 'fr' });
+  assert.deepEqual(LIB.speakerOptions({ speakers: 2, speakerNames: ['jessica', 'pierre'] }).map((o) => o.label), ['Jessica', 'Pierre']);
+  assert.deepEqual(LIB.speakerOptions({ speakers: 2 }).map((o) => o.label), ['Locuteur 1', 'Locuteur 2']);
+  assert.deepEqual(LIB.speakerOptions({ speakers: 1 }), []);
+  assert.deepEqual(LIB.speakerOptions(null), []);
+});

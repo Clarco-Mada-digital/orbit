@@ -252,9 +252,10 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 **Choisir la voix (Orbit ≥ 1.27.0).** Sans rien préciser, `tts.speak` et `tts.render` parlent avec la voix choisie dans Réglages → Lecture vocale — qui peut être dans une autre langue que vos textes. Une app peut donc demander :
 
 - `lang` (`"fr"`, `"en-US"`…) : une voix installée dans cette langue si l’utilisateur en a une (sinon la voix des réglages ; avec la voix du système, la langue lui est transmise) ;
-- `voice` : une voix précise, par l’`id` renvoyé par `tts.voices` (`"modèle#n"` pour un locuteur d’une voix à plusieurs). Absente ou désinstallée, Orbit retombe sur `lang`, puis sur la voix des réglages : jamais d’échec pour une voix manquante.
+- `lang: "auto"` (Orbit ≥ 1.28.0) : Orbit reconnaît la langue du texte (français, anglais, malgache, espagnol, allemand, italien, portugais) — pour un texte écrit par l’utilisateur (note, article…). Langue incertaine : la voix des réglages ;
+- `voice` : une voix précise, par l’`id` renvoyé par `tts.voices` (`"modèle#n"` pour le locuteur n d’une voix à plusieurs, numéroté à partir de 0). Absente ou désinstallée, Orbit retombe sur `lang`, puis sur la voix des réglages : jamais d’échec pour une voix manquante.
 
-`tts.voices` → `{ ok, voices: [{ id, name, lang, langName, country, quality, engine, speakers }], default: { engine, voice, name, lang } }`. Les versions plus anciennes d’Orbit ignorent `lang` et `voice` (voix des réglages) et répondent `unknown-action` à `voices` : proposez alors seulement « Voix d’Orbit ».
+`tts.voices` → `{ ok, voices: [{ id, name, lang, langName, country, quality, engine, speakers, speakerNames }], default: { engine, voice, name, lang } }`. `speakerNames` (Orbit ≥ 1.28.0) : les noms des locuteurs, dans l’ordre de leur numéro ; vide si la voix ne les donne pas. Les versions plus anciennes d’Orbit ignorent `lang` et `voice` (voix des réglages) et répondent `unknown-action` à `voices` : proposez alors seulement « Voix d’Orbit ».
 
 ```js
 const { voices = [] } = await orbit.call('tts', 'voices');

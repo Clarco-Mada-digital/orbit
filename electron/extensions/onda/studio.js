@@ -22,7 +22,7 @@ function toBase64(bytes) {
 // → { ok, file, size, duration, engine } | { ok: false, error, unsupported? }
 export async function renderVoiceFile(spec, text, name) {
   const raw = `${name}-voix`;
-  const said = await call('tts', 'render', { text, name: raw, ...voiceArgs() });
+  const said = await call('tts', 'render', { text, name: raw, ...voiceArgs('jingle', spec.voice) });
   if (!said.ok) {
     const unsupported = /unsupported|inconnu|unknown|not allowed|non autorisé/i.test(String(said.error || ''));
     return { ok: false, error: unsupported ? 'Orbit 1.25.5 ou plus récent est nécessaire pour fabriquer le fichier' : said.error, unsupported };

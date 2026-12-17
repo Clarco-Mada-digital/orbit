@@ -607,7 +607,8 @@
     if (value.indexOf('lang:') === 0) return { lang: value.slice(5) };
     if (value.indexOf('voice:') === 0) {
       var id = value.slice(6);
-      var found = (voices || []).filter(function (v) { return v && v.id === id; })[0];
+      var model = id.split('#')[0];
+      var found = (voices || []).filter(function (v) { return v && v.id === model; })[0];
       var lang = found && /^[a-z]{2,3}$/.test(String(found.lang || '')) ? found.lang : 'fr';
       return { voice: id, lang: lang };
     }
@@ -625,11 +626,25 @@
       var l = String(v.lang || '').toLowerCase();
       if (/^[a-z]{2,3}$/.test(l) && langs.indexOf(l) === -1) langs.push(l);
     });
-    langs.forEach(function (l) { out.push({ value: 'lang:' + l, label: name(l), group: 'Par langue' }); });
+    langs.forEach(function (l) { out.push({ value: 'lang:' + l, label: name(l), group: 'Par langue (la voix installée)' }); });
     list.forEach(function (v) {
       var details = [/^[a-z]{2,3}$/.test(String(v.lang || '')) ? name(v.lang) : '', v.country, v.quality].filter(Boolean).join(' · ');
       out.push({ value: 'voice:' + v.id, label: String(v.name || v.id) + (details ? ' (' + details + ')' : ''), group: 'Voix précise' });
     });
+    return out;
+  }
+
+  // Locuteurs d'une voix à plusieurs : [{ value, label }] (vide sinon), 256
+  // au plus. Noms donnés par Orbit (1.28.0 et plus), sinon « Locuteur n ».
+  function speakerOptions(voice) {
+    var n = Math.min(256, Number(voice && voice.speakers) || 1);
+    if (n < 2) return [];
+    var names = voice && Array.isArray(voice.speakerNames) ? voice.speakerNames : [];
+    var out = [];
+    for (var i = 0; i < n; i += 1) {
+      var name = String(names[i] || '').trim();
+      out.push({ value: i, label: name ? name.charAt(0).toUpperCase() + name.slice(1) : 'Locuteur ' + (i + 1) });
+    }
     return out;
   }
 
@@ -870,5 +885,6 @@
     normalizeVoicePick: normalizeVoicePick,
     voiceParams: voiceParams,
     voicePicks: voicePicks,
+    speakerOptions: speakerOptions,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

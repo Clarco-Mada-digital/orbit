@@ -549,3 +549,29 @@ test('voix d’Onda : français par défaut, voix d’Orbit ou voix précise au 
   assert.equal(L.voiceSignature(v, ctx), L.voiceSignature(v, { ...ctx, voice: 'orbit' }));
   assert.notEqual(L.voiceSignature(v, { ...ctx, voice: 'lang:fr' }), L.voiceSignature(v, { ...ctx, voice: 'lang:mg' }));
 });
+
+test('voix d’Onda : une voix par usage, par jingle, et le locuteur', async () => {
+  const L = await import('../electron/extensions/onda/lib.js');
+  const s = L.normalizeSettings({ voice: { lang: 'fr' }, voiceFor: { announce: { voice: 'mms-mlg', lang: 'mg' }, jingle: 'x', bad: {} } });
+  assert.deepEqual(s.voiceFor, { matinale: null, announce: { voice: 'mms-mlg', lang: 'mg' }, jingle: null });
+  // Usage sans voix propre : la voix d'Onda ; la voix d'un jingle passe avant tout.
+  assert.deepEqual(L.voiceFor(s, 'matinale'), { voice: '', lang: 'fr' });
+  assert.deepEqual(L.voiceFor(s, 'announce'), { voice: 'mms-mlg', lang: 'mg' });
+  assert.deepEqual(L.voiceFor(s, 'jingle', { voice: 'fr_FR-upmc-medium#1', lang: 'fr' }), { voice: 'fr_FR-upmc-medium#1', lang: 'fr' });
+  assert.deepEqual(L.voiceFor(L.normalizeSettings({}), 'jingle'), { voice: '', lang: 'fr' });
+  // Locuteurs : noms d'Orbit, sinon « Locuteur n » ; rien pour une voix à un seul.
+  assert.deepEqual(L.splitVoiceId('fr_FR-upmc-medium#1'), { model: 'fr_FR-upmc-medium', speaker: 1 });
+  assert.deepEqual(L.splitVoiceId('mms-mlg'), { model: 'mms-mlg', speaker: null });
+  assert.deepEqual(L.speakerOptions({ speakers: 2, speakerNames: ['jessica', 'pierre'] }).map((o) => o.label), ['Jessica', 'Pierre']);
+  assert.deepEqual(L.speakerOptions({ speakers: 3 }).map((o) => o.label), ['Locuteur 1', 'Locuteur 2', 'Locuteur 3']);
+  assert.equal(L.speakerOptions({ speakers: 904 }).length, 256);
+  assert.deepEqual(L.speakerOptions({ speakers: 1 }), []);
+  assert.equal(L.voiceChoiceValue({ voice: 'fr_FR-upmc-medium#1' }), 'voice:fr_FR-upmc-medium');
+  // Jingle : sa voix dans la spec ; la changer (ou changer de locuteur) refait le fichier.
+  const spec = L.normalizeVoiceSpec({ text: 'Tu écoutes {station}.', voice: { voice: 'fr_FR-upmc-medium#1', lang: 'fr' } });
+  assert.deepEqual(spec.voice, { voice: 'fr_FR-upmc-medium#1', lang: 'fr' });
+  assert.equal(L.normalizeVoiceSpec({ text: 'x' }).voice, null);
+  const ctx = { day: '', station: 'Onda', userName: '', voice: 'lang:fr' };
+  assert.notEqual(L.voiceSignature(spec, ctx), L.voiceSignature({ ...spec, voice: { voice: 'fr_FR-upmc-medium', lang: 'fr' } }, ctx));
+  assert.equal(L.voiceSignature(spec, ctx), L.voiceSignature(spec, { ...ctx, voice: 'lang:mg' }));
+});

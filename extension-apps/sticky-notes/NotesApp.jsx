@@ -27,7 +27,11 @@ import {
   MoreVertical,
   FolderInput,
   Loader2,
+  Volume2,
+  Square,
 } from 'lucide-react';
+import { call } from '../shared/bridge.js';
+import { speakableText, speechChunks } from './speech.js';
 import { notesCall, useNotesStore } from './notesStore';
 import DocumentEditor from '../../src/components/editor/DocumentEditor';
 
@@ -52,6 +56,10 @@ export default function NotesApp({ onClose }) {
   const [hits, setHits] = useState(null);
   const [current, setCurrent] = useState(null); // { id, text, kind }
   const [status, setStatus] = useState({});
+  // Lecture à voix haute de la note : `speech.current` = la lecture en cours
+  // ({ stopped }), pour l'arrêter entre deux morceaux.
+  const [speaking, setSpeaking] = useState(false);
+  const speech = useRef(null);
   const [trash, setTrash] = useState([]);
   const [menuFor, setMenuFor] = useState(null);
   const [error, setError] = useState('');
@@ -201,6 +209,39 @@ export default function NotesApp({ onClose }) {
     if (scope.kind !== 'trash') return;
     notesCall('trash').then((res) => res.ok && setTrash(res.items));
   }, [scope, lib]);
+
+  const stopSpeaking = useCallback(() => {
+    if (!speech.current) return;
+    speech.current.stopped = true;
+    speech.current = null;
+    setSpeaking(false);
+    call('tts', 'stop');
+  }, []);
+
+  // La note est lue par la voix d'Orbit, dans sa langue (`lang: 'auto'`).
+  const speakNote = async () => {
+    if (speech.current) return stopSpeaking();
+    const chunks = speechChunks(speakableText(liveText.current));
+    if (!chunks.length) return setError('Rien à lire dans cette note.');
+    const run = { stopped: false };
+    speech.current = run;
+    setSpeaking(true);
+    for (const text of chunks) {
+      const res = await call('tts', 'speak', { text, lang: 'auto' });
+      if (run.stopped) return;
+      if (!res.ok) {
+        setError(`Lecture impossible (${res.error || 'erreur'}).`);
+        break;
+      }
+    }
+    if (speech.current === run) {
+      speech.current = null;
+      setSpeaking(false);
+    }
+  };
+
+  // Une autre note, ou l'app fermée : on se tait.
+  useEffect(() => stopSpeaking, [current?.id, stopSpeaking]);
 
   const onChange = (text) => {
     if (!current) return;
@@ -444,6 +485,15 @@ export default function NotesApp({ onClose }) {
                   {currentNote.pinned ? <PinOff size={14} /> : <Pin size={14} />}
                 </button>
               )}
+              <button
+                className={`btn-icon h-7 w-7 ${speaking ? 'text-accent-primary' : ''}`}
+                title={speaking ? 'Arrêter la lecture' : 'Écouter la note (dans sa langue)'}
+                aria-label={speaking ? 'Arrêter la lecture' : 'Écouter la note'}
+                aria-pressed={speaking}
+                onClick={speakNote}
+              >
+                {speaking ? <Square size={13} /> : <Volume2 size={14} />}
+              </button>
               <button className="btn-icon h-7 w-7" title="Mettre à la corbeille" onClick={() => remove(current.id)}>
                 <Trash2 size={14} />
               </button>

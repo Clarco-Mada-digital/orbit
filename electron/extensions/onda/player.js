@@ -18,7 +18,7 @@ import { call } from './host.js';
 import { state, changed, save, voiceArgs } from './store.js';
 import {
   normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, ymd,
-  activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL,
+  activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL, voiceParams,
 } from './lib.js';
 import * as engine from './engine.js';
 import { createMusic } from './music.js';
@@ -273,7 +273,7 @@ async function startPlain(next, { fadeIn = false } = {}) {
   if (next.kind === 'speech') {
     media.pause();
     publish({ playing: true });
-    await call('tts', 'speak', { text: next.text, ...voiceArgs() });
+    await call('tts', 'speak', { text: next.text, ...voiceArgs(next.usage || 'matinale') });
     if (ps.item === next) finishItem(true);
     return;
   }
@@ -535,7 +535,7 @@ export async function playOccurrence(occ, opts = {}) {
 export async function playMatinale(opts = {}) {
   const res = await engine.matinalePlan();
   const names = res.episodes.map((e) => e.show);
-  const items = [{ kind: 'speech', text: matinaleIntro(Date.now(), res.weather, names, res.name), title: 'Ma matinale', occKey: opts.occKey || null }];
+  const items = [{ kind: 'speech', usage: 'matinale', text: matinaleIntro(Date.now(), res.weather, names, res.name), title: 'Ma matinale', occKey: opts.occKey || null }];
   for (const e of res.episodes) {
     if (e.id) items.push({ kind: 'episode', id: e.id, title: e.show, occKey: opts.occKey || null });
     else if (e.stream) items.push({ kind: 'stream', url: e.stream, title: e.show, until: Date.now() + e.minutes * 60000, occKey: opts.occKey || null });
@@ -765,7 +765,7 @@ async function jingleItem(id = '', { antenna: onAir = true } = {}) {
   return { kind: 'voice', def: v.source.voice, title: v.name, showId: v.id, antenna: onAir };
 }
 
-const speechItem = (text, title) => ({ kind: 'speech', text, title, antenna: true });
+const speechItem = (text, title) => ({ kind: 'speech', usage: 'announce', text, title, antenna: true });
 const timeItem = (at = Date.now()) => speechItem(say(antenna().announce.text, at), `Il est ${new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
 const composedItem = (minutes = 5) => ({ kind: 'filler', mode: 'generated', until: Date.now() + minutes * 60000, title: 'Musique composée par Onda', antenna: true });
 
@@ -897,13 +897,14 @@ export function antennaState(n = 6) {
 
 // Essai de l'annonce, depuis les réglages.
 export function sayTimeNow() {
-  return call('tts', 'speak', { text: say(antenna().announce.text), ...voiceArgs() });
+  return call('tts', 'speak', { text: say(antenna().announce.text), ...voiceArgs('announce') });
 }
 
 // Essai de la voix d'Onda, depuis les réglages.
-export function sayHello() {
+// `pref` : une voix à essayer ({ voice, lang }) ; absente, celle d'Onda.
+export function sayHello(pref = null) {
   const name = state.settings.userName;
-  return call('tts', 'speak', { text: `Bonjour${name ? ` ${name}` : ''} ! C’est la voix d’Onda.`, ...voiceArgs() });
+  return call('tts', 'speak', { text: `Bonjour${name ? ` ${name}` : ''} ! C’est la voix d’Onda.`, ...(pref ? voiceParams(pref) : voiceArgs()) });
 }
 
 // Écoute d'un fichier à part (essai du Studio), sans toucher à la lecture.
@@ -945,7 +946,7 @@ async function duckAndSpeak(text) {
   const vol = media.volume;
   try {
     await ramp(media, vol * 0.25, 0.8);
-    await call('tts', 'speak', { text, ...voiceArgs() });
+    await call('tts', 'speak', { text, ...voiceArgs('announce') });
   } finally {
     if (ps.item === item) await ramp(media, vol, 1.5);
     air.ducking = false;

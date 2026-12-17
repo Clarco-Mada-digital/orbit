@@ -196,4 +196,6 @@ test('voix demandée par une app : langue réduite, identifiant de voix contrôl
   for (const bad of ['../piper/x', '/etc/passwd', 'a b', '', '#3', 'x#99999', { a: 1 }]) assert.equal(voiceChoice({ voice: bad }).voice, '', String(bad));
   for (const bad of ['français', 'f', 'fr;rm', 'x'.repeat(50), 42]) assert.equal(voiceChoice({ lang: bad }).lang, '', String(bad));
   assert.deepEqual(voiceChoice(), { lang: '', voice: '' });
+  assert.equal(voiceChoice({ lang: 'auto' }).lang, 'auto');
+  assert.equal(voiceChoice({ lang: 'AUTO' }).lang, 'auto');
 });

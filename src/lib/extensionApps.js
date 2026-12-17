@@ -244,12 +244,14 @@ export function parseRange(header, size) {
 
 // Choix de voix d'une app, validé : `lang` réduit à sa langue (« en-US » →
 // « en »), `voice` au format d'un identifiant de voix (« modèle » ou
-// « modèle#n »). Tout le reste est ignoré.
+// « modèle#n »). `lang: 'auto'` (Orbit ≥ 1.28.0) : Orbit reconnaît la
+// langue du texte. Tout le reste est ignoré.
 export function voiceChoice({ lang, voice } = {}) {
-  const l = /^([a-z]{2,3})(?:[-_][A-Za-z0-9]{2,8})*$/.exec(String(lang || '').trim().slice(0, 35).toLowerCase());
+  const raw = String(lang || '').trim().slice(0, 35).toLowerCase();
+  const l = /^([a-z]{2,3})(?:[-_][A-Za-z0-9]{2,8})*$/.exec(raw);
   const v = String(voice || '').trim();
   return {
-    lang: l ? l[1] : '',
+    lang: raw === 'auto' ? 'auto' : l ? l[1] : '',
     voice: /^[A-Za-z0-9][\w.-]{0,119}(?:#\d{1,4})?$/.test(v) ? v : '',
   };
 }

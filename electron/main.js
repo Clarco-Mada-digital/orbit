@@ -59,7 +59,7 @@ import { createHomeFolderStore, homeImageDataUrl } from './home-folders.js';
 import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
 import { extensionIdFromUrl } from '../src/lib/extensionApps.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { baseLang } from './voice-pick.js';
+import { baseLang, guessTextLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
 import * as tts from './tts.js';
 import * as downloader from './downloader.js';
@@ -2697,6 +2697,7 @@ async function speakText(wc, text, lang = null, voice = '') {
   // Avant de prendre la parole : une lecture lancée entre-temps resterait sinon
   // coupée par celle-ci sans que l'on sache laquelle a gagné.
   const ref = await installedVoiceRef(voice);
+  lang = lang === 'auto' ? guessTextLang(text) || null : lang;
   const entry = beginSpeech({ frame: null, id: 0, timer: null });
   const voiceLang = lang || translatedLangOf(wc);
   const systemLang = voiceLang || (wc ? await pageLangOf(wc) : '');
@@ -2710,7 +2711,10 @@ async function installedVoiceRef(voice) {
   const ref = String(voice || '').slice(0, 130);
   if (!ref) return '';
   try {
-    return (await loadVoices()).modelOf(ref) ? ref : '';
+    const found = (await loadVoices()).modelOf(ref);
+    if (!found) return '';
+    // Un locuteur qui n'existe pas dans ce modèle : le premier.
+    return /#\d+$/.test(ref) && found.speaker >= (Number(found.model.speakers) || 1) ? found.model.id : ref;
   } catch {
     return '';
   }
@@ -2736,6 +2740,9 @@ async function voicesForExtensions() {
       quality: m.quality || '',
       engine: m.engine,
       speakers: Number(m.speakers) || 1,
+      // Noms des locuteurs d'une voix à plusieurs (« jessica », « pierre »…),
+      // dans l'ordre de leur numéro (`id#n`). Vide : « Locuteur n ».
+      speakerNames: Array.isArray(m.speakerNames) ? m.speakerNames.slice(0, 256).map((n) => String(n).slice(0, 60)) : [],
     })),
     default: {
       engine: isLocalVoice() ? 'local' : ttsPrefs.engine,
@@ -2751,6 +2758,7 @@ async function voicesForExtensions() {
 // extensions (jingles, messages…). → { success, error?, hint? }
 async function renderSpeechFile(text, file, lang = '', voice = '') {
   const { pcmToWav } = tts;
+  if (lang === 'auto') lang = guessTextLang(text);
   const forcedRef = await installedVoiceRef(voice);
   if (forcedRef || isLocalVoice()) {
     try {

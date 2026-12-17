@@ -756,16 +756,18 @@
     const hint = ui.view.querySelector('#af-voice-pick-hint');
     if (!select) return;
     const picks = LIB.voicePicks(orbitVoices.list, langName);
-    if (!picks.some((p) => p.value === cfg.voicePick)) {
-      picks.push({ value: cfg.voicePick, label: `${cfg.voicePick.replace(/^(voice|lang):/, '')} (plus installée)`, group: 'Voix précise' });
+    // « voice:modèle#n » : le modèle ici, le locuteur dans la liste d'à côté.
+    const [pickModel, pickSpeaker = '0'] = cfg.voicePick.split('#');
+    if (!picks.some((p) => p.value === pickModel)) {
+      picks.push({ value: pickModel, label: `${pickModel.replace(/^(voice|lang):/, '')} (plus installée)`, group: 'Voix précise' });
     }
     select.textContent = '';
     const groups = new Map();
     for (const p of picks) {
       const option = document.createElement('option');
       option.value = p.value;
-      option.textContent = p.value.startsWith('lang:') ? `${p.label} — la voix installée dans cette langue` : p.label;
-      option.selected = p.value === cfg.voicePick;
+      option.textContent = p.label;
+      option.selected = p.value === pickModel;
       if (!p.group) {
         select.append(option);
         continue;
@@ -779,6 +781,20 @@
       groups.get(p.group).append(option);
     }
     select.disabled = orbitVoices.state === 'loading';
+    const speakerSelect = ui.view.querySelector('#af-voice-speaker');
+    if (speakerSelect) {
+      const voice = pickModel.startsWith('voice:') ? orbitVoices.list.find((v) => v.id === pickModel.slice(6)) : null;
+      const speakers = LIB.speakerOptions(voice);
+      speakerSelect.textContent = '';
+      for (const sp of speakers) {
+        const option = document.createElement('option');
+        option.value = String(sp.value);
+        option.textContent = sp.label;
+        option.selected = String(sp.value) === pickSpeaker;
+        speakerSelect.append(option);
+      }
+      speakerSelect.hidden = !speakers.length;
+    }
     if (hint) {
       hint.textContent = orbitVoices.state === 'error'
         ? (orbitVoices.error === 'unknown-action' ? 'Mettez Orbit à jour (1.27.0 ou plus) pour choisir la voix.' : 'Voix d’Orbit introuvables.')
@@ -1261,6 +1277,7 @@
             </div>
             <div class="select-row" style="max-width:55%">
               <select id="af-voice-pick" aria-label="Voix des pauses guidées"></select>
+              <select id="af-voice-speaker" aria-label="Locuteur" hidden></select>
               <button class="btn" id="af-voice-try" title="Écouter">▶</button>
             </div>
           </div>` : ''}
@@ -1357,6 +1374,12 @@ ${renderOrbitSettings()}
       fillVoicePick();
       ui.view.querySelector('#af-voice-pick').addEventListener('change', (event) => {
         cfg.voicePick = LIB.normalizeVoicePick(event.target.value);
+        saveConfig();
+        fillVoicePick();
+      });
+      ui.view.querySelector('#af-voice-speaker').addEventListener('change', (event) => {
+        const model = cfg.voicePick.split('#')[0];
+        cfg.voicePick = LIB.normalizeVoicePick(Number(event.target.value) ? `${model}#${event.target.value}` : model);
         saveConfig();
       });
       ui.view.querySelector('#af-voice-try')?.addEventListener('click', () => speak('Inspirez… et expirez doucement.'));

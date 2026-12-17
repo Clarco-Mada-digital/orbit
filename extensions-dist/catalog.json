@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T15:40:58.476Z",
+  "generatedAt": "2026-12-17T16:16:16.161Z",
   "extensions": [
     {
       "file": "air-focus.zip",
       "name": "Air Focus",
-      "version": "3.1.0",
+      "version": "3.2.0",
       "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musique de ton dossier, respiration, méditations, étirements, jauge d'énergie et statistiques locales. Tout son code est dans l'extension.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 76026,
-      "sha256": "4b43df29f2e26fa99219eca58ca87990e1e12338f8134481880e307c57abb926"
+      "size": 76560,
+      "sha256": "1457365ebe0f225f7692b45735839ee2d8230f092738a84c6961e39ef1c387ce"
     },
     {
       "file": "color-picker.zip",
@@ -49,13 +49,13 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "2.9.0",
+      "version": "2.10.0",
       "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale, émission de remplacement, et une antenne : musique en continu selon tes rotations, jingles et heure annoncée.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 131076,
-      "sha256": "a26a42b3aba535fa2ca7b8bfb504a37b689e16cc26d7d8218dec7f47377dbe2c"
+      "size": 132917,
+      "sha256": "1eb1153507729081eff62c6e62495b96071eaa655b3ed2b49e0fd28c8ffa5b42"
     },
     {
       "file": "orbit-api.zip",
@@ -115,15 +115,15 @@
     {
       "file": "sticky-notes.zip",
       "name": "Notes",
-      "version": "2.0.2",
+      "version": "2.1.0",
       "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
       "nativeApp": null,
       "formerNames": [
         "Sticky Notes"
       ],
       "minOrbitVersion": "1.25.0",
-      "size": 3322849,
-      "sha256": "dacdd05b0341c7061b0c2df6aebd1c725b52c734fb80187f2f96c6162ee6d9bd"
+      "size": 3323863,
+      "sha256": "1791d3f46b539dd335dedd299ed7c47b24c232635bf51f762cc22b1d151725d3"
     },
     {
       "file": "text-snippets.zip",

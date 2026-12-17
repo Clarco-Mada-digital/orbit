@@ -8,6 +8,27 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.28.0] — 2026-12-17
+
+### Ajouté
+- Extensions : `lang: "auto"` pour la lecture vocale — Orbit reconnaît la
+  langue du texte (français, anglais, malgache, espagnol, allemand, italien,
+  portugais) et prend la voix installée dans cette langue ; langue
+  incertaine : la voix des réglages. `tts.voices` donne aussi le nom des
+  locuteurs d'une voix à plusieurs (« Jessica », « Pierre »…).
+- Notes 2.1.0 : bouton « Écouter la note », lue dans sa langue (une note en
+  malgache par la voix malgache, même si la voix d'Orbit est française).
+  Le Markdown, le code et les adresses ne sont pas lus ; une note longue est
+  lue en entier.
+- Onda 2.10.0 : une voix par usage (Ma matinale, annonces de l'antenne,
+  jingles), une voix propre à chaque jingle du Studio, et le choix du
+  locuteur ; un bouton pour écouter chaque voix.
+- Air Focus 3.2.0 : choix du locuteur pour les pauses guidées.
+
+### Corrigé
+- Extensions : un locuteur qui n'existe pas dans une voix est remplacé par
+  le premier au lieu de faire échouer la synthèse.
+
 ## [1.27.0] — 2026-12-17
 
 ### Ajouté

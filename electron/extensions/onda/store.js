@@ -4,7 +4,7 @@
 // l'extension quand on la désinstalle.
 // ---------------------------------------------------------------------------
 import { call } from './host.js';
-import { normalizeShow, normalizeSettings, emptyMemory, voiceParams } from './lib.js';
+import { normalizeShow, normalizeSettings, emptyMemory, voiceParams, voiceFor } from './lib.js';
 
 export const MAX_SHOWS = 80;
 export const MAX_EPISODES = 400;
@@ -31,7 +31,9 @@ export const subscribe = (fn) => {
 };
 
 // Voix d'Onda → paramètres de l'outil `tts` d'Orbit (`lang`, `voice`).
-export const voiceArgs = () => voiceParams(state.settings.voice);
+// `usage` : 'matinale', 'announce', 'jingle' (voix propre à l'usage, si
+// choisie) ; `own` : la voix d'une source « Voix ».
+export const voiceArgs = (usage = '', own = null) => voiceParams(usage ? voiceFor(state.settings, usage, own) : state.settings.voice);
 
 let saveTimer = null;
 export function save() {
