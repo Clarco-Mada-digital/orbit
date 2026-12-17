@@ -244,10 +244,22 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 | `folders` | `pick` (choix de l’utilisateur), `list`, `url`, `grants`, `forget` — lecture seule, liens symboliques sortants refusés |
 | `dialog` | `openText`, `saveText` |
 | `notify` | `show` — un clic ouvre l’app et lui renvoie `{ type: 'notification', tag }` |
-| `tts` | `speak` (voix d’Orbit, attend la fin), `render` (texte → fichier WAV avec la voix choisie dans Orbit, sans couper la lecture en cours — Orbit ≥ 1.25.5), `stop` |
+| `tts` | `speak` (voix d’Orbit, attend la fin), `render` (texte → fichier WAV avec la voix choisie dans Orbit, sans couper la lecture en cours — Orbit ≥ 1.25.5), `stop`, `voices` (voix installées et voix par défaut d’Orbit — Orbit ≥ 1.27.0). `speak` et `render` acceptent `lang` et `voice` (voir plus bas) |
 | `focus` | `state`, `stop`, `publish` (une app fournit l’état de concentration — Air Focus) ; événement `{ type: 'focus' }` |
 | `dnd` | `get` / `set` (« Ne pas déranger » d’Orbit), `dim` (mode concentration : la barre latérale s’estompe) |
 | `overlay` | autorise la **surface flottante** (`orbit.app.overlay`) : une page transparente sur toute la fenêtre, qui ne prend la souris que sur ses zones déclarées (60 % de la fenêtre au plus) |
+
+**Choisir la voix (Orbit ≥ 1.27.0).** Sans rien préciser, `tts.speak` et `tts.render` parlent avec la voix choisie dans Réglages → Lecture vocale — qui peut être dans une autre langue que vos textes. Une app peut donc demander :
+
+- `lang` (`"fr"`, `"en-US"`…) : une voix installée dans cette langue si l’utilisateur en a une (sinon la voix des réglages ; avec la voix du système, la langue lui est transmise) ;
+- `voice` : une voix précise, par l’`id` renvoyé par `tts.voices` (`"modèle#n"` pour un locuteur d’une voix à plusieurs). Absente ou désinstallée, Orbit retombe sur `lang`, puis sur la voix des réglages : jamais d’échec pour une voix manquante.
+
+`tts.voices` → `{ ok, voices: [{ id, name, lang, langName, country, quality, engine, speakers }], default: { engine, voice, name, lang } }`. Les versions plus anciennes d’Orbit ignorent `lang` et `voice` (voix des réglages) et répondent `unknown-action` à `voices` : proposez alors seulement « Voix d’Orbit ».
+
+```js
+const { voices = [] } = await orbit.call('tts', 'voices');
+await orbit.call('tts', 'speak', { text: 'Bonjour !', lang: 'fr', voice: settings.voice });
+```
 
 Pour `files.download`, `mode: 'video'` demande un fichier vidéo quand `via: 'media'` ; le mode audio reste la valeur par défaut. `files.url` accepte `kind: 'video'` pour servir le fichier avec son type vidéo. Les appels `media` et les téléchargements yt-dlp peuvent utiliser la session Orbit si « Utiliser ma session » est actif ; Orbit ne transmet que les cookies du domaine demandé.
 

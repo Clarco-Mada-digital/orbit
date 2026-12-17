@@ -274,3 +274,17 @@ test('surface Air Focus : le mixage agit sur le lecteur en cours (même objet de
   assert.doesNotMatch(src, /(?<!const )\bcfg\s*=\s*sanitize\(/);
   assert.match(src, /const cfg = sanitize\(null\)/);
 });
+
+test('voix des pauses guidées : français par défaut, voix d’Orbit ou voix précise', () => {
+  assert.equal(LIB.normalizeConfig({}).voicePick, 'lang:fr');
+  assert.equal(LIB.normalizeConfig({ voicePick: 'orbit' }).voicePick, 'orbit');
+  assert.equal(LIB.normalizeConfig({ voicePick: 'voice:../x' }).voicePick, 'lang:fr');
+  assert.equal(LIB.normalizeConfig({ voicePick: '<img>' }).voicePick, 'lang:fr');
+  assert.deepEqual(LIB.voiceParams('orbit'), {});
+  assert.deepEqual(LIB.voiceParams('lang:mg'), { lang: 'mg' });
+  // Voix précise : sa langue en secours (si elle a été désinstallée).
+  assert.deepEqual(LIB.voiceParams('voice:mms-mlg', [{ id: 'mms-mlg', lang: 'mg' }]), { voice: 'mms-mlg', lang: 'mg' });
+  assert.deepEqual(LIB.voiceParams('voice:inconnue', []), { voice: 'inconnue', lang: 'fr' });
+  const picks = LIB.voicePicks([{ id: 'en_US-amy-low', name: 'amy', lang: 'en' }, { id: 'bad id', lang: 'fr' }, null]);
+  assert.deepEqual(picks.map((p) => p.value), ['orbit', 'lang:fr', 'lang:en', 'voice:en_US-amy-low']);
+});

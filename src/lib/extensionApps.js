@@ -242,6 +242,18 @@ export function parseRange(header, size) {
   return { start, end };
 }
 
+// Choix de voix d'une app, validé : `lang` réduit à sa langue (« en-US » →
+// « en »), `voice` au format d'un identifiant de voix (« modèle » ou
+// « modèle#n »). Tout le reste est ignoré.
+export function voiceChoice({ lang, voice } = {}) {
+  const l = /^([a-z]{2,3})(?:[-_][A-Za-z0-9]{2,8})*$/.exec(String(lang || '').trim().slice(0, 35).toLowerCase());
+  const v = String(voice || '').trim();
+  return {
+    lang: l ? l[1] : '',
+    voice: /^[A-Za-z0-9][\w.-]{0,119}(?:#\d{1,4})?$/.test(v) ? v : '',
+  };
+}
+
 export const AUDIO_TYPES = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg',
   opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', webm: 'audio/webm',

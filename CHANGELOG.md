@@ -8,6 +8,26 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.27.0] — 2026-12-17
+
+### Ajouté
+- Extensions : une extension peut choisir sa voix, sans toucher aux réglages
+  d'Orbit. L'outil `tts` accepte `lang` (une voix installée dans cette
+  langue) et `voice` (une voix précise), et `tts.voices` donne les voix
+  installées et la voix par défaut. Une voix absente ne fait jamais échouer
+  la lecture : Orbit retombe sur la langue, puis sur sa propre voix. Ouvert à
+  toutes les extensions (voir le guide des extensions).
+- Onda 2.9.0 : Réglages → Voix. Ma matinale, l'heure et les jingles sont lus
+  en français par défaut, même quand la voix d'Orbit parle une autre langue.
+  Au choix : la voix d'Orbit, une langue ou une voix précise ; changer de voix
+  refait les jingles fabriqués.
+- Air Focus 3.1.0 : choix de la voix des pauses guidées (français par
+  défaut), avec un bouton pour l'écouter.
+
+### Corrigé
+- Extensions : la langue demandée pour un fichier voix (`tts.render`) se
+  perdait en route ; elle est maintenant appliquée.
+
 ## [1.26.1] — 2026-12-17
 
 ### Corrigé

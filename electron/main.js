@@ -856,8 +856,9 @@ const extensionApps = createExtensionApps({
   getMainWindow: () => mainWindow,
   sendToUi,
   keepNotificationAlive: (n) => keepNotificationAlive(n),
-  speak: (text) => speakText(null, text),
-  renderSpeech: (text, file) => renderSpeechFile(text, file),
+  speak: (text, { lang = '', voice = '' } = {}) => speakText(null, text, lang || null, voice),
+  renderSpeech: (text, file, lang = '', voice = '') => renderSpeechFile(text, file, lang, voice),
+  listVoices: () => voicesForExtensions(),
   isSpeaking: () => speakingNow(),
   stopSpeaking: () => stopSpeaking(),
   focusState: () => ({ ...airFocusState }),
@@ -2689,21 +2690,71 @@ function pipeAudioToUi(channel, payload) {
 // français, site malgache déclaré « fr »…) et ne dit rien de la sélection —
 // une voix malgache choisie était remplacée par une voix française. Elle sert
 // seulement à choisir la langue de la voix du système, en dernier recours.
-async function speakText(wc, text, lang = null) {
+//
+// `voice` : une voix locale installée précise (extensions) ; ignorée si elle
+// n'est pas installée.
+async function speakText(wc, text, lang = null, voice = '') {
+  // Avant de prendre la parole : une lecture lancée entre-temps resterait sinon
+  // coupée par celle-ci sans que l'on sache laquelle a gagné.
+  const ref = await installedVoiceRef(voice);
   const entry = beginSpeech({ frame: null, id: 0, timer: null });
   const voiceLang = lang || translatedLangOf(wc);
   const systemLang = voiceLang || (wc ? await pageLangOf(wc) : '');
-  return runSpeech(entry, text, ttsPrefs.rate, wc, voiceLang, systemLang);
+  return runSpeech(entry, text, ttsPrefs.rate, wc, voiceLang, systemLang, ref);
+}
+
+// Une voix locale demandée par son identifiant (« modèle » ou « modèle#n ») :
+// l'identifiant si elle est installée, sinon ''. Ne charge le module des voix
+// que si l'on en demande une.
+async function installedVoiceRef(voice) {
+  const ref = String(voice || '').slice(0, 130);
+  if (!ref) return '';
+  try {
+    return (await loadVoices()).modelOf(ref) ? ref : '';
+  } catch {
+    return '';
+  }
+}
+
+// Voix offertes aux extensions (outil `tts.voices`) : les voix locales
+// installées, sans leurs chemins, et la voix par défaut d'Orbit.
+async function voicesForExtensions() {
+  let installed = [];
+  try {
+    installed = (await loadVoices()).installedModels();
+  } catch (err) {
+    console.error('[orbit] voix locales indisponibles:', err.message);
+  }
+  const info = pageVoiceInfo();
+  return {
+    voices: installed.map((m) => ({
+      id: m.id,
+      name: m.name || m.id,
+      lang: m.lang || '',
+      langName: m.langNative || m.langName || '',
+      country: m.country || '',
+      quality: m.quality || '',
+      engine: m.engine,
+      speakers: Number(m.speakers) || 1,
+    })),
+    default: {
+      engine: isLocalVoice() ? 'local' : ttsPrefs.engine,
+      voice: isLocalVoice() ? ttsPrefs.voiceId : '',
+      name: info.name,
+      lang: baseLang(info.lang) || '',
+    },
+  };
 }
 
 // Un texte → un fichier WAV, avec le moteur et la voix choisis dans Réglages →
 // Lecture vocale ; sans couper ce qui est en train d'être lu. Pour les
 // extensions (jingles, messages…). → { success, error?, hint? }
-async function renderSpeechFile(text, file, lang = '') {
+async function renderSpeechFile(text, file, lang = '', voice = '') {
   const { pcmToWav } = tts;
-  if (isLocalVoice()) {
+  const forcedRef = await installedVoiceRef(voice);
+  if (forcedRef || isLocalVoice()) {
     try {
-      const { voices, ref } = await localVoiceFor(lang);
+      const { voices, ref } = forcedRef ? { voices: await loadVoices(), ref: forcedRef } : await localVoiceFor(lang);
       const { pcm, sampleRate } = await voices.synthesizeToPcm(text, { ref, rate: ttsPrefs.rate });
       fs.writeFileSync(file, pcmToWav(pcm, sampleRate));
       return { success: true, engine: voices.modelOf(ref)?.model.engine || 'piper' };
@@ -2857,11 +2908,14 @@ function playbackTracker(entry) {
 // du système (repli).
 // `textLang` choisit la voix locale (voir speakText) ; `systemLang`, la
 // langue de la voix du système si l'on doit s'y replier.
-async function runSpeech(entry, text, rate, wc = null, textLang = '', systemLang = textLang) {
-  if (isLocalVoice()) {
+// `forcedRef` : une voix locale installée précise, demandée par une extension
+// (outil `tts`, paramètre `voice`) ; elle passe avant le moteur des réglages.
+async function runSpeech(entry, text, rate, wc = null, textLang = '', systemLang = textLang, forcedRef = '') {
+  if (forcedRef || isLocalVoice()) {
     try {
-      // Une voix installée dans la langue du texte, sinon celle des réglages.
-      const { voices, ref } = await localVoiceFor(textLang);
+      // La voix demandée, sinon une voix installée dans la langue du texte,
+      // sinon celle des réglages.
+      const { voices, ref } = forcedRef ? { voices: await loadVoices(), ref: forcedRef } : await localVoiceFor(textLang);
       const res = await voices.speak(text, { ref, rate, ...playbackTracker(entry) });
       if (res?.success) return res;
       if (wc) {

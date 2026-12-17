@@ -515,6 +515,11 @@
     reminderEnabled: true,
     reminderMinutes: 60,
     voice: true,
+    // Voix qui lit les consignes, dans Orbit (1.27.0 et plus) : 'orbit' = la
+    // voix choisie dans Orbit ; 'lang:fr' = une voix installée dans cette
+    // langue ; 'voice:<id>' = une voix précise. Les consignes sont en
+    // français : une voix française par défaut, quelle que soit celle d'Orbit.
+    voicePick: 'lang:fr',
     reduceMotion: false,
     miniPlayer: true,
     masterVolume: 0.7,
@@ -588,6 +593,46 @@
     return { right: Math.round(clamp(right, 0, 10000)), bottom: Math.round(clamp(bottom, 0, 10000)) };
   }
 
+  var VOICE_PICK = /^(orbit|lang:[a-z]{2,3}|voice:[A-Za-z0-9][\w.-]{0,119}(#\d{1,4})?)$/;
+  function normalizeVoicePick(raw) {
+    var value = String(raw || '');
+    return VOICE_PICK.test(value) ? value : DEFAULTS.voicePick;
+  }
+
+  // Paramètres de l'outil `tts` d'Orbit pour ce choix ({} : voix d'Orbit).
+  // `voices` (facultatif, de `tts.voices`) : la langue d'une voix précise,
+  // en secours si elle a été désinstallée.
+  function voiceParams(pick, voices) {
+    var value = normalizeVoicePick(pick);
+    if (value.indexOf('lang:') === 0) return { lang: value.slice(5) };
+    if (value.indexOf('voice:') === 0) {
+      var id = value.slice(6);
+      var found = (voices || []).filter(function (v) { return v && v.id === id; })[0];
+      var lang = found && /^[a-z]{2,3}$/.test(String(found.lang || '')) ? found.lang : 'fr';
+      return { voice: id, lang: lang };
+    }
+    return {};
+  }
+
+  // Choix proposés : [{ value, label, group }] — la voix d'Orbit, une entrée
+  // par langue installée (le français toujours), puis chaque voix.
+  function voicePicks(voices, langName) {
+    var name = typeof langName === 'function' ? langName : function (l) { return l; };
+    var list = (Array.isArray(voices) ? voices : []).filter(function (v) { return v && typeof v.id === 'string' && VOICE_PICK.test('voice:' + v.id); });
+    var out = [{ value: 'orbit', label: 'Voix choisie dans Orbit', group: '' }];
+    var langs = ['fr'];
+    list.forEach(function (v) {
+      var l = String(v.lang || '').toLowerCase();
+      if (/^[a-z]{2,3}$/.test(l) && langs.indexOf(l) === -1) langs.push(l);
+    });
+    langs.forEach(function (l) { out.push({ value: 'lang:' + l, label: name(l), group: 'Par langue' }); });
+    list.forEach(function (v) {
+      var details = [/^[a-z]{2,3}$/.test(String(v.lang || '')) ? name(v.lang) : '', v.country, v.quality].filter(Boolean).join(' · ');
+      out.push({ value: 'voice:' + v.id, label: String(v.name || v.id) + (details ? ' (' + details + ')' : ''), group: 'Voix précise' });
+    });
+    return out;
+  }
+
   function normalizeConfig(raw) {
     var source = raw && typeof raw === 'object' ? raw : {};
     var levels = source.levels && typeof source.levels === 'object' ? source.levels : {};
@@ -600,6 +645,7 @@
       reminderEnabled: source.reminderEnabled !== false,
       reminderMinutes: reminder,
       voice: source.voice !== false,
+      voicePick: normalizeVoicePick(source.voicePick),
       reduceMotion: source.reduceMotion === true,
       miniPlayer: source.miniPlayer !== false,
       // Position du mini-lecteur déplacé : distance aux bords droit et bas.
@@ -821,5 +867,8 @@
     carrierHz: carrierHz,
     voiceChord: voiceChord,
     composeSegment: composeSegment,
+    normalizeVoicePick: normalizeVoicePick,
+    voiceParams: voiceParams,
+    voicePicks: voicePicks,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

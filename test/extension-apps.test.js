@@ -184,3 +184,16 @@ test('fichiers écrits par une app : audio seulement, nom sûr ; PCM → WAV', a
   assert.equal(wav.readUInt32LE(40), 8);
   assert.equal(wav.readUInt32LE(4), 44);
 });
+
+test('voix demandée par une app : langue réduite, identifiant de voix contrôlé', async () => {
+  const { voiceChoice } = await import('../src/lib/extensionApps.js');
+  assert.deepEqual(voiceChoice({ lang: 'fr' }), { lang: 'fr', voice: '' });
+  assert.deepEqual(voiceChoice({ lang: 'en-US' }), { lang: 'en', voice: '' });
+  assert.deepEqual(voiceChoice({ lang: 'mlg' }), { lang: 'mlg', voice: '' });
+  assert.deepEqual(voiceChoice({ voice: 'fr_FR-upmc-medium' }), { lang: '', voice: 'fr_FR-upmc-medium' });
+  assert.equal(voiceChoice({ voice: 'en_US-libritts_r-medium#12' }).voice, 'en_US-libritts_r-medium#12');
+  // Chemins, injections, valeurs absurdes : ignorés (voix des réglages).
+  for (const bad of ['../piper/x', '/etc/passwd', 'a b', '', '#3', 'x#99999', { a: 1 }]) assert.equal(voiceChoice({ voice: bad }).voice, '', String(bad));
+  for (const bad of ['français', 'f', 'fr;rm', 'x'.repeat(50), 42]) assert.equal(voiceChoice({ lang: bad }).lang, '', String(bad));
+  assert.deepEqual(voiceChoice(), { lang: '', voice: '' });
+});

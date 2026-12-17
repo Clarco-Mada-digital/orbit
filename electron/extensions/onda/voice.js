@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 import { call } from './host.js';
 import { createMusic } from './music.js';
+import { voiceArgs } from './store.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -86,7 +87,7 @@ export function performVoiceJingle(def, text, { volume = 0.8 } = {}) {
     await wait((def.pre || 0) * 1000);
     if (stopped) return;
     bed?.setVolume(volume * 0.18);
-    await call('tts', 'speak', { text });
+    await call('tts', 'speak', { text, ...voiceArgs() });
     if (stopped) return;
     bed?.setVolume(volume * 0.55);
     const end = def.fxEnd ? playFx(def.fxEnd, volume) : null;

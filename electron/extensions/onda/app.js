@@ -932,6 +932,7 @@ function sourceList(category, emptyText) {
 // recherche qui ne garde que les lignes qui correspondent.
 const SETTINGS_SECTIONS = [
   ['you', 'sun', 'Toi', '#f59e0b'],
+  ['voice', 'volume', 'Voix', '#6366f1'],
   ['clock', 'clock', 'Horloge', '#0ea5e9'],
   ['play', 'play', 'Lecture', '#10b981'],
   ['between', 'music', 'Entre deux émissions', '#a78bfa'],
@@ -972,6 +973,74 @@ function ondaFolderRow() {
     }, icon('folder'), 'Ouvrir le dossier'));
 }
 
+// Voix installées dans Orbit (outil `tts.voices`, Orbit 1.27.0 et plus),
+// demandées une fois (puis sur « Actualiser la liste »).
+let ondaVoices = null; // null | { loading } | { voices, default } | { error }
+
+function loadOndaVoices(force = false) {
+  if (ondaVoices && !force) return;
+  ondaVoices = { loading: true };
+  call('tts', 'voices').then((r) => {
+    ondaVoices = r.ok ? { voices: r.voices || [], default: r.default || null } : { error: r.error || 'indisponible' };
+    render();
+  });
+}
+
+let langNames = null;
+function langName(code) {
+  try {
+    langNames ||= new Intl.DisplayNames(['fr'], { type: 'language' });
+    const n = langNames.of(code);
+    return n && n !== code ? n.charAt(0).toUpperCase() + n.slice(1) : code;
+  } catch {
+    return code;
+  }
+}
+
+function voiceRows(save) {
+  loadOndaVoices();
+  const v = ondaVoices || {};
+  const current = state.settings.voice;
+  const choices = L.voiceChoices(v.voices || [], langName);
+  const value = L.voiceChoiceValue(current);
+  // Une voix enregistrée qui n'est plus installée reste affichée (Orbit
+  // retombe sur sa langue, puis sur sa propre voix).
+  if (!choices.some((c) => c.value === value)) {
+    choices.push({ value, label: current.voice ? `${current.voice} (plus installée)` : langName(current.lang), group: current.voice ? 'Voix précise' : 'Par langue', pref: current });
+  }
+  const groups = [];
+  for (const c of choices) {
+    const g = groups.find((x) => x.name === (c.group || ''));
+    if (g) g.items.push(c);
+    else groups.push({ name: c.group || '', items: [c] });
+  }
+  const option = (c) => h('option', { value: c.value, selected: c.value === value }, c.label);
+  const orbitName = v.default?.name ? ` (${v.default.name.replace(/^Orbit — /, '')})` : '';
+  const hint = v.loading
+    ? 'Recherche des voix d’Orbit…'
+    : v.error
+      ? (v.error === 'unknown-action' ? 'Mets Orbit à jour (1.27.0 ou plus) pour choisir la voix d’Onda ; en attendant, c’est la voix choisie dans Orbit.' : `Voix d’Orbit introuvables (${v.error}).`)
+      : (v.voices || []).length
+        ? `Ma matinale, l’heure et les jingles. « Voix choisie dans Orbit »${orbitName} suit Réglages d’Orbit → Lecture vocale, quelle qu’en soit la langue.`
+        : 'Aucune voix installée dans Orbit (Réglages → Lecture vocale) : la langue choisie est demandée à la voix du système.';
+  return [
+    row('Voix d’Onda', hint,
+      h('select', {
+        class: 'input',
+        disabled: Boolean(v.loading),
+        'aria-label': 'Voix d’Onda',
+        onchange: (e) => {
+          const c = choices.find((x) => x.value === e.target.value);
+          if (c) save({ voice: c.pref });
+        },
+      }, groups.map((g) => (g.name ? h('optgroup', { label: g.name }, g.items.map(option)) : g.items.map(option))))),
+    row('Essayer', '',
+      h('div', { class: 'row' },
+        h('button', { class: 'btn sm', onclick: () => player.sayHello() }, icon('volume'), 'Écouter'),
+        h('button', { class: 'btn sm', title: 'Après avoir installé une voix dans Orbit', onclick: () => loadOndaVoices(true) }, icon('refresh'), 'Actualiser la liste'))),
+  ];
+}
+
 function settingsView() {
   const s = state.settings;
   const save = (patch) => {
@@ -989,9 +1058,10 @@ function settingsView() {
 
   const body = {
     you: [
-      row('Ton prénom', '« Bonsoir Léa » à l’accueil, et dit par la voix d’Orbit dans Ma matinale.',
+      row('Ton prénom', '« Bonsoir Léa » à l’accueil, et dit par la voix d’Onda dans Ma matinale.',
         h('input', { class: 'input', value: s.userName, placeholder: 'Ton prénom', onchange: (e) => save({ userName: e.target.value }) })),
     ],
+    voice: voiceRows(save),
     clock: [
       row('Préparer les épisodes', 'Combien de temps avant le passage Onda télécharge l’épisode.',
         select(s.prefetchMinutes, [[15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant'], [180, '3 h avant'], [720, '12 h avant'], [1440, 'la veille']], (v) => save({ prefetchMinutes: Number(v) }))),
@@ -1021,7 +1091,7 @@ function settingsView() {
       s.jingleBefore ? row('Sources « Jingle »', '', null, sourceList('jingle', 'Aucune source « Jingle » pour l’instant.')) : null,
     ],
     matinale: [
-      row('Activer Ma matinale', 'La date, la météo, puis tes émissions — lues par la voix d’Orbit.', sw(m.enabled, (v) => setM({ enabled: v }), 'Activer Ma matinale')),
+      row('Activer Ma matinale', 'La date, la météo, puis tes émissions — lues par la voix d’Onda (Réglages → Voix).', sw(m.enabled, (v) => setM({ enabled: v }), 'Activer Ma matinale')),
       ...(m.enabled ? [
         row('Heure', '', h('input', { class: 'input', type: 'time', value: m.at, onchange: (e) => setM({ at: e.target.value }) })),
         row('Jours', '', null, dayChips(m.days, (d) => setM({ days: d }))),
@@ -1341,7 +1411,7 @@ function voiceFields(src) {
     v.bed ? h('div', { class: 'cols' }, range('bedLevel', 'Volume du fond'), range('duck', 'Fond pendant la voix', 'La musique baisse sous la voix, puis remonte.')) : null,
     h('div', { class: 'row wrap', style: { marginTop: '6px' } },
       h('button', { class: 'btn primary sm', disabled: voiceTry.busy || !v.text.trim(), onclick: trial }, icon(voiceTry.busy ? 'loader' : 'play', voiceTry.busy ? 'spin' : ''), voiceTry.busy ? 'Fabrication…' : 'Fabriquer et écouter'),
-      h('span', { class: `small ${voiceTry.msg && !/^Fabriqué/.test(voiceTry.msg) ? 'err' : 'muted'}` }, voiceTry.msg || 'Avec la voix choisie dans Orbit (Réglages → Lecture vocale) ; Piper donne le plus beau résultat.'),
+      h('span', { class: `small ${voiceTry.msg && !/^Fabriqué/.test(voiceTry.msg) ? 'err' : 'muted'}` }, voiceTry.msg || 'Avec la voix d’Onda (Réglages → Voix) ; une voix Piper donne le plus beau résultat.'),
     ),
   );
 }

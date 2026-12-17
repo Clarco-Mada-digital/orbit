@@ -725,11 +725,74 @@
     setTimeout(() => node.remove(), duration);
   }
 
+  // Voix installées dans Orbit (outil `tts.voices`, Orbit 1.27.0 et plus).
+  const orbitVoices = { list: [], state: 'idle', error: '' };
+  function loadOrbitVoices(force) {
+    if (!ORBIT?.voices || (orbitVoices.state !== 'idle' && !force)) return;
+    orbitVoices.state = 'loading';
+    ORBIT.voices().then((res) => {
+      orbitVoices.state = res?.ok ? 'ready' : 'error';
+      orbitVoices.error = res?.ok ? '' : String(res?.error || '');
+      orbitVoices.list = res?.ok && Array.isArray(res.voices) ? res.voices : [];
+      fillVoicePick();
+    });
+  }
+
+  let langNames = null;
+  function langName(code) {
+    try {
+      langNames = langNames || new Intl.DisplayNames(['fr'], { type: 'language' });
+      const n = langNames.of(code);
+      return n && n !== code ? n.charAt(0).toUpperCase() + n.slice(1) : code;
+    } catch {
+      return code;
+    }
+  }
+
+  // Liste des voix : construite élément par élément (textContent) — les noms
+  // viennent des catalogues de voix, jamais injectés en HTML.
+  function fillVoicePick() {
+    const select = ui.view.querySelector('#af-voice-pick');
+    const hint = ui.view.querySelector('#af-voice-pick-hint');
+    if (!select) return;
+    const picks = LIB.voicePicks(orbitVoices.list, langName);
+    if (!picks.some((p) => p.value === cfg.voicePick)) {
+      picks.push({ value: cfg.voicePick, label: `${cfg.voicePick.replace(/^(voice|lang):/, '')} (plus installée)`, group: 'Voix précise' });
+    }
+    select.textContent = '';
+    const groups = new Map();
+    for (const p of picks) {
+      const option = document.createElement('option');
+      option.value = p.value;
+      option.textContent = p.value.startsWith('lang:') ? `${p.label} — la voix installée dans cette langue` : p.label;
+      option.selected = p.value === cfg.voicePick;
+      if (!p.group) {
+        select.append(option);
+        continue;
+      }
+      if (!groups.has(p.group)) {
+        const g = document.createElement('optgroup');
+        g.label = p.group;
+        groups.set(p.group, g);
+        select.append(g);
+      }
+      groups.get(p.group).append(option);
+    }
+    select.disabled = orbitVoices.state === 'loading';
+    if (hint) {
+      hint.textContent = orbitVoices.state === 'error'
+        ? (orbitVoices.error === 'unknown-action' ? 'Mettez Orbit à jour (1.27.0 ou plus) pour choisir la voix.' : 'Voix d’Orbit introuvables.')
+        : orbitVoices.list.length
+          ? 'Les consignes sont en français. « Voix choisie dans Orbit » suit Réglages → Lecture vocale.'
+          : 'Aucune voix installée dans Orbit : la langue est demandée à la voix du système.';
+    }
+  }
+
   function speak(text) {
     if (!cfg.voice || !text) return;
     // Dans Orbit : sa propre lecture vocale (la voix choisie dans Réglages →
     // Lecture vocale) — speechSynthesis reste muet sous Linux.
-    if (ORBIT) return ORBIT.speak(text);
+    if (ORBIT) return ORBIT.speak(text, LIB.voiceParams(cfg.voicePick, orbitVoices.list));
     try {
       if (!window.speechSynthesis) return;
       window.speechSynthesis.cancel();
@@ -1187,10 +1250,20 @@
           <div class="setting">
             <div class="setting-text">
               <div class="setting-name">Voix des pauses guidées</div>
-              <div class="setting-hint">Lit les consignes à voix haute (voix du système).</div>
+              <div class="setting-hint">${ORBIT ? 'Lit les consignes à voix haute.' : 'Lit les consignes à voix haute (voix du système).'}</div>
             </div>
             <label class="switch"><input type="checkbox" id="af-voice" ${cfg.voice ? 'checked' : ''}><span></span></label>
           </div>
+          ${ORBIT && cfg.voice ? `<div class="setting">
+            <div class="setting-text">
+              <div class="setting-name">Voix</div>
+              <div class="setting-hint" id="af-voice-pick-hint">Recherche des voix d’Orbit…</div>
+            </div>
+            <div class="select-row" style="max-width:55%">
+              <select id="af-voice-pick" aria-label="Voix des pauses guidées"></select>
+              <button class="btn" id="af-voice-try" title="Écouter">▶</button>
+            </div>
+          </div>` : ''}
         </div>
       </div>
 
@@ -1277,7 +1350,17 @@ ${renderOrbitSettings()}
       cfg.voice = event.target.checked;
       if (!cfg.voice) stopVoice();
       saveConfig();
+      renderView();
     });
+    if (ui.view.querySelector('#af-voice-pick')) {
+      loadOrbitVoices();
+      fillVoicePick();
+      ui.view.querySelector('#af-voice-pick').addEventListener('change', (event) => {
+        cfg.voicePick = LIB.normalizeVoicePick(event.target.value);
+        saveConfig();
+      });
+      ui.view.querySelector('#af-voice-try')?.addEventListener('click', () => speak('Inspirez… et expirez doucement.'));
+    }
     ui.view.querySelector('#af-mini')?.addEventListener('change', (event) => {
       cfg.miniPlayer = event.target.checked;
       saveConfig();

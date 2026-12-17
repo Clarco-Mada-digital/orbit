@@ -39,6 +39,7 @@ import {
   AUDIO_TYPES,
   VIDEO_TYPES,
   writableName,
+  voiceChoice,
   MAX_WRITE_BYTES,
   AUDIO_FILE,
   audioExtFrom,
@@ -71,9 +72,12 @@ export function createExtensionApps({
   getMainWindow,
   sendToUi,
   keepNotificationAlive = () => {},
+  // (text, { lang, voice }) → { success }. `lang`/`voice` : facultatifs.
   speak = async () => ({ success: false }),
-  // Texte → fichier WAV (voix d'Orbit) : (text, file, lang) → { success }.
+  // Texte → fichier WAV (voix d'Orbit) : (text, file, lang, voice) → { success }.
   renderSpeech = null,
+  // Voix installées et voix par défaut : () → { voices: [...], default: {...} }.
+  listVoices = async () => ({ voices: [], default: null }),
   isSpeaking = () => false,
   stopSpeaking = () => {},
   focusState = () => ({ playing: false }),
@@ -878,11 +882,24 @@ export function createExtensionApps({
       },
     },
 
+    // Lecture vocale d'Orbit. Sans `voice` ni `lang`, c'est la voix choisie
+    // dans Réglages → Lecture vocale. `lang` (« fr », « en-US »…) : une voix
+    // installée dans cette langue si elle existe. `voice` (identifiant donné
+    // par `tts.voices`) : cette voix précise si elle est installée — sinon on
+    // retombe sur `lang`, puis sur la voix des réglages. Jamais d'échec à
+    // cause d'une voix absente.
     tts: {
-      async speak(_entry, { text } = {}) {
+      async voices() {
+        try {
+          return { ok: true, ...(await listVoices()) };
+        } catch (err) {
+          return { ok: false, error: String(err?.message || err) };
+        }
+      },
+      async speak(_entry, { text, lang, voice } = {}) {
         const value = String(text || '').trim().slice(0, 5000);
         if (!value) return { ok: false, error: 'empty' };
-        const res = await speak(value);
+        const res = await speak(value, voiceChoice({ lang, voice }));
         if (res && res.success === false) return { ok: false, error: res.error || 'tts-failed' };
         // Fin RÉELLE de la voix : l'interface joue encore après la synthèse.
         const started = Date.now();
@@ -902,7 +919,7 @@ export function createExtensionApps({
       },
       // Un texte → un fichier WAV dans le dossier de l'app (jingle, message…),
       // avec la voix choisie dans Orbit. → { ok, file, size, engine }
-      async render(entry, { text, name, lang } = {}) {
+      async render(entry, { text, name, lang, voice } = {}) {
         const value = String(text || '').trim().slice(0, 5000);
         if (!value) return { ok: false, error: 'empty' };
         if (!renderSpeech) return { ok: false, error: 'unsupported' };
@@ -910,7 +927,8 @@ export function createExtensionApps({
         if (!fileName) return { ok: false, error: 'nom de fichier invalide' };
         fs.mkdirSync(filesDir(entry.app.id), { recursive: true });
         const target = ownFile(entry.app.id, fileName);
-        const res = await renderSpeech(value, target, /^[a-z]{2}$/.test(String(lang || '')) ? lang : 'fr');
+        const choice = voiceChoice({ lang, voice });
+        const res = await renderSpeech(value, target, choice.lang || 'fr', choice.voice);
         if (!res?.success || !fs.existsSync(target)) {
           fs.rmSync(target, { force: true });
           return { ok: false, error: res?.hint || res?.error || 'synthèse impossible' };

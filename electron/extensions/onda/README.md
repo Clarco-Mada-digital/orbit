@@ -56,7 +56,7 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
   un jingle avant si on veut et un texte libre (`{heure}`, `{nom}`, `{jour}`).
   **Studio voix** (idée du Studio d’Ondaria) : une source « Voix (TTS) »
   (catégorie Jingle, ou Autre pour un message) — un texte (`{station}`,
-  `{nom}`, `{jour}`, `{date}`, `{demain}`, `{heure}`) dit par la voix d’Orbit,
+  `{nom}`, `{jour}`, `{date}`, `{demain}`, `{heure}`) dit par la voix d’Onda,
   posé sur un fond musical et des effets (souffle, signature, carillon, ding)
   composés par Onda, volumes et temps réglables, sept modèles. Onda en
   fabrique un **vrai fichier** (Orbit ≥ 1.25.5 : `tts.render` puis mixage
@@ -67,6 +67,11 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
   automatique au début des plages (éteinte à la main, elle attend la plage
   suivante) ; commandes « allumer / éteindre l’antenne » pour la palette et les
   automatisations d’Orbit.
+- **Voix d’Onda** (Réglages → Voix, Orbit ≥ 1.27.0) : Ma matinale, l’heure et
+  les jingles sont lus par une voix **française** par défaut, même si la voix
+  choisie dans Orbit parle une autre langue. Au choix : la voix d’Orbit, une
+  langue (la voix installée dans cette langue) ou une voix précise ; changer de
+  voix refait les jingles fabriqués. Orbit plus ancien : voix d’Orbit.
 - **Enchaînements** au choix (musique composée, dossier, webradio), **Ma
   matinale**, **magnétoscope**, **écouter plus tard**, minuterie de sommeil,
   reprise, vitesse, saut des silences, volume égalisé, conservation réglable.

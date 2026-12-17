@@ -101,7 +101,7 @@ les statistiques du panneau.
 
 Dans Orbit, `content.js` reçoit `globalThis.AirFocusOrbit` : stockage
 (localStorage d'Orbit, une seule copie), activité du système (la jauge
-compte aussi le travail fait dans les apps), voix d'Orbit pour les consignes.
+compte aussi le travail fait dans les apps), voix d'Orbit pour les consignes — en français par défaut, ou la voix choisie dans les réglages d'Air Focus (Orbit ≥ 1.27.0).
 Au premier lancement, les réglages et statistiques laissés par la version 1
 dans chaque app (un `chrome.storage` par partition) sont repris : la copie qui
 a le plus servi (`legacy.html`, page vide, sert à les relire).

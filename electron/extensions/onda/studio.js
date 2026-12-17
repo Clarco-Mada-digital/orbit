@@ -9,6 +9,7 @@ import { call } from './host.js';
 import { renderBed } from './music.js';
 import { FX } from './voice.js';
 import { encodeWav } from './lib.js';
+import { voiceArgs } from './store.js';
 
 const RATE = 44100;
 
@@ -21,7 +22,7 @@ function toBase64(bytes) {
 // → { ok, file, size, duration, engine } | { ok: false, error, unsupported? }
 export async function renderVoiceFile(spec, text, name) {
   const raw = `${name}-voix`;
-  const said = await call('tts', 'render', { text, name: raw, lang: 'fr' });
+  const said = await call('tts', 'render', { text, name: raw, ...voiceArgs() });
   if (!said.ok) {
     const unsupported = /unsupported|inconnu|unknown|not allowed|non autorisé/i.test(String(said.error || ''));
     return { ok: false, error: unsupported ? 'Orbit 1.25.5 ou plus récent est nécessaire pour fabriquer le fichier' : said.error, unsupported };

@@ -17,7 +17,7 @@ import {
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
-  voiceSignature, announceText,
+  voiceSignature, announceText, voiceChoiceValue,
 } from './lib.js';
 import { renderVoiceFile } from './studio.js';
 
@@ -43,8 +43,6 @@ export const allShows = () => {
 };
 export const showById = (id) => allShows().find((s) => s.id === id) || null;
 export const episodeById = (id) => state.episodes.find((e) => e.id === id) || null;
-export const isFetching = (key) => jobs.has(key);
-export const isRecording = (key) => recordings.has(key);
 export const hasFfmpeg = () => tools.ffmpeg;
 export const focusState = () => focus;
 
@@ -521,7 +519,7 @@ async function poolOptions(category, sources, ids, avoid) {
 // ── Voix fabriquées (Studio) ─────────────────────────────────────────────────
 const voiceJobs = new Map(); // showId → Promise
 export const voiceError = (id) => state.checks[`voice:${id}`]?.reason || '';
-const voiceContext = () => ({ day: ymd(new Date()), station: state.settings.antenna.station, userName: state.settings.userName });
+const voiceContext = () => ({ day: ymd(new Date()), station: state.settings.antenna.station, userName: state.settings.userName, voice: voiceChoiceValue(state.settings.voice) });
 export const voiceText = (spec) => announceText(spec.text, Date.now(), state.settings.userName, state.settings.antenna.station);
 export const voiceReady = (show) => state.episodes.find((e) => e.showId === show.id && e.status === 'ready' && e.key === voiceSignature(show.source.voice, voiceContext())) || null;
 export const isMakingVoice = (id) => voiceJobs.has(id);
@@ -1072,6 +1070,8 @@ export async function start() {
   migrateMusicFolder();
   detectMissed();
   tick();
+  // Un seul minuteur, même si le démarrage est relancé.
+  clearInterval(timer);
   timer = setInterval(tick, TICK);
 }
 
@@ -1090,4 +1090,3 @@ export function onHostEvent(ev) {
   }
 }
 
-export const stopEngine = () => clearInterval(timer);

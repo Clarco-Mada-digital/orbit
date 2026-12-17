@@ -15,9 +15,9 @@
 // n'est jamais obligatoire.
 // ---------------------------------------------------------------------------
 import { call } from './host.js';
-import { state, changed, save } from './store.js';
+import { state, changed, save, voiceArgs } from './store.js';
 import {
-  normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, classifyUrl, ymd,
+  normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, ymd,
   activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL,
 } from './lib.js';
 import * as engine from './engine.js';
@@ -273,7 +273,7 @@ async function startPlain(next, { fadeIn = false } = {}) {
   if (next.kind === 'speech') {
     media.pause();
     publish({ playing: true });
-    await call('tts', 'speak', { text: next.text });
+    await call('tts', 'speak', { text: next.text, ...voiceArgs() });
     if (ps.item === next) finishItem(true);
     return;
   }
@@ -683,13 +683,6 @@ function startItem(next, opts) {
   return startPlain(next, opts);
 }
 
-// Lire une adresse tout de suite (assistant : « mets France Inter »).
-export function playUrl(url, title) {
-  ps.queue = [];
-  return startItem({ kind: 'stream', url, title: title || url, until: null });
-}
-export const isStreamUrl = (url) => classifyUrl(url) === 'stream';
-
 // ── Touches média ────────────────────────────────────────────────────────────
 function updateMediaSession() {
   const media = navigator.mediaSession;
@@ -904,7 +897,13 @@ export function antennaState(n = 6) {
 
 // Essai de l'annonce, depuis les réglages.
 export function sayTimeNow() {
-  return call('tts', 'speak', { text: say(antenna().announce.text) });
+  return call('tts', 'speak', { text: say(antenna().announce.text), ...voiceArgs() });
+}
+
+// Essai de la voix d'Onda, depuis les réglages.
+export function sayHello() {
+  const name = state.settings.userName;
+  return call('tts', 'speak', { text: `Bonjour${name ? ` ${name}` : ''} ! C’est la voix d’Onda.`, ...voiceArgs() });
 }
 
 // Écoute d'un fichier à part (essai du Studio), sans toucher à la lecture.
@@ -946,7 +945,7 @@ async function duckAndSpeak(text) {
   const vol = media.volume;
   try {
     await ramp(media, vol * 0.25, 0.8);
-    await call('tts', 'speak', { text });
+    await call('tts', 'speak', { text, ...voiceArgs() });
   } finally {
     if (ps.item === item) await ramp(media, vol, 1.5);
     air.ducking = false;

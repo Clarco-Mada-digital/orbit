@@ -522,3 +522,30 @@ test('calendrier : durée arrondie, colonnes des passages qui se chevauchent', (
   assert.equal(by.a.lanes, 2);
   assert.equal(by.d.lanes, 1);
 });
+
+test('voix d’Onda : français par défaut, voix d’Orbit ou voix précise au choix', async () => {
+  const L = await import('../electron/extensions/onda/lib.js');
+  // Avant Onda 2.9 (rien d'enregistré) : une voix française, quelle que soit celle d'Orbit.
+  assert.deepEqual(L.normalizeSettings({}).voice, { voice: '', lang: 'fr' });
+  assert.deepEqual(L.voiceParams(L.normalizeSettings({}).voice), { lang: 'fr' });
+  // « Voix choisie dans Orbit » : aucun paramètre, Orbit décide.
+  assert.deepEqual(L.voiceParams({ voice: '', lang: '' }), {});
+  assert.deepEqual(L.voiceParams({ voice: 'mg_MG-x#2', lang: 'mg' }), { voice: 'mg_MG-x#2', lang: 'mg' });
+  assert.deepEqual(L.normalizeVoicePref({ voice: '../x', lang: 'Français' }), { voice: '', lang: '' });
+  const voices = [
+    { id: 'fr_FR-upmc-medium', name: 'upmc', lang: 'fr', country: 'France', quality: 'medium' },
+    { id: 'mms-mlg', name: 'MMS mlg', lang: 'mg' },
+    { bad: true },
+  ];
+  const choices = L.voiceChoices(voices, (l) => l.toUpperCase());
+  assert.deepEqual(choices.map((c) => c.value), ['orbit', 'lang:fr', 'lang:mg', 'voice:fr_FR-upmc-medium', 'voice:mms-mlg']);
+  assert.deepEqual(choices.find((c) => c.value === 'voice:mms-mlg').pref, { voice: 'mms-mlg', lang: 'mg' });
+  // Sans voix installée, le français reste proposé (voix du système).
+  assert.deepEqual(L.voiceChoices([]).map((c) => c.value), ['orbit', 'lang:fr']);
+  for (const c of choices) assert.equal(L.voiceChoiceValue(c.pref), c.value);
+  // Jingles fabriqués : refaits si la voix change ; inchangés avec la voix d'Orbit.
+  const v = L.normalizeVoiceSpec({ text: 'Tu écoutes {station}.' });
+  const ctx = { day: '2026-12-09', station: 'Onda', userName: '' };
+  assert.equal(L.voiceSignature(v, ctx), L.voiceSignature(v, { ...ctx, voice: 'orbit' }));
+  assert.notEqual(L.voiceSignature(v, { ...ctx, voice: 'lang:fr' }), L.voiceSignature(v, { ...ctx, voice: 'lang:mg' }));
+});

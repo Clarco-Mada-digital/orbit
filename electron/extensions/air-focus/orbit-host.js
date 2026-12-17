@@ -456,7 +456,11 @@ async function onCommand(ev) {
   globalThis.AirFocusOrbit = {
     storage,
     idleSeconds: () => idle,
-    speak: (text) => call('tts', 'speak', { text: String(text).slice(0, 2000) }),
+    // `choice` : { lang, voice } (voir LIB.voiceParams) ; un Orbit plus
+    // ancien l'ignore et lit avec sa propre voix.
+    speak: (text, choice = {}) => call('tts', 'speak', { ...choice, text: String(text).slice(0, 2000) }),
+    // Voix installées dans Orbit (1.27.0 et plus) → { ok, voices, default }.
+    voices: () => call('tts', 'voices'),
     stopVoice: () => call('tts', 'stop'),
     attach(api) {
       panel = api;
