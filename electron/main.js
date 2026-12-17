@@ -2680,18 +2680,26 @@ function pipeAudioToUi(channel, payload) {
 
 // Lecture d'un texte par Orbit (sélection, page, mode lecture, aperçu).
 // `wc` : la page à prévenir d'un moteur manquant (toast), ou null.
-// `lang` : langue du texte quand on la connaît (page traduite, langue
-// déclarée par la page) — elle choisit la voix. Sinon, celle de la page `wc`.
+// `lang` : langue du texte quand on la connaît vraiment.
+//
+// La voix choisie dans les réglages est TOUJOURS celle qui lit, sauf si l'on
+// sait de façon sûre que le texte est dans une autre langue : `lang` donné, ou
+// page traduite par Orbit. La langue que la page DÉCLARE (<html lang>) ne
+// change pas de voix : elle est souvent fausse (gabarit en « en » pour un site
+// français, site malgache déclaré « fr »…) et ne dit rien de la sélection —
+// une voix malgache choisie était remplacée par une voix française. Elle sert
+// seulement à choisir la langue de la voix du système, en dernier recours.
 async function speakText(wc, text, lang = null) {
   const entry = beginSpeech({ frame: null, id: 0, timer: null });
-  const textLang = lang || (wc ? await pageLangOf(wc) : '');
-  return runSpeech(entry, text, ttsPrefs.rate, wc, textLang);
+  const voiceLang = lang || translatedLangOf(wc);
+  const systemLang = voiceLang || (wc ? await pageLangOf(wc) : '');
+  return runSpeech(entry, text, ttsPrefs.rate, wc, voiceLang, systemLang);
 }
 
 // Un texte → un fichier WAV, avec le moteur et la voix choisis dans Réglages →
 // Lecture vocale ; sans couper ce qui est en train d'être lu. Pour les
 // extensions (jingles, messages…). → { success, error?, hint? }
-async function renderSpeechFile(text, file, lang = 'fr') {
+async function renderSpeechFile(text, file, lang = '') {
   const { pcmToWav } = tts;
   if (isLocalVoice()) {
     try {
@@ -2715,6 +2723,12 @@ async function renderSpeechFile(text, file, lang = 'fr') {
   }
   const res = await tts.renderToFile(text, file, { lang: baseLang(lang) || 'fr', rate: ttsPrefs.rate });
   return res.success ? { ...res, engine: 'system' } : res;
+}
+
+// Langue cible si Orbit a traduit la page (sûre), sinon ''.
+function translatedLangOf(wc) {
+  if (!wc || wc.isDestroyed()) return '';
+  return pageTranslations.get(wc.id)?.target || '';
 }
 
 // Langue de ce que la page AFFICHE : la langue cible si on l'a traduite,
@@ -2841,7 +2855,9 @@ function playbackTracker(entry) {
 
 // Choix du moteur : Piper ou MMS si choisis et disponibles, sinon le moteur
 // du système (repli).
-async function runSpeech(entry, text, rate, wc = null, textLang = '') {
+// `textLang` choisit la voix locale (voir speakText) ; `systemLang`, la
+// langue de la voix du système si l'on doit s'y replier.
+async function runSpeech(entry, text, rate, wc = null, textLang = '', systemLang = textLang) {
   if (isLocalVoice()) {
     try {
       // Une voix installée dans la langue du texte, sinon celle des réglages.
@@ -2874,7 +2890,7 @@ async function runSpeech(entry, text, rate, wc = null, textLang = '') {
   if (speech !== entry) return { success: false, error: 'interrupted' };
   const res = tts.speak(text, {
     rate,
-    lang: baseLang(textLang) || pageVoiceInfo().lang.slice(0, 2),
+    lang: baseLang(systemLang) || pageVoiceInfo().lang.slice(0, 2),
     onEnd: () => endSpeech('end', entry),
   });
   if (!res.success) {

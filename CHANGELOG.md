@@ -8,6 +8,17 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.26.1] — 2026-12-17
+
+### Corrigé
+- Lecture vocale : la voix choisie lit toujours. Orbit la remplaçait par une
+  autre voix installée « dans la langue de la page », d'après la langue que
+  la page déclare — souvent fausse (site malgache déclaré en français, site
+  français déclaré en anglais) : une voix malgache cédait la place à une voix
+  française. Seule une page traduite par Orbit, ou un site qui précise la
+  langue de sa phrase, change encore de voix. Les sons des extensions (Onda)
+  gardent aussi la voix choisie.
+
 ## [1.26.0] — 2026-12-16
 
 ### Ajouté
