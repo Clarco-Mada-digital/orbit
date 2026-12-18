@@ -9,6 +9,7 @@ import * as L from './lib.js';
 import * as engine from './engine.js';
 import * as player from './player.js';
 import { h, icon, svg, toast, confirmBox } from './ui.js';
+import { videoSizer } from './videoSize.js';
 import { FX, BEDS } from './voice.js';
 import { calendarView, isBusy as calendarBusy } from './calendar.js';
 
@@ -94,6 +95,33 @@ function moment(now) {
 }
 
 let tab = 'today';
+const narrow = matchMedia('(max-width: 760px)');
+let compactMenu = null;
+try {
+  const saved = localStorage.getItem('onda-compact-menu');
+  if (saved !== null) compactMenu = saved === '1';
+} catch { /* stockage indisponible */ }
+
+function layoutMenu() {
+  const shell = document.querySelector('.shell');
+  if (!shell) return;
+  const compact = compactMenu ?? narrow.matches;
+  shell.classList.toggle('icons-only', compact);
+  const toggle = shell.querySelector('.rail-toggle');
+  toggle.title = compact ? 'Développer le menu' : 'Réduire le menu';
+  toggle.setAttribute('aria-label', toggle.title);
+  toggle.setAttribute('aria-expanded', String(!compact));
+  updateVideoDock();
+}
+narrow.addEventListener('change', layoutMenu);
+
+function toggleMenu() {
+  compactMenu = !document.querySelector('.shell').classList.contains('icons-only');
+  try { localStorage.setItem('onda-compact-menu', compactMenu ? '1' : '0'); } catch { /* session courante */ }
+  // Ajuster la grille en place pour conserver les saisies et la lecture.
+  layoutMenu();
+}
+
 let draft = null; // émission en cours d'édition
 let draftPreview = null;
 let renderQueued = false;
@@ -114,7 +142,7 @@ function render() {
   );
   const main = app.querySelector('.main');
   if (main && !draft) main.scrollTop = keepScroll;
-  updateVideoDock();
+  layoutMenu();
 }
 
 // Les changements arrivent par rafales (progression, état) : un rendu par image.
@@ -143,12 +171,13 @@ function rail() {
   const disk = engine.diskBytes();
   const max = state.settings.maxDiskMb * 1048576;
   const item = (id, label, ic, count) =>
-    h('button', { class: `nav ${tab === id ? 'on' : ''}`, onclick: () => go(id), title: label, 'aria-current': tab === id ? 'page' : null }, h('span', { class: 'nav-ic' }, icon(ic)), h('span', { class: 'label' }, label), count ? h('span', { class: 'count' }, count) : null);
-  return h('aside', { class: 'rail' },
+    h('button', { class: `nav ${tab === id ? 'on' : ''}`, onclick: () => go(id), title: count ? `${label} · ${count}` : label, 'aria-label': label, 'aria-current': tab === id ? 'page' : null }, h('span', { class: 'nav-ic' }, icon(ic)), h('span', { class: 'label' }, label), count ? h('span', { class: 'count' }, count) : null);
+  return h('aside', { class: 'rail', 'aria-label': 'Menu Onda' },
     h('div', { class: 'brand' },
       h('img', { src: 'icon128.png', alt: '' }),
       h('div', { class: 'grow' }, h('b', {}, 'Onda'), h('small', {}, 'Tes émissions, à l’heure')),
-      h('button', { class: 'icon-btn', title: 'Fermer Onda (la lecture continue)', onclick: () => call('app', 'close') }, icon('x')),
+      h('button', { class: 'icon-btn rail-toggle', onclick: toggleMenu }, icon('panel')),
+      h('button', { class: 'icon-btn rail-close', title: 'Fermer Onda (la lecture continue)', onclick: () => call('app', 'close') }, icon('x')),
     ),
     item('today', 'Aujourd’hui', 'sun'),
     item('antenna', 'Antenne', 'live', player.ps.antennaOn ? '●' : null),
@@ -1599,7 +1628,7 @@ function playerBar() {
       icon('volume'),
       h('input', { type: 'range', class: 'vol', min: 0, max: 100, value: Math.round(s.volume * 100), oninput: (e) => player.setVolume(Number(e.target.value) / 100) }),
       isVideo ? h('div', { class: 'video-modes', role: 'group', 'aria-label': 'Affichage de la vidéo' },
-        [['theater', 'theater', 'Cinéma'], ['pip', 'pip', 'Vignette déplaçable'], ['hidden', 'eyeOff', 'Masquer l’image (son seul)']].map(([mode, ic, label]) =>
+        [['theater', 'theater', 'Cinéma'], ['pip', 'pip', 'Vignette déplaçable et redimensionnable'], ['hidden', 'eyeOff', 'Masquer l’image (son seul)']].map(([mode, ic, label]) =>
           h('button', { class: `icon-btn ${s.videoMode === mode ? 'on' : ''}`, title: label, 'aria-label': label, 'aria-pressed': s.videoMode === mode ? 'true' : 'false', onclick: () => setVideoMode(mode) }, icon(ic)))) : null,
       h('button', { class: 'icon-btn', title: 'Arrêter', onclick: () => player.stop() }, icon('stop')),
     ),
@@ -1655,7 +1684,8 @@ function videoDock() {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   document.body.append(el);
-  dock = { el, title, modeBtn };
+  const width = videoSizer(el, 'onda-pip-width', updateVideoDock);
+  dock = { el, title, modeBtn, width };
   return dock;
 }
 
@@ -1684,7 +1714,7 @@ function updateVideoDock() {
     Object.assign(d.el.style, { left: `${railRight}px`, top: '0px', right: '0px', bottom: `${playerH}px`, width: '', height: '' });
   } else {
     const pos = state.settings.videoPos;
-    const w = Math.min(420, Math.max(240, Math.round(innerWidth * 0.28)));
+    const w = d.width(Math.min(420, Math.max(240, Math.round(innerWidth * 0.28))));
     const hgt = Math.round((w * 9) / 16);
     const right = Math.min(pos ? pos.right : 20, Math.max(0, innerWidth - w));
     const bottom = Math.min(pos ? pos.bottom : playerH + 20, Math.max(0, innerHeight - hgt));
@@ -1858,7 +1888,7 @@ async function boot() {
   setInterval(schedule, 30_000);
   // Fermeture : la position de lecture est gardée.
   addEventListener('keydown', (e) => {
-    if (e.target.closest('input, textarea, select')) return;
+    if (e.target.closest('input, textarea, select, .rail button')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       player.togglePause();

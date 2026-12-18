@@ -1,0 +1,32 @@
+.video-size {
+  display: none;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  color: white;
+  background: #0f172aa6;
+  border: 1px solid #ffffff40;
+  border-radius: 8px;
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: .65;
+}
+.video-size::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: repeating-linear-gradient(135deg, transparent 0 2px, currentColor 2px 3.5px);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.has-pic .video-size, .video-dock.pip:not(:fullscreen) .video-size { display: grid; }
+.video-dock .video-size:is(:hover, :focus-visible, :active),
+#mini .video-size:is(:hover, :focus-visible, :active) {
+  opacity: 1;
+  background: #0369a1;
+}
+.video-dock.pip:not(:fullscreen) .vd-bar { padding-left: 40px; }

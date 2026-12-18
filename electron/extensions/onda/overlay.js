@@ -1,3 +1,4 @@
+import { videoSizer } from './videoSize.js';
 // Surface flottante autonome : Orbit ne reçoit que les zones cliquables.
 const mini = document.getElementById('mini');
 const title = document.getElementById('title');
@@ -48,14 +49,20 @@ function applyCollapsed() {
   collapseBtn.title = collapsed ? 'Développer le lecteur' : 'Réduire le lecteur';
 }
 
+const pictureWidth = videoSizer(mini, 'onda-mini-width', () => {
+  place();
+  hits();
+}, (active) => {
+  pressed = active;
+  hits();
+});
+
 function place() {
-  if (!pos || !Number.isFinite(pos.right) || !Number.isFinite(pos.bottom)) {
-    mini.style.right = '16px';
-    mini.style.bottom = '16px';
-    return;
-  }
-  mini.style.right = `${Math.max(0, Math.min(pos.right, Math.max(0, innerWidth - mini.offsetWidth)))}px`;
-  mini.style.bottom = `${Math.max(0, Math.min(pos.bottom, Math.max(0, innerHeight - mini.offsetHeight)))}px`;
+  mini.style.width = mini.classList.contains('has-pic') ? `${pictureWidth(320, true)}px` : '';
+  const right = Number.isFinite(pos?.right) ? pos.right : 16;
+  const bottom = Number.isFinite(pos?.bottom) ? pos.bottom : 16;
+  mini.style.right = `${Math.max(0, Math.min(right, innerWidth - mini.offsetWidth))}px`;
+  mini.style.bottom = `${Math.max(0, Math.min(bottom, innerHeight - mini.offsetHeight))}px`;
 }
 
 // Chromium zoome par origine : si la page Onda est zoomée (Ctrl+molette…),
@@ -151,7 +158,7 @@ function end(e) {
   const { moved, onPic } = drag;
   drag = null;
   // Simple clic sur l'image (sans la déplacer) : on ouvre Onda.
-  if (!moved && onPic) call('open');
+  if (e.type === 'pointerup' && !moved && onPic) call('open');
   pressed = false;
   mini.classList.remove('dragging');
   try { mini.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ }
@@ -162,6 +169,7 @@ function end(e) {
 }
 mini.addEventListener('pointerup', end);
 mini.addEventListener('pointercancel', end);
+mini.addEventListener('lostpointercapture', end);
 
 mini.addEventListener('dblclick', (e) => {
   if (e.target.closest('button')) return;

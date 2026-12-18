@@ -13,6 +13,8 @@ On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance 
 joue à l’heure. Les fichiers ne sont gardés que le temps choisi. Pour écouter
 en continu, comme une radio, on allume l’**antenne** (facultative).
 
+- **Menu latéral** — le bouton près du logo bascule entre les icônes seules
+  et les libellés. Survole une icône pour lire son nom. Onda garde ton choix.
 - **Sources** : plusieurs liens par émission (YouTube, Facebook, SoundCloud,
   Mixcloud, Vimeo… via yt-dlp, fichiers audio, flux RSS), podcast, dossier de
   l’ordinateur (lu sur place), radio en direct.
@@ -22,7 +24,11 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
   place que l’audio. À l’écoute, trois affichages : **Cinéma** (la zone de
   contenu, plein écran possible), **Vignette** (petite fenêtre déplaçable,
   place gardée) ou **image masquée** (son seul). Onda fermée, le mini-lecteur
-  garde l’image (muette, calée sur le son) ; un bouton la masque.
+  garde l’image (muette, calée sur le son). Un bouton la masque.
+  Dans les deux lecteurs, tire la poignée en haut à gauche pour ajuster la
+  taille ou utilise les flèches du clavier quand la poignée a le focus.
+  Double-clique sur la poignée pour rétablir la taille par défaut. Onda garde
+  séparément la taille de la vignette et celle du mini-lecteur.
 - **Choix de l’épisode** (repris d’Ondaria) : le nouveau, le plus récent, par
   date (dans le titre, avec décalage pour les rediffusions), dans l’ordre (n°
   d’épisode), au hasard sans répétition, le plus ancien, alphabétique, toujours

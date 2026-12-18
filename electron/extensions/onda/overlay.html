@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><title>Onda</title><style>
+<html lang="fr"><head><meta charset="utf-8"><title>Onda</title><link rel="stylesheet" href="videoSize.css"><style>
 html,body { margin:0; background:transparent; overflow:hidden; font:13px system-ui; }
 #mini { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; width:max-content; max-width:min(360px,90vw); color:#f1f5f9; background:#182337; border:1px solid #52647c; border-radius:18px; box-shadow:0 6px 22px #0007; cursor:grab; user-select:none; touch-action:none; overflow:hidden; }
 #mini[hidden], #pic[hidden] { display:none; }
 #mini.dragging { cursor:grabbing; }
-#mini.has-pic { width:min(320px,90vw); border-radius:14px; }
+#mini.has-pic { box-sizing:border-box; max-width:none; border-radius:14px; }
 #pic { display:block; width:100%; aspect-ratio:16/9; background:#000; object-fit:contain; cursor:pointer; }
+#mini.has-pic #title { min-width:0; }
+#mini.has-pic #row { gap:3px; }
 #row { display:flex; align-items:center; gap:6px; padding:6px 8px; min-width:0; }
 #mini.collapsed #title, #mini.collapsed #next, #mini.collapsed #open, #mini.collapsed #stop, #mini.collapsed #pictoggle { display:none; }
 #title { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:60px; }
