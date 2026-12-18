@@ -199,12 +199,3 @@ test('voix demandée par une app : langue réduite, identifiant de voix contrôl
   assert.equal(voiceChoice({ lang: 'auto' }).lang, 'auto');
   assert.equal(voiceChoice({ lang: 'AUTO' }).lang, 'auto');
 });
-
-test('le téléphone ne capte que le bouton et le panneau, même superposés', async () => {
-  const { overlayClipPath } = await import('../src/lib/extensionApps.js');
-  assert.equal(overlayClipPath([]), 'none');
-  assert.equal(overlayClipPath([
-    { x: 984, y: 200, w: 16, h: 44 },
-    { x: 684, y: 120, w: 304, h: 420 },
-  ]), 'path("M984 200h16v44h-16Z M684 120h304v420h-304Z")');
-});

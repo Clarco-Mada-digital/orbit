@@ -41,7 +41,7 @@ const DOCK_POSITION_KEY = 'orbit.phone.pinned-dock-position.v1';
 const DOCK_SIZE = 44;
 // Largeur de la languette repliée : assez pour être saisie à la souris, assez
 // peu pour qu'on oublie qu'elle est là.
-const TAB_WIDTH = 16;
+const TAB_WIDTH = 22;
 const DOCK_MARGIN = 12;
 
 // Bord contre lequel la pastille est rangée, ou null quand elle flotte. Le
@@ -110,7 +110,7 @@ export default function PhoneFloatingAccess() {
   }));
   const dockRef = useRef(null);
   // Pendant le déplacement, la pastille reprend sa taille entière : on saisit
-  // mal une languette de seize pixels qui reste collée au bord.
+  // mal une languette étroite qui reste collée au bord.
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef(null);
   const suppressClickRef = useRef(false);
@@ -498,6 +498,7 @@ export default function PhoneFloatingAccess() {
     <>
       {activeCall && (
         <section
+          data-phone-hit=""
           role="alert"
           aria-live="assertive"
           className="fixed right-4 top-4 z-[13000] w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/85 text-white shadow-2xl shadow-black/30 backdrop-blur-2xl"
@@ -602,12 +603,14 @@ export default function PhoneFloatingAccess() {
       )}
       {apps.length > 0 && serial && (
         <div
+          data-phone-hit=""
           ref={dockRef}
           className="fixed z-[11000]"
           style={{ left: dockRenderLeft, top: dockTop, width: dockWidth, height: DOCK_SIZE }}
         >
           {expanded && (
             <section
+              data-phone-hit=""
               aria-label="Accès rapide au téléphone"
               className="absolute flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/90 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl"
               style={{
@@ -949,7 +952,7 @@ export default function PhoneFloatingAccess() {
             )}
             {pinnedNotificationCount > 0 && (
               edge ? (
-                // Sur une languette de seize pixels, le compte ne tiendrait
+                // Sur une languette étroite, le compte ne tiendrait
                 // pas : un point suffit à dire « il s'est passé quelque chose ».
                 <span
                   aria-label={`${pinnedNotificationCount} notification${pinnedNotificationCount === 1 ? '' : 's'} dans les applications épinglées`}

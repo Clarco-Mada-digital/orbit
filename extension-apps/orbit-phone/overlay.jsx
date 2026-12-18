@@ -5,7 +5,8 @@
 // ---------------------------------------------------------------------------
 import { createRoot } from 'react-dom/client';
 import '../shared/app.css';
-import { trackOverlayHits, call, onChannel, onCommand, openApp } from '../shared/bridge.js';
+import { trackOverlayHits } from './overlayHits.js';
+import { call, onChannel, onCommand, openApp } from '../shared/bridge.js';
 import { installPhoneAPI } from './phoneBridge.js';
 import { startPhoneSync, phoneChannel } from './phoneSync.js';
 import { usePhoneStore } from './phoneStore.js';
@@ -76,4 +77,4 @@ onCommand('feedMore', async () => {
 });
 
 createRoot(document.getElementById('root')).render(<PhoneFloatingAccess />);
-trackOverlayHits();
+trackOverlayHits((payload) => call('app', 'overlayHits', payload));
