@@ -4,23 +4,29 @@
 // (`phone:notifications`) ; un appel se reconnaît à son ÉTAT, pas à sa seule
 // catégorie (un appel manqué porte aussi `category=call`).
 // ---------------------------------------------------------------------------
-import { describeCallState } from '../../src/lib/phone.js';
+import { callPhase } from './callPhase.js';
 import { usePhoneStore } from './phoneStore.js';
+
+let dialed = null;
 
 export function applyNotifications(payload) {
   const state = usePhoneStore.getState();
   const items = Array.isArray(payload?.items) ? payload.items : [];
+  const previous = state.activeCall;
+  let phase;
+  let same;
   const call = items.find((item) => {
     if (item.category !== 'call') return false;
-    const phase = describeCallState(item);
-    return phase === 'ringing' || phase === 'ongoing' || phase === 'outgoing';
-  }) || null;
+    same = previous && previous.serial === payload.serial && previous.notification.key === item.key;
+    const recent = dialed && dialed.serial === payload.serial && Date.now() - dialed.at < 30000;
+    phase = callPhase(item, same ? previous.phase : null, recent);
+    return phase !== 'ended' && phase !== 'unknown';
+  });
   state.setNotifications(payload);
-  const previous = state.activeCall;
-  // Même appel, notification réécrite : on garde le décrochage local.
-  const answeredAt = call && previous?.notification?.key === call.key ? previous.answeredAt : null;
   if (call && call.key !== state.dismissedCallKey) {
-    state.setActiveCall({ serial: payload.serial, notification: call, answeredAt });
+    dialed = null;
+    const answeredAt = same ? previous.answeredAt : null;
+    state.setActiveCall({ serial: payload.serial, notification: call, phase, answeredAt });
   } else if (!call) {
     if (previous) state.setActiveCall(null);
     if (state.dismissedCallKey) state.clearDismissedCall();
@@ -36,3 +42,8 @@ export function startPhoneSync() {
 // Les deux pages de l'app (l'app et la surface flottante) se parlent
 // directement : même origine chrome-extension://.
 export const phoneChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('orbit-phone') : null;
+
+phoneChannel?.addEventListener('message', ({ data }) => {
+  if (data?.type === 'outgoing') dialed = { serial: data.serial, at: data.at };
+  if (data?.type === 'pins') window.dispatchEvent(new Event('orbit:phone-pins-changed'));
+});

@@ -27,6 +27,8 @@ import { neededSources, normalizeDesktopLayout, presetLayout } from '../../src/l
 import PhoneDesktop from './phone/PhoneDesktop';
 import WirelessConnect from './phone/WirelessConnect';
 import PhoneFiles from './phone/PhoneFiles';
+import { allowRadioChange, ensurePhoneScreen, launchPhoneApp, openPhonePanel, windowMode, WINDOW_MODE_KEY } from './phoneActions.js';
+import { phoneChannel } from './phoneSync.js';
 import { usePhoneStore } from './phoneStore.js';
 import {
   compareVersions,
@@ -45,8 +47,7 @@ import {
 // ---------------------------------------------------------------------------
 // Téléphone — app NATIVE d'Orbit.
 //
-// Le bureau Orbit sert à choisir l'app ; chaque app s'ouvre dans sa propre
-// fenêtre scrcpy native. L'aperçu de l'écran physique reste facultatif.
+// Le bureau ouvre les apps dans le miroir ou dans une fenêtre scrcpy dédiée. L'aperçu de l'écran physique reste facultatif.
 //   • Accueil  : favoris, récents, recherche d'applications (icônes réelles) ;
 //   • Écran    : aperçu ponctuel de l'écran physique et commandes ;
 //   • Réglages : moteur scrcpy, fenêtres d'apps, connexion, performances.
@@ -266,6 +267,7 @@ export default function PhoneApp({ visible, onClose }) {
   const [screen, setScreen] = useState(null);
   const [screenError, setScreenError] = useState('');
   const [paused, setPaused] = useState(false);
+  const [appMode, setAppMode] = useState(windowMode);
   const [mirrorRunning, setMirrorRunning] = useState(false);
   // Largeur CSS réellement occupée par l'image de l'aperçu facultatif.
   const [viewWidth, setViewWidth] = useState(0);
@@ -312,7 +314,7 @@ export default function PhoneApp({ visible, onClose }) {
     setFavorites(Array.isArray(res.settings?.favoritePackages) ? res.settings.favoritePackages : []);
     setPinnedPackages(Array.isArray(res.settings?.pinnedPackages) ? res.settings.pinnedPackages : []);
     setRecents(Array.isArray(res.settings?.recentPackages) ? res.settings.recentPackages : []);
-    setMirrorRunning(!!res.mirror?.running);
+    setMirrorRunning(Boolean(res.mirror?.running && res.mirror.serial === res.serial));
     // Vérification de mise à jour : une seule fois par ouverture, en tâche de
     // fond (le processus principal met le résultat en cache 6 h). Jamais
     // bloquante : sans réseau, l'app reste pleinement utilisable.
@@ -386,6 +388,7 @@ export default function PhoneApp({ visible, onClose }) {
   const setPhoneRadio = useCallback(
     async (radio, enabled) => {
       if (!serial) return;
+      if (!allowRadioChange(serial, radio, enabled)) return;
       setControlBusy(radio);
       try {
         const result = await apiRef.current?.setRadio({ serial, radio, enabled });
@@ -440,39 +443,29 @@ export default function PhoneApp({ visible, onClose }) {
     [serial, refreshStatus]
   );
 
-  const openDevicePanel = useCallback(
-    async (panel) => {
-      if (!serial) return;
-      try {
-        const result = await apiRef.current?.openSettings({ serial, panel });
-        if (!result?.success) {
-          setError(result?.error || 'Impossible d’ouvrir les réglages Android.');
-        }
-      } catch (err) {
-        setError(String(err.message || err));
-      }
-    },
-    [serial]
-  );
+  const openDevicePanel = useCallback(async (panel) => {
+    if (!serial) return;
+    setControlBusy(panel);
+    setError('');
+    try {
+      const result = await openPhonePanel(apiRef.current, serial, panel, setMirrorRunning);
+      if (!result?.success) setError(result?.error || 'Impossible d’ouvrir les réglages Android.');
+    } catch (err) {
+      setError(String(err.message || err));
+    } finally {
+      setControlBusy('');
+    }
+  }, [serial]);
 
-  const deviceModel = device?.model;
   const openPhoneMirror = useCallback(async () => {
     if (!serial) return;
     try {
-      const result = await apiRef.current?.startMirror({
-        serial,
-        title: deviceModel || 'Téléphone',
-      });
-      if (result?.success) {
-        setMirrorRunning(true);
-        setError('');
-      } else {
-        setError(result?.error || "Impossible d'ouvrir le miroir.");
-      }
+      await ensurePhoneScreen(apiRef.current, serial, setMirrorRunning);
+      setError('');
     } catch (err) {
       setError(String(err.message || err));
     }
-  }, [serial, deviceModel]);
+  }, [serial]);
 
   const sendPhoneKey = useCallback(
     async (key) => {
@@ -713,6 +706,7 @@ export default function PhoneApp({ visible, onClose }) {
           return;
         }
         window.dispatchEvent(new Event('orbit:phone-pins-changed'));
+        phoneChannel?.postMessage({ type: 'pins' });
       } catch (err) {
         setPinnedPackages(pinnedPackages);
         setError(String(err.message || err));
@@ -727,11 +721,7 @@ export default function PhoneApp({ visible, onClose }) {
       if (!api || !serial || !target?.package) return;
       let res;
       try {
-        res = await api.startApp({
-          serial,
-          package: target.package,
-          name: target.name || target.package,
-        });
+        res = await launchPhoneApp(api, serial, target, setMirrorRunning);
       } catch (err) {
         setError(err?.message || `Impossible d'ouvrir ${target.name || target.package}.`);
         return;
@@ -816,8 +806,12 @@ export default function PhoneApp({ visible, onClose }) {
     setCallBusy(entry.number + mode);
     setError('');
     try {
+      await ensurePhoneScreen(apiRef.current, serial, setMirrorRunning);
       const result = await apiRef.current?.placeCall?.({ serial, number: entry.number, mode });
       if (!result?.success) setError(result?.error || 'Le téléphone n’a pas composé ce numéro.');
+      else if (mode === 'call') phoneChannel?.postMessage({ type: 'outgoing', serial, at: Date.now() });
+    } catch (err) {
+      setError(String(err.message || err));
     } finally {
       setCallBusy('');
     }
@@ -830,7 +824,7 @@ export default function PhoneApp({ visible, onClose }) {
     if (!requestedPackage || !visible || loading || !serial) return;
     usePhoneStore.getState().clearRequest();
     const known = apps.find((a) => a.package === requestedPackage);
-    launch({ package: requestedPackage, name: known?.name || requestedPackage });
+    Promise.resolve().then(() => launch({ package: requestedPackage, name: known?.name || requestedPackage }));
   }, [requestedPackage, visible, loading, serial, apps, launch]);
 
   // Commandes Android dans l'aperçu de l'écran physique.
@@ -1021,7 +1015,7 @@ export default function PhoneApp({ visible, onClose }) {
   // La disposition vit dans les réglages (donc par appareil, et persistée).
   // Le bureau ne lit QUE les sources dont une carte a besoin : poser une
   // horloge ne doit pas déclencher une lecture d'agenda.
-  const desktopLayout = Array.isArray(settings.homeWidgets) ? settings.homeWidgets : [];
+  const desktopLayout = useMemo(() => Array.isArray(settings.homeWidgets) ? settings.homeWidgets : [], [settings.homeWidgets]);
   const desktopSources = useMemo(() => neededSources(desktopLayout), [desktopLayout]);
   const setDesktopLayout = useCallback(
     (next) => saveSettings({ homeWidgets: normalizeDesktopLayout(next) }),
@@ -1214,13 +1208,14 @@ export default function PhoneApp({ visible, onClose }) {
       sendFolder: () => sendFilesToPhone(true),
       openDevicePanel,
       openNotification: (item) =>
-        launch({ package: item.package, name: item.title || item.package }),
+        launch(apps.find((app) => app.package === item.package) || { package: item.package }),
       dismissNotification: dismissPhoneNotification,
       clearNotifications: clearPhoneNotifications,
       callBack: (entry) => callBack(entry.raw || entry, 'call'),
     }),
     [
       launch,
+      apps,
       renderDesktopIcon,
       openPhoneMirror,
       sendPhoneKey,
@@ -1593,14 +1588,7 @@ export default function PhoneApp({ visible, onClose }) {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    const res = await apiRef.current?.startMirror({
-                      serial,
-                      title: device?.model || 'Téléphone',
-                    });
-                    if (res?.success) setMirrorRunning(true);
-                    else setError(res?.error || "Impossible d'ouvrir le miroir.");
-                  }}
+                  onClick={openPhoneMirror}
                   className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-bg-hover"
                 >
                   <Smartphone size={14} /> Fenêtre miroir
@@ -1760,14 +1748,7 @@ export default function PhoneApp({ visible, onClose }) {
                   <RemoteButton
                     icon={Monitor}
                     title="Ouvrir le miroir dans une fenêtre"
-                    onClick={async () => {
-                      const res = await apiRef.current?.startMirror({
-                        serial,
-                        title: device?.model || 'Téléphone',
-                      });
-                      if (res?.success) setMirrorRunning(true);
-                      else setError(res?.error || "Impossible d'ouvrir le miroir.");
-                    }}
+                    onClick={openPhoneMirror}
                   />
                   {onClose ? (
                     <>
@@ -2051,9 +2032,24 @@ export default function PhoneApp({ visible, onClose }) {
               <h3 className="mb-1 flex items-center gap-2 text-sm font-medium">
                 <Monitor size={15} className="text-accent-primary" /> Fenêtres des applications
               </h3>
+              <label className="my-2 block text-xs">
+                Ouverture des applications
+                <select
+                  className="mt-1 w-full rounded-lg border border-border bg-bg-primary px-2 py-1.5"
+                  value={appMode}
+                  onChange={(event) => {
+                    localStorage.setItem(WINDOW_MODE_KEY, event.target.value);
+                    setAppMode(event.target.value);
+                  }}
+                >
+                  <option value="auto">Miroir pour Téléphone, Contacts et Messages</option>
+                  <option value="shared">Toutes dans le même miroir</option>
+                  <option value="separate">Une fenêtre par application</option>
+                </select>
+              </label>
               <p className="mb-3 text-xs leading-relaxed text-text-muted">
-                Chaque application s'ouvre dans sa propre fenêtre scrcpy, avec un flux vidéo direct.
-                Le miroir reste une fenêtre séparée pour l'écran physique du téléphone.
+                Le miroir affiche l’écran réel du téléphone, y compris le choix de la SIM et les passages entre applications.
+                Ferme les fenêtres séparées déjà ouvertes avant de changer de mode. Les dimensions ci-dessous concernent les fenêtres séparées.
               </p>
               <div className="mb-3 flex flex-wrap gap-2">
                 {[
@@ -2292,14 +2288,7 @@ export default function PhoneApp({ visible, onClose }) {
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const res = await apiRef.current?.startMirror({
-                      serial,
-                      title: device?.model || 'Téléphone',
-                    });
-                    if (res?.success) setMirrorRunning(true);
-                    else setError(res?.error || "Impossible d'ouvrir le miroir.");
-                  }}
+                  onClick={openPhoneMirror}
                   disabled={!serial}
                   className="rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40"
                 >

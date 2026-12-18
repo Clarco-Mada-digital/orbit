@@ -50,15 +50,22 @@ Sans elle :
   cartes compactes et défilantes.
 - **Applications** : recherche par nom, paquet ou initiales, ouverture de liens,
   favoris et récents.
-- **Ouverture d'une app** : chaque app ouvre sa **propre fenêtre de bureau** par
-  un processus scrcpy (`--new-display --start-app`, scrcpy 3.0+ / Android 11+).
-  scrcpy transporte directement la vidéo et le clavier ; Orbit ne simule plus
-  la fenêtre avec des captures d'écran répétées. Le mode Paysage fournit par
-  défaut un écran virtuel large, et scrcpy 4+ peut suivre le redimensionnement
-  de la fenêtre tout en conservant une densité lisible.
-- **Miroir** : le bouton Fenêtre miroir reste une session séparée qui affiche
-  l'écran physique du téléphone. Ouvrir une application ne remplace pas et ne
-  détourne pas le miroir.
+- **Réseaux Wi-Fi** et **Associer** se trouvent dans le volet de l’accueil
+  et dans l’accès flottant. Le miroir s’ouvre sur les réglages Android.
+  Choisissez le réseau, entrez le mot de passe dans Android ou confirmez
+  l’association Bluetooth. Pour changer de Wi-Fi sans perdre la connexion
+  à Orbit, branchez le téléphone en USB.
+- **Portail** ouvre `http://neverssl.com/` dans le navigateur du téléphone
+  pour permettre la redirection vers le portail Wi-Fi. Si le réseau ne
+  redirige pas le navigateur, utilisez la notification de connexion Android
+  dans le volet du miroir.
+- **Ouverture des applications** dans **Réglages → Fenêtres des applications**
+  permet de conserver une fenêtre par application ou de tout ouvrir dans le
+  miroir. Par défaut, Téléphone, Contacts et Messages partagent l’écran réel
+  pour suivre les changements d’application et le choix de la carte SIM.
+  Le miroir affiche aussi les autres contenus visibles sur le téléphone.
+  Les autres applications utilisent chacune un écran virtuel scrcpy
+  (`--new-display --start-app`, scrcpy 3.0+ et Android 11+).
 - **Fermer l'app** ferme sa fenêtre scrcpy. Fermer l'espace Téléphone dans Orbit
   laisse ouvertes les fenêtres d'applications déjà lancées.
 - **Notifications** : Orbit sonde le téléphone toutes les 12 s (liste des clés
@@ -66,9 +73,9 @@ Sans elle :
   et peut alerter le bureau. Actions : ouvrir l'app concernée sur le téléphone,
   écarter (sommeil 24 h côté Android — seule action permise par ADB), voir le
   volet sur le mobile.
-- **Appels entrants** : les notifications Android de catégorie `call` affichent
-  un toast au-dessus de l'interface Orbit, avec les actions **Décrocher** et
-  **Refuser**. Ces commandes utilisent les touches d'appel Android via ADB ; le
+- **Appels**. Le bandeau propose **Décrocher** et **Refuser** lorsque
+  la notification indique un appel entrant. Si le sens est incertain,
+  **Voir l’écran du téléphone** permet de vérifier directement dans Android. Ces commandes utilisent les touches d'appel Android via ADB ; le
   résultat dépend des permissions et du constructeur du téléphone.
   Le toast dit **qui** appelle : beaucoup de dialers titrent « Appel entrant »
   et laissent l'identité ailleurs, Orbit lit donc aussi les autres champs de la

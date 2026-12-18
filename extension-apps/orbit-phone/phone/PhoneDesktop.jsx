@@ -63,6 +63,7 @@ import {
   removeWidget,
   widgetDefinition,
 } from '../../../src/lib/phoneDesktop.js';
+import ConnectionActions from './ConnectionActions';
 import PhoneWidget, { WIDGET_ICONS } from './PhoneWidgets';
 
 // Hauteur d'une rangée de la grille. Une carte « lg » en occupe deux.
@@ -341,7 +342,6 @@ export default function PhoneDesktop({
               {/* Les panneaux de réglages Android : c'est le téléphone qui les
                   affiche, et c'est là qu'on règle ce qu'adb ne pilote pas. */}
               {[
-                ['internet', Wifi, 'Réglages réseau'],
                 ['sound', Volume2, 'Réglages du son'],
                 ['settings', Settings, 'Réglages Android'],
               ].map(([panel, Icon, label]) => (
@@ -384,6 +384,8 @@ export default function PhoneDesktop({
                 <X size={14} />
               </button>
             </div>
+
+            <ConnectionActions serial={device?.serial} notifications={notifications} open={actions.openDevicePanel} busy={Boolean(controlBusy)} />
 
             {/* Compte rendu d'un envoi : savoir OÙ le fichier est arrivé fait
                 partie du service rendu. */}

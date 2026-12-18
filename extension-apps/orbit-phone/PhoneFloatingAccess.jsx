@@ -31,8 +31,11 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import ConnectionActions from './phone/ConnectionActions';
+import { allowRadioChange, ensurePhoneScreen, launchPhoneApp, openPhonePanel } from './phoneActions.js';
 import { usePhoneStore } from './phoneStore.js';
-import { describeCallNotification, describeCallState, phoneCallKey } from '../../src/lib/phone.js';
+import { phoneChannel } from './phoneSync.js';
+import { describeCallNotification, phoneCallKey } from '../../src/lib/phone.js';
 
 const api = () => window.electronAPI?.phone;
 const DOCK_POSITION_KEY = 'orbit.phone.pinned-dock-position.v1';
@@ -143,7 +146,7 @@ export default function PhoneFloatingAccess() {
   const callPhase = useMemo(() => {
     if (!activeCall) return null;
     if (activeCall.answeredAt) return 'ongoing';
-    return describeCallState(activeCall.notification);
+    return activeCall.phase;
   }, [activeCall]);
 
   // Une seule horloge pour les deux compteurs : « sonne depuis » tant que ça
@@ -169,7 +172,9 @@ export default function PhoneFloatingAccess() {
   const answeredAt = Number(activeCall?.answeredAt) || 0;
   const talking = answeredAt ? Math.max(0, Math.round((now - answeredAt) / 1000)) : 0;
   const callLabel =
-    callPhase === 'ringing' ? 'Appel entrant' : callPhase === 'outgoing' ? 'Appel sortant' : 'Appel en cours';
+    callPhase === 'ringing' ? 'Appel entrant'
+      : callPhase === 'outgoing' ? 'Appel sortant'
+        : callPhase === 'uncertain' ? 'Appel à vérifier sur le téléphone' : 'Appel en cours';
 
   const maxLeft = Math.max(0, viewport.width - DOCK_SIZE);
   const maxTop = Math.max(0, viewport.height - DOCK_SIZE);
@@ -211,7 +216,7 @@ export default function PhoneFloatingAccess() {
       const activeSerial = state.serial || null;
       setSerial(activeSerial);
       setDevice(state.device || null);
-      setMirrorRunning(Boolean(state.mirror?.running));
+      setMirrorRunning(Boolean(state.mirror?.running && state.mirror.serial === activeSerial));
       if (!activeSerial || !state.settings?.pinnedPackages?.length) {
         setApps([]);
         setExpanded(false);
@@ -339,14 +344,10 @@ export default function PhoneFloatingAccess() {
     if (!serial || busy) return;
     setBusy(app.package);
     setError('');
-    setExpanded(false);
     try {
-      const result = await api()?.startApp({
-        serial,
-        package: app.package,
-        name: app.name || app.package,
-      });
-      if (!result?.success) setError(result?.error || `Impossible d’ouvrir ${app.name}.`);
+      const result = await launchPhoneApp(api(), serial, app, setMirrorRunning);
+      if (result?.success) setExpanded(false);
+      else setError(result?.error || `Impossible d’ouvrir ${app.name}.`);
     } catch (err) {
       console.error('[orbit] ouverture de l’application téléphone épinglée échouée:', err);
       setError(String(err.message || err));
@@ -366,6 +367,7 @@ export default function PhoneFloatingAccess() {
       setApps((items) => items.filter((item) => item.package !== app.package));
       if (apps.length <= 1) setExpanded(false);
       window.dispatchEvent(new Event('orbit:phone-pins-changed'));
+      phoneChannel?.postMessage({ type: 'pins' });
     } catch (err) {
       console.error('[orbit] retrait d’une application téléphone épinglée échoué:', err);
       setError(String(err.message || err));
@@ -396,13 +398,16 @@ export default function PhoneFloatingAccess() {
   const toggleMirror = () =>
     runShortcut('mirror', async () => {
       if (mirrorRunning) {
+        const state = await api().status();
+        if (!state?.mirror?.running || state.mirror.serial !== serial) {
+          setMirrorRunning(false);
+          return;
+        }
         const result = await api()?.stopMirror();
         if (result?.success !== false) setMirrorRunning(false);
         return result;
       }
-      const result = await api()?.startMirror({ serial, title: device?.model || 'Téléphone' });
-      if (result?.success) setMirrorRunning(true);
-      return result;
+      await ensurePhoneScreen(api(), serial, setMirrorRunning);
     });
 
   // Envoi vers le téléphone. Le sélecteur accepte PLUSIEURS entrées : un
@@ -445,6 +450,7 @@ export default function PhoneFloatingAccess() {
     runShortcut(radio, async () => {
       const field = radio === 'wifi' ? 'wifiEnabled' : 'bluetoothEnabled';
       const enabled = device?.[field] !== true;
+      if (!allowRadioChange(serial, radio, enabled)) return;
       const result = await api()?.setRadio({ serial, radio, enabled });
       if (result?.success) patchDevice({ [field]: enabled });
       return result;
@@ -474,6 +480,7 @@ export default function PhoneFloatingAccess() {
   // terminer ferment l'appel : c'est la même touche Android, `end_call`.
   const actOnCall = async (action) => {
     const key = phoneCallKey(action);
+    if (action !== 'end' && callPhase !== 'ringing') return;
     if (!key || !activeCall?.serial || busy) return;
     setBusy('call');
     setError('');
@@ -484,8 +491,9 @@ export default function PhoneFloatingAccess() {
         return;
       }
       const store = usePhoneStore.getState();
+      if (store.activeCall?.notification.key !== activeCall.notification.key || store.activeCall?.serial !== activeCall.serial) return;
       if (action === 'answer') store.markCallAnswered();
-      else store.setActiveCall(null);
+      else store.dismissCall();
     } catch (err) {
       console.error('[orbit] action sur l’appel du téléphone échouée:', err);
       setError(String(err.message || err));
@@ -559,7 +567,7 @@ export default function PhoneFloatingAccess() {
           {/* Seul un appel qui SONNE se décroche ou se refuse. Une conversation
               établie (ou un appel sortant) n'a qu'une action : la terminer —
               proposer « Décrocher » sur un appel déjà pris n'aurait aucun sens. */}
-          {callPhase === 'ringing' ? (
+          {callPhase === 'uncertain' ? null : callPhase === 'ringing' ? (
             <div className="grid grid-cols-2 gap-2 border-t border-white/10 p-3">
               <button
                 type="button"
@@ -594,7 +602,18 @@ export default function PhoneFloatingAccess() {
               appel vidéo) : l'écran du téléphone, qui l'affiche toujours. */}
           <button
             type="button"
-            onClick={() => usePhoneStore.getState().requestOpen(activeCall.notification.package)}
+            disabled={Boolean(busy)}
+            onClick={async () => {
+              setBusy('call');
+              setError('');
+              try {
+                await ensurePhoneScreen(api(), activeCall.serial, setMirrorRunning);
+              } catch (err) {
+                setError(String(err.message || err));
+              } finally {
+                setBusy('');
+              }
+            }}
             className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 px-3 py-2 text-[11px] font-medium text-white/55 transition hover:bg-white/5 hover:text-white"
           >
             <Monitor size={13} /> Voir l’écran du téléphone
@@ -727,7 +746,7 @@ export default function PhoneFloatingAccess() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => runShortcut('shade', () => api()?.expandShade({ serial }))}
+                    onClick={() => runShortcut('shade', () => openPhonePanel(api(), serial, 'shade', setMirrorRunning))}
                     disabled={Boolean(busy)}
                     title="Déplier le volet de notifications sur le téléphone"
                     className={tileClass(false)}
@@ -792,6 +811,14 @@ export default function PhoneFloatingAccess() {
                     Dossier
                   </button>
                 </div>
+
+                <ConnectionActions
+                  compact
+                  notifications={notifications}
+                  serial={serial}
+                  busy={Boolean(busy)}
+                  open={(panel) => runShortcut(panel, () => openPhonePanel(api(), serial, panel, setMirrorRunning))}
+                />
 
                 {/* Connectivité et volume : des bascules dont l'état se LIT sur
                     le téléphone, donc des icônes qui changent avec lui. */}
