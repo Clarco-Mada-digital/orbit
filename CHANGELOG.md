@@ -8,6 +8,14 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.28.1] — 2026-12-18
+
+### Corrigé
+- Clic droit : le menu contextuel d'une app d'extension (Orbit Phone…) et
+  celui des pages s'ouvrent à la bonne position et ne ratent plus leurs
+  clics ; les zones cliquables d'une extension flottante au-dessus d'une
+  page sont mieux détectées.
+
 ## [1.28.0] — 2026-12-17
 
 ### Ajouté
