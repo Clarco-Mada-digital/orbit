@@ -153,6 +153,7 @@
       "src/lib/mediaCookies.js",
       "src/lib/javaRuntime.js",
       "src/lib/phone.js",
+      "src/lib/phoneConnections.js",
       "src/lib/phoneDesktop.js",
       "src/lib/annotate.js",
       "src/lib/videoEdit.js",

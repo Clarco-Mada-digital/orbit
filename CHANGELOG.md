@@ -8,6 +8,24 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.29.0] — 2026-12-18
+
+### Ajouté
+- Avec **Orbit Phone 2.2.0**, le nom du réseau Wi-Fi et celui des appareils
+  Bluetooth connectés apparaissent sur l’accueil, dans les réglages et dans
+  le panneau flottant quand Android les fournit. Un clic sur le nom ouvre
+  les réglages correspondants dans le miroir. L’extension se met à jour
+  depuis le magasin d’Orbit.
+
+### Modifié
+- **Orbit Phone** propose des réglages plus lisibles répartis en sept
+  rubriques. Le panneau flottant regroupe les connexions sous le nom du
+  téléphone et réserve les explications à la page principale.
+- **Barre latérale** — un trait coloré et un fond teinté signalent
+  l’application active. Seules les applications en veille sont grisées.
+  En mode concentration, Air Focus réduit légèrement les autres icônes
+  tout en conservant leurs couleurs.
+
 ## [1.28.1] — 2026-12-18
 
 ### Corrigé

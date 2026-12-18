@@ -31,6 +31,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { usePhoneConnections } from './phone/usePhoneConnections';
 import ConnectionActions from './phone/ConnectionActions';
 import { allowRadioChange, ensurePhoneScreen, launchPhoneApp, openPhonePanel } from './phoneActions.js';
 import { usePhoneStore } from './phoneStore.js';
@@ -97,7 +98,7 @@ export default function PhoneFloatingAccess() {
   const activeCall = usePhoneStore((state) => state.activeCall);
   const notifications = usePhoneStore((state) => state.notifications);
   const [serial, setSerial] = useState(null);
-  const [device, setDevice] = useState(null);
+  const [rawDevice, setDevice] = useState(null);
   const [mirrorRunning, setMirrorRunning] = useState(false);
   const [apps, setApps] = useState([]);
   const [busy, setBusy] = useState('');
@@ -106,6 +107,7 @@ export default function PhoneFloatingAccess() {
   // transfert de dossier se terminait sans que rien ne bouge à l'écran.
   const [report, setReport] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const device = usePhoneConnections(rawDevice, expanded);
   const [dockPosition, setDockPosition] = useState(readDockPosition);
   const [viewport, setViewport] = useState(() => ({
     width: window.innerWidth,
@@ -646,7 +648,7 @@ export default function PhoneFloatingAccess() {
                   <Smartphone size={14} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-semibold">{device?.model || 'Téléphone'}</span>
+                  <span className="block truncate text-[14px] font-semibold">{device?.model || 'Téléphone'}</span>
                   <span className="mt-0.5 block truncate text-[10px] text-white/45">
                     {mirrorRunning ? 'Miroir ouvert' : device?.android ? `Android ${device.android}` : 'Connecté à Orbit'}
                   </span>
@@ -669,6 +671,14 @@ export default function PhoneFloatingAccess() {
                   <X size={14} />
                 </button>
               </header>
+
+                <ConnectionActions
+                  compact
+                  notifications={notifications}
+                  device={device}
+                  busy={Boolean(busy)}
+                  open={(panel) => runShortcut(panel, () => openPhonePanel(api(), serial, panel, setMirrorRunning))}
+                />
 
               {/* Un seul conteneur défilant pour les applications ET les
                   raccourcis : sur un petit écran, c'est la liste du bas qui
@@ -811,14 +821,6 @@ export default function PhoneFloatingAccess() {
                     Dossier
                   </button>
                 </div>
-
-                <ConnectionActions
-                  compact
-                  notifications={notifications}
-                  serial={serial}
-                  busy={Boolean(busy)}
-                  open={(panel) => runShortcut(panel, () => openPhonePanel(api(), serial, panel, setMirrorRunning))}
-                />
 
                 {/* Connectivité et volume : des bascules dont l'état se LIT sur
                     le téléphone, donc des icônes qui changent avec lui. */}

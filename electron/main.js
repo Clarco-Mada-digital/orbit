@@ -10780,10 +10780,12 @@ ipcMain.handle('phone:status', phoneGuard(async (_p, phone) => {
   };
 }));
 
-ipcMain.handle('phone:refreshDevices', phoneGuard(async (_p, phone) => ({
-  success: true,
-  devices: await phone.listDevices(),
-})));
+ipcMain.handle('phone:refreshDevices', phoneGuard(async (p, phone) => {
+  if (p.connectionsFor) {
+    return { success: true, connections: await phone.deviceConnections(p.connectionsFor) };
+  }
+  return { success: true, devices: await phone.listDevices() };
+}));
 ipcMain.handle('phone:connect', phoneGuard((p, phone) => phone.connectDevice(p.address, { name: typeof p.name === 'string' ? p.name : '' })));
 ipcMain.handle('phone:pair', phoneGuard((p, phone) => phone.pairDevice(p)));
 ipcMain.handle('phone:discoverWireless', phoneGuard((_p, phone) => phone.discoverWireless()));

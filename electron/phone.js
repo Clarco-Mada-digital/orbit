@@ -19,6 +19,7 @@
 // `adb shell` sont validées ou échappées (paquets, adresses, texte).
 // ---------------------------------------------------------------------------
 
+import { parseBluetoothConnection, parseWifiConnection } from '../src/lib/phoneConnections.js';
 import { app, BrowserWindow, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -549,6 +550,19 @@ export async function listDevices() {
     })
   );
   return enriched;
+}
+
+// Lecture à la demande des seules connexions visibles dans l’extension.
+// La liste Bluetooth reste ici. Seuls les noms des appareils actifs sortent.
+export async function deviceConnections(serial) {
+  const [wifi, bluetooth] = await Promise.all([
+    deviceShell(serial, 'cmd wifi status | head -n 10', { timeout: 5000 }),
+    deviceShell(serial, `if [ "$(settings get global bluetooth_on)" = 0 ]; then echo 'enabled: false'; else dumpsys bluetooth_manager | grep -Ei '^[[:space:]]*(enabled:|m?ConnectionState:|Connection state:|m?ActiveDevice|Active Device|mConnectedDevice|Connected device|([0-9A-FX*]{2}:){5}[0-9A-FX*]{2} +\\[)' | head -n 250; fi`, { timeout: 8000 }),
+  ]);
+  return {
+    wifi: parseWifiConnection(wifi.ok ? wifi.stdout : ''),
+    bluetooth: parseBluetoothConnection(bluetooth.ok ? bluetooth.stdout : ''),
+  };
 }
 
 export async function deviceInfo(serial) {

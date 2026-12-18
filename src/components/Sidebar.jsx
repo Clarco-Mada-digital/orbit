@@ -498,7 +498,8 @@ export default function Sidebar({
     <button
       key={app.id}
       data-app-id={app.id}
-      data-active={app.id === activeApp ? 'true' : undefined}
+      aria-current={app.id === activeApp ? 'page' : undefined}
+      data-sleeping={app.sleeping || undefined}
       onClick={(e) => handleAppClick(app, e)}
       onContextMenu={(e) => openContextMenu(e, app)}
       draggable
@@ -516,8 +517,8 @@ export default function Sidebar({
         isSelected
           ? 'bg-accent-primary/20 ring-1 ring-inset ring-accent-primary/60 text-text-primary'
           : app.id === activeApp
-            ? 'bg-accent-primary/10 text-accent-primary'
-            : 'hover:bg-bg-hover text-text-secondary'
+            ? 'bg-accent-primary/15 text-text-primary'
+            : 'hover:bg-bg-hover text-text-primary'
       } ${app.sleeping ? 'opacity-50' : ''} ${
         dragId === app.id ? 'opacity-50' : ''
       } ${
@@ -529,8 +530,12 @@ export default function Sidebar({
       }`}
       title={`${app.name} — glisser-déposer pour réorganiser`}
     >
+      {app.id === activeApp && !app.sleeping && (
+        <span aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 h-1/2 w-[3px] -translate-y-1/2 rounded-full bg-accent-primary" />
+      )}
       {/* Icône : image téléversée → favicon (repli auto) → emoji. Grisée si en veille */}
       <div
+        data-sidebar-icon=""
         className={`${collapsed ? 'w-9 h-9' : 'w-8 h-8'} rounded-lg flex items-center justify-center text-xl flex-shrink-0 relative ${
           app.sleeping ? 'grayscale opacity-60' : ''
         }`}

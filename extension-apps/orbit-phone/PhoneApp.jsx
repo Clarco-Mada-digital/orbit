@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { detectUrl } from '../../src/lib/urls.js';
 import { neededSources, normalizeDesktopLayout, presetLayout } from '../../src/lib/phoneDesktop.js';
+import SettingsNav from './phone/SettingsNav';
+import { ConnectionStatus } from './phone/ConnectionActions';
+import { usePhoneConnections } from './phone/usePhoneConnections';
 import PhoneDesktop from './phone/PhoneDesktop';
 import WirelessConnect from './phone/WirelessConnect';
 import PhoneFiles from './phone/PhoneFiles';
@@ -165,13 +168,15 @@ function Toggle({ checked, onChange, label, hint, disabled = false }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={() => onChange(!checked)}
       disabled={disabled}
       className={`flex w-full items-center justify-between gap-3 py-2 text-left ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
     >
       <span className="min-w-0">
-        <span className="block text-sm text-text-primary">{label}</span>
-        {hint ? <span className="mt-0.5 block text-xs text-text-muted">{hint}</span> : null}
+        <span className="block text-[16px] text-text-primary">{label}</span>
+        {hint ? <span className="mt-0.5 block text-[14px] text-text-secondary">{hint}</span> : null}
       </span>
       <span
         className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
@@ -191,9 +196,9 @@ function Toggle({ checked, onChange, label, hint, disabled = false }) {
 function Range({ label, value, min, max, step = 1, suffix = '', onChange }) {
   return (
     <label className="block py-2">
-      <span className="mb-1 flex items-center justify-between text-sm text-text-primary">
+      <span className="mb-1 flex items-center justify-between text-[16px] text-text-primary">
         <span>{label}</span>
-        <span className="text-xs tabular-nums text-text-muted">
+        <span className="text-[14px] tabular-nums text-text-secondary">
           {value}
           {suffix}
         </span>
@@ -235,6 +240,7 @@ export default function PhoneApp({ visible, onClose }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [controlBusy, setControlBusy] = useState('');
+  const [settingsPage, setSettingsPage] = useState('device');
   const [tab, setTab] = useState('home');
   const [clearingNotifications, setClearingNotifications] = useState(false);
   const [wallpaperUrl, setWallpaperUrl] = useState('');
@@ -289,7 +295,7 @@ export default function PhoneApp({ visible, onClose }) {
   const [connectError, setConnectError] = useState('');
 
   const serial = status?.serial || null;
-  const device = status?.device || null;
+  const device = usePhoneConnections(status?.device || null, visible && (tab === 'home' || (tab === 'settings' && settingsPage === 'device')));
   const engine = status?.engine || null;
   const desktopBackground = settings.homeBackgroundImage
     ? `linear-gradient(rgba(2, 6, 23, 0.56), rgba(2, 6, 23, 0.56)), url("${settings.homeBackgroundImage}")`
@@ -1357,7 +1363,7 @@ export default function PhoneApp({ visible, onClose }) {
             key={id}
             type="button"
             onClick={() => selectTab(id)}
-            className={`max-w-[220px] truncate rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+            className={`max-w-[220px] truncate rounded-lg px-3 py-2 text-[15px] font-medium transition-colors ${
               tab === id
                 ? 'bg-accent-primary/15 text-accent-primary'
                 : 'text-text-muted hover:bg-bg-hover hover:text-text-primary'
@@ -1835,497 +1841,494 @@ export default function PhoneApp({ visible, onClose }) {
 
       {/* ------------------------------- RÉGLAGES ----------------------------- */}
       {tab === 'settings' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-2xl space-y-4 p-4">
-            <EngineCard
-              engine={engine}
-              latest={status?.engine?.latest}
-              progress={engineProgress}
-              busy={engineBusy}
-              error={engineError}
-              targetAvailable={status?.engine?.targetAvailable !== false}
-              platform={status?.engine?.supportedPlatform}
-              onInstall={installEngine}
-            />
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-1 flex items-center gap-2 text-sm font-medium">
-                <Wifi size={15} className="text-accent-primary" /> Appareil
-              </h3>
-              {device ? (
-                <>
-                  <p className="text-xs text-text-muted">
-                    {device.model}
-                    {device.android ? ` · Android ${device.android}` : ''} ·{' '}
-                    <span className="font-mono">{device.serial}</span>
-                    {/:\d+$|_adb-tls-connect/.test(device.serial || '') ? (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-500">
-                        <Wifi size={10} /> Wi-Fi
-                      </span>
-                    ) : (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-bg-hover px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-                        <Usb size={10} /> USB
-                      </span>
-                    )}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={disconnect}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover"
-                    >
-                      Déconnecter
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConnectOpen((v) => !v)}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover"
-                    >
-                      Changer d'appareil
-                    </button>
-                    {!/:\d+$|_adb-tls-connect/.test(device.serial || '') ? (
-                      <button
-                        type="button"
-                        onClick={goWireless}
-                        disabled={wirelessBusy}
-                        title="Le téléphone passe sur le Wi-Fi : vous pourrez débrancher le câble (jusqu'à son redémarrage)."
-                        className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover disabled:opacity-50"
-                      >
-                        {wirelessBusy ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />} Passer en sans fil
-                      </button>
-                    ) : null}
-                  </div>
-                  {wirelessMsg ? <p className="mt-2 text-xs text-text-muted">{wirelessMsg}</p> : null}
-                  <div className="mt-2">
-                    <Toggle
-                      label="Reconnexion automatique sans fil"
-                      hint="Orbit retrouve sur le réseau les téléphones déjà associés, même si leur port a changé."
-                      checked={settings.wirelessAutoReconnect !== false}
-                      onChange={(v) => saveSettings({ wirelessAutoReconnect: v })}
-                    />
-                  </div>
-                  {connectOpen ? (
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        value={connectAddress}
-                        onChange={(e) => setConnectAddress(e.target.value)}
-                        placeholder="192.168.1.42:5555"
-                        className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-xs outline-none focus:border-accent-primary"
-                      />
-                      <button
-                        type="button"
-                        onClick={connect}
-                        disabled={connectBusy || !connectAddress.trim()}
-                        className="rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                      >
-                        Connecter
-                      </button>
+        <div className="mx-auto flex min-h-0 w-full max-w-[1100px] flex-1 flex-col gap-4 p-4 md:flex-row md:gap-6 md:p-6">
+          <SettingsNav page={settingsPage} select={setSettingsPage} />
+          <div key={settingsPage} className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-1">
+            {settingsPage === 'device' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Wifi size={20} className="text-accent-primary" /> Appareil et connexions
+                </h3>
+                {device ? (
+                  <>
+                    <p className="text-[14px] text-text-secondary">
+                      {device.model}
+                      {device.android ? ` · Android ${device.android}` : ''} ·{' '}
+                      <span className="font-mono">{device.serial}</span>
+                      {/:\d+$|_adb-tls-connect/.test(device.serial || '') ? (
+                        <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[13px] font-medium text-emerald-500">
+                          <Wifi size={10} /> Wi-Fi
+                        </span>
+                      ) : (
+                        <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-bg-hover px-2 py-0.5 text-[13px] font-medium text-text-secondary">
+                          <Usb size={10} /> USB
+                        </span>
+                      )}
+                    </p>
+                    <div className="my-4 flex flex-wrap gap-2">
+                      <ConnectionStatus light device={device} busy={Boolean(controlBusy)} open={openDevicePanel} />
                     </div>
+                    <p className="mb-4 text-[14px] leading-relaxed text-text-secondary">
+                      Clique sur Wi-Fi ou Bluetooth pour choisir un réseau ou associer un appareil dans le miroir.
+                      En mode sans fil, changer de réseau peut interrompre la connexion à Orbit.
+                    </p>
+                    <h4 className="mt-5 border-t border-border pt-4 text-[16px] font-semibold">Liaison avec Orbit</h4>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={disconnect}
+                        className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover"
+                      >
+                        Déconnecter
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConnectOpen((v) => !v)}
+                        className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover"
+                      >
+                        Changer d'appareil
+                      </button>
+                      {!/:\d+$|_adb-tls-connect/.test(device.serial || '') ? (
+                        <button
+                          type="button"
+                          onClick={goWireless}
+                          disabled={wirelessBusy}
+                          title="Le téléphone passe sur le Wi-Fi : vous pourrez débrancher le câble (jusqu'à son redémarrage)."
+                          className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover disabled:opacity-50"
+                        >
+                          {wirelessBusy ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />} Passer en sans fil
+                        </button>
+                      ) : null}
+                    </div>
+                    {wirelessMsg ? <p className="mt-2 text-[14px] text-text-secondary">{wirelessMsg}</p> : null}
+                    <div className="mt-2">
+                      <Toggle
+                        label="Reconnexion automatique sans fil"
+                        hint="Orbit retrouve sur le réseau les téléphones déjà associés, même si leur port a changé."
+                        checked={settings.wirelessAutoReconnect !== false}
+                        onChange={(v) => saveSettings({ wirelessAutoReconnect: v })}
+                      />
+                    </div>
+                    {connectOpen ? (
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          value={connectAddress}
+                          onChange={(e) => setConnectAddress(e.target.value)}
+                          placeholder="192.168.1.42:5555"
+                          className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-2.5 py-2 text-[14px] outline-none focus:border-accent-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={connect}
+                          disabled={connectBusy || !connectAddress.trim()}
+                          className="rounded-lg bg-accent-primary px-3 py-2 text-[14px] font-medium text-white disabled:opacity-50"
+                        >
+                          Connecter
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="text-[14px] text-text-secondary">Aucun appareil connecté.</p>
+                )}
+                {connectError ? <p className="mt-2 text-[14px] text-red-300">{connectError}</p> : null}
+              </section>
+            )}
+            {settingsPage === 'desktop' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Palette size={20} className="text-accent-primary" /> Bureau du téléphone
+                </h3>
+                <p className="mb-3 text-[14px] text-text-secondary">Choisis le fond et les widgets visibles sur l’accueil Orbit du téléphone.</p>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {PHONE_HOME_BACKGROUNDS.map(({ id, label, css }) => (
+                    <button key={id} type="button" onClick={() => saveSettings({ homeBackground: id, homeBackgroundImage: '' })}
+                      className={`h-16 w-24 rounded-lg border bg-cover bg-center text-[14px] font-medium text-white shadow-sm transition-transform hover:scale-[1.03] ${settings.homeBackground === id && !settings.homeBackgroundImage ? 'border-accent-primary ring-2 ring-accent-primary/50' : 'border-white/20'}`}
+                      style={{ backgroundImage: css }}>
+                      <span className="rounded bg-black/45 px-1.5 py-0.5">{label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <input
+                    ref={wallpaperFileRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.gif"
+                    className="hidden"
+                    onChange={choosePhoneWallpaper}
+                  />
+                  <input
+                    type="url"
+                    value={wallpaperUrl.startsWith('data:') ? '' : wallpaperUrl}
+                    onChange={(event) => setWallpaperUrl(event.target.value)}
+                    placeholder="https://… (image)"
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-2.5 py-2 text-[14px] outline-none focus:border-accent-primary"
+                  />
+                  <button type="button" onClick={() => saveSettings({ homeBackgroundImage: wallpaperUrl.trim() })} disabled={!wallpaperUrl.trim()} className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover disabled:opacity-40">
+                    Appliquer l’URL
+                  </button>
+                  <button type="button" onClick={() => wallpaperFileRef.current?.click()} className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover">
+                    Fichier…
+                  </button>
+                  {settings.homeBackgroundImage ? (
+                    <button type="button" onClick={() => saveSettings({ homeBackgroundImage: '' })} className="rounded-lg px-2 py-2 text-[14px] text-text-secondary hover:bg-bg-hover">
+                      Retirer
+                    </button>
                   ) : null}
-                </>
-              ) : (
-                <p className="text-xs text-text-muted">Aucun appareil connecté.</p>
-              )}
-              {connectError ? <p className="mt-2 text-xs text-red-300">{connectError}</p> : null}
-            </section>
+                </div>
+                <h4 className="mt-5 border-t border-border pt-4 text-[16px] font-semibold">Widgets et raccourcis</h4>
+                <p className="my-2 text-[14px] text-text-secondary">Choisis une disposition puis personnalise les cartes sur l’accueil avec « Ajouter ».</p>
+                <Toggle
+                  label="Dock en bas du bureau"
+                  hint="Les applications épinglées, la navigation du téléphone et le miroir, toujours à portée."
+                  checked={settings.homeDock !== false}
+                  onChange={(v) => saveSettings({ homeDock: v })}
+                />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => saveSettings({ homeWidgets: presetLayout('sobre') })}
+                    className="rounded-lg border border-border px-2.5 py-2 text-[14px] hover:bg-bg-hover"
+                    title="L’heure et les favoris, rien de plus"
+                  >
+                    Bureau sobre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveSettings({ homeWidgets: presetLayout('complet') })}
+                    className="rounded-lg border border-border px-2.5 py-2 text-[14px] hover:bg-bg-hover"
+                    title="Toutes les cartes disponibles"
+                  >
+                    Tout afficher
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveSettings({ homeWidgets: [] })}
+                    className="rounded-lg border border-border px-2.5 py-2 text-[14px] hover:bg-bg-hover"
+                    title="Un bureau nu : le fond d’écran, le volet et le dock"
+                  >
+                    Bureau nu
+                  </button>
+                </div>
+                <div className="mt-4 border-t border-border pt-3">
+                  <h4 className="mb-2 text-[14px] font-medium text-text-secondary">Tiroir d’applications</h4>
+                  <Range
+                    label="Taille des icônes"
+                    value={settings.iconSize === 'small' ? 1 : settings.iconSize === 'large' ? 3 : 2}
+                    min={1}
+                    max={3}
+                    step={1}
+                    suffix={settings.iconSize === 'small' ? ' (petit)' : settings.iconSize === 'large' ? ' (grand)' : ' (moyen)'}
+                    onChange={(v) => saveSettings({ iconSize: v === 1 ? 'small' : v === 3 ? 'large' : 'medium' })}
+                  />
+                  <Range
+                    label="Largeur minimale d'une tuile"
+                    value={settings.gridMin}
+                    min={88}
+                    max={240}
+                    step={4}
+                    suffix=" px"
+                    onChange={(v) => saveSettings({ gridMin: v })}
+                  />
+                </div>
+              </section>
+            )}
+            {settingsPage === 'windows' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Monitor size={20} className="text-accent-primary" /> Fenêtres des applications
+                </h3>
+                <label className="my-2 block text-[14px]">
+                  Ouverture des applications
+                  <select
+                    className="mt-1 w-full rounded-lg border border-border bg-bg-primary px-2 py-2"
+                    value={appMode}
+                    onChange={(event) => {
+                      localStorage.setItem(WINDOW_MODE_KEY, event.target.value);
+                      setAppMode(event.target.value);
+                    }}
+                  >
+                    <option value="auto">Miroir pour Téléphone, Contacts et Messages</option>
+                    <option value="shared">Toutes dans le même miroir</option>
+                    <option value="separate">Une fenêtre par application</option>
+                  </select>
+                </label>
+                <p className="mb-3 text-[14px] leading-relaxed text-text-secondary">
+                  Le miroir affiche l’écran réel du téléphone, y compris le choix de la SIM et les passages entre applications.
+                  Ferme les fenêtres séparées déjà ouvertes avant de changer de mode. Les dimensions ci-dessous concernent les fenêtres séparées.
+                </p>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {[
+                    ['landscape', 'Paysage'],
+                    ['portrait', 'Portrait'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => saveSettings({ appDisplayOrientation: value })}
+                      className={`rounded-lg border px-3 py-2 text-[14px] transition-colors ${
+                        settings.appDisplayOrientation === value
+                          ? 'border-accent-primary bg-accent-primary/15 text-accent-primary'
+                          : 'border-border text-text-secondary hover:bg-bg-hover'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <Range
+                  label="Largeur de l'écran Android virtuel"
+                  value={settings.appDisplayWidth}
+                  min={800}
+                  max={1920}
+                  step={80}
+                  suffix=" px"
+                  onChange={(v) => saveSettings({ appDisplayWidth: v })}
+                />
+                <Range
+                  label="Hauteur de l'écran Android virtuel"
+                  value={settings.appDisplayHeight}
+                  min={480}
+                  max={1400}
+                  step={40}
+                  suffix=" px"
+                  onChange={(v) => saveSettings({ appDisplayHeight: v })}
+                />
+                <Range
+                  label="Densité Android"
+                  value={settings.appDisplayDpi}
+                  min={72}
+                  max={320}
+                  step={8}
+                  suffix=" dpi"
+                  onChange={(v) => saveSettings({ appDisplayDpi: v })}
+                />
+                <Range
+                  label="Taille initiale de la fenêtre"
+                  value={settings.appWindowScale}
+                  min={35}
+                  max={85}
+                  step={5}
+                  suffix=" % du bureau"
+                  onChange={(v) => saveSettings({ appWindowScale: v })}
+                />
+                <Toggle
+                  label="Adapter l'écran Android au redimensionnement"
+                  hint="Avec scrcpy 4+, Android recalcule son interface quand tu redimensionnes la fenêtre. La densité suit la taille pour garder des proportions lisibles."
+                  checked={settings.appFollowWindow}
+                  onChange={(v) => saveSettings({ appFollowWindow: v })}
+                />
+                <button type="button" onClick={async () => { await apiRef.current?.stopApp?.({}); setError(''); }} className="mt-2 rounded-lg border border-border px-3 py-2 text-[14px] text-text-secondary transition hover:bg-bg-hover">
+                  Fermer les fenêtres d’applications pour appliquer les réglages
+                </button>
+                <p className="mt-1 text-[14px] leading-relaxed text-text-secondary">
+                  Certaines applications imposent le portrait. L'orientation Paysage leur fournit un écran large,
+                  mais Android respecte toujours les choix d'orientation imposés par l'application.
+                </p>
+              </section>
+            )}
+            {settingsPage === 'mirror' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Smartphone size={20} className="text-accent-primary" /> Fenêtre miroir
+                </h3>
+                <Toggle
+                  label="Son du téléphone"
+                  hint="Transmet le son à l’ordinateur dans le miroir ou une fenêtre d’application. Scrcpy ≥ 2 et Android 11+ requis. Le miroir ouvert redémarre automatiquement ; ferme puis rouvre les fenêtres d’apps déjà ouvertes pour appliquer le choix."
+                  checked={settings.mirrorAudio}
+                  disabled={!scrcpyCapabilities(engine?.found?.version).audio}
+                  onChange={async (value) => {
+                    await saveSettings({ mirrorAudio: value });
+                    if (!mirrorRunning || !serial) return;
+                    try {
+                      const result = await apiRef.current?.startMirror({ serial, title: device?.model || 'Téléphone' });
+                      setMirrorRunning(!!result?.success);
+                      if (!result?.success) setError(result?.error || 'Le son ne peut pas être transmis par cet appareil.');
+                      else setError('');
+                    } catch (err) {
+                      setMirrorRunning(false);
+                      setError(err?.message || 'Impossible de redémarrer le miroir avec le son.');
+                    }
+                  }}
+                />
+                <Toggle
+                  label="Toujours au premier plan"
+                  hint="La fenêtre miroir reste au-dessus des autres."
+                  checked={settings.mirrorAlwaysOnTop}
+                  onChange={(v) => saveSettings({ mirrorAlwaysOnTop: v })}
+                />
+                {/* Ces deux-là étaient APPLIQUÉS au miroir mais réglables nulle
+                    part : sur une machine modeste ou un lien sans fil, ce sont
+                    précisément les deux boutons qu'on cherche. */}
+                {/* Bornes alignées sur `normalizePhoneSettings` : un curseur qui
+                    descend à 10 i/s alors que le schéma remonte à 15 mentirait
+                    sur ce qui a été enregistré. */}
+                <Range
+                  label="Images par seconde"
+                  value={settings.mirrorFps}
+                  min={15}
+                  max={60}
+                  step={5}
+                  suffix=" i/s"
+                  onChange={(v) => saveSettings({ mirrorFps: v })}
+                />
+                <label className="mb-2 block">
+                  <span className="mb-1 block text-[14px] text-text-secondary">Débit vidéo</span>
+                  <select
+                    value={settings.mirrorBitrate}
+                    onChange={(e) => saveSettings({ mirrorBitrate: e.target.value })}
+                    className="w-full rounded-lg border border-border bg-bg-primary px-2 py-2 text-[14px] outline-none focus:border-accent-primary"
+                  >
+                    {/* Valeurs acceptées par le schéma (`BITRATES`) : scrcpy
+                        attend un suffixe, pas un nombre d'octets. */}
+                    {['2M', '4M', '6M', '8M', '12M', '16M', '24M'].map((rate) => (
+                      <option key={rate} value={rate}>
+                        {rate.replace('M', ' Mb/s')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="mb-2 text-[14px] leading-relaxed text-text-secondary">
+                  Baisser l’un ou l’autre allège le miroir sur une liaison sans fil ou une machine
+                  modeste. Les fenêtres déjà ouvertes gardent leurs réglages jusqu’à leur réouverture.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={openPhoneMirror}
+                    disabled={!serial}
+                    className="rounded-lg bg-accent-primary px-3 py-2 text-[14px] font-medium text-white hover:bg-accent-hover disabled:opacity-40"
+                  >
+                    Ouvrir le miroir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await apiRef.current?.stopMirror();
+                      setMirrorRunning(false);
+                    }}
+                    disabled={!mirrorRunning}
+                    className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover disabled:opacity-40"
+                  >
+                    Fermer le miroir
+                  </button>
+                </div>
+              </section>
+            )}
+            {settingsPage === 'notifications' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Bell size={20} className="text-accent-primary" /> Notifications
+                </h3>
+                <Toggle
+                  label="Alerte du bureau à chaque notification"
+                  hint="Les appels entrants affichent aussi un toast Orbit avec Décrocher et Refuser. Les notifications restent consultables dans la cloche d'Orbit."
+                  checked={settings.desktopNotifications}
+                  onChange={(v) => saveSettings({ desktopNotifications: v })}
+                />
+                <p className="mt-1 text-[14px] leading-relaxed text-text-secondary">
+                  Les notifications sont actualisées toutes les 12 secondes. Écarter une notification la masque sur Android pendant 24 heures.
+                </p>
+              </section>
+            )}
+            {settingsPage === 'performance' && (
+              <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                <h3 className="mb-4 flex items-center gap-2 text-[20px] font-semibold">
+                  <Monitor size={20} className="text-accent-primary" /> Aperçu et performances
+                </h3>
+                <Range
+                  label="Résolution maximale de la capture"
+                  value={settings.captureWidth}
+                  min={480}
+                  max={1600}
+                  step={80}
+                  suffix=" px"
+                  onChange={(v) => saveSettings({ captureWidth: v })}
+                />
+                <p className="-mt-1 text-[14px] leading-relaxed text-text-secondary">
+                  L'aperçu demande la résolution qui remplit la fenêtre, sans dépasser cette
+                  valeur. La baisser rend l'affichage plus fluide sur un téléphone lent ; la
+                  monter le rend plus net.
+                </p>
+                <Range
+                  label="Intervalle de rafraîchissement"
+                  value={settings.refreshMs}
+                  min={150}
+                  max={1500}
+                  step={50}
+                  suffix=" ms"
+                  onChange={(v) => saveSettings({ refreshMs: v })}
+                />
+                <Range
+                  label="Extractions d'icônes simultanées"
+                  value={settings.iconConcurrency}
+                  min={1}
+                  max={6}
+                  onChange={(v) => saveSettings({ iconConcurrency: v })}
+                />
+                <Toggle
+                  label="Afficher les applications système"
+                  hint="La liste est plus longue et les icônes mettent plus de temps à venir."
+                  checked={settings.showSystemApps}
+                  onChange={(v) => refreshApps(v)}
+                />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshApps()}
+                    className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover"
+                  >
+                    Recharger la liste des applications
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await apiRef.current?.clearCache(serial);
+                      ICON_CACHE.clear();
+                      ICON_MISS.clear();
+                      setApps([]);
+                      setAppsToken((n) => n + 1);
+                    }}
+                    disabled={!serial}
+                    className="rounded-lg border border-border px-3 py-2 text-[14px] hover:bg-bg-hover disabled:opacity-40"
+                  >
+                    Effacer les icônes en cache
+                  </button>
+                </div>
+              </section>
+            )}
+            {settingsPage === 'engine' && (
+              <div className="space-y-4">
+                <EngineCard
+                  engine={engine}
+                  latest={status?.engine?.latest}
+                  progress={engineProgress}
+                  busy={engineBusy}
+                  error={engineError}
+                  targetAvailable={status?.engine?.targetAvailable !== false}
+                  platform={status?.engine?.supportedPlatform}
+                  onInstall={installEngine}
+                />
 
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-1 flex items-center gap-2 text-sm font-medium">
-                <Palette size={15} className="text-accent-primary" /> Bureau du téléphone
-              </h3>
-              <p className="mb-3 text-xs text-text-muted">Choisis le fond et les widgets visibles sur l’accueil Orbit du téléphone.</p>
-              <div className="mb-3 flex flex-wrap gap-2">
-                {PHONE_HOME_BACKGROUNDS.map(({ id, label, css }) => (
-                  <button key={id} type="button" onClick={() => saveSettings({ homeBackground: id, homeBackgroundImage: '' })}
-                    className={`h-16 w-24 rounded-lg border bg-cover bg-center text-xs font-medium text-white shadow-sm transition-transform hover:scale-[1.03] ${settings.homeBackground === id && !settings.homeBackgroundImage ? 'border-accent-primary ring-2 ring-accent-primary/50' : 'border-white/20'}`}
-                    style={{ backgroundImage: css }}>
-                    <span className="rounded bg-black/45 px-1.5 py-0.5">{label}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <input
-                  ref={wallpaperFileRef}
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.webp,.gif"
-                  className="hidden"
-                  onChange={choosePhoneWallpaper}
-                />
-                <input
-                  type="url"
-                  value={wallpaperUrl.startsWith('data:') ? '' : wallpaperUrl}
-                  onChange={(event) => setWallpaperUrl(event.target.value)}
-                  placeholder="https://… (image)"
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-xs outline-none focus:border-accent-primary"
-                />
-                <button type="button" onClick={() => saveSettings({ homeBackgroundImage: wallpaperUrl.trim() })} disabled={!wallpaperUrl.trim()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover disabled:opacity-40">
-                  Appliquer l’URL
-                </button>
-                <button type="button" onClick={() => wallpaperFileRef.current?.click()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover">
-                  Fichier…
-                </button>
-                {settings.homeBackgroundImage ? (
-                  <button type="button" onClick={() => saveSettings({ homeBackgroundImage: '' })} className="rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-bg-hover">
-                    Retirer
-                  </button>
-                ) : null}
-              </div>
-              <p className="mb-3 text-[11px] leading-relaxed text-text-muted">
-                Scrcpy crée un nouvel écran Android avec ces dimensions. Ce réglage s’applique aux nouvelles fenêtres ; ferme les fenêtres déjà ouvertes ci-dessous avant de relancer une app. Une app peut toujours imposer sa propre orientation.
-              </p>
-              <p className="mb-3 text-[11px] leading-relaxed text-text-muted">
-                Les cartes du bureau s’ajoutent et s’enlèvent directement sur l’accueil, par le bouton
-                « Ajouter » : c’est là qu’on les voit, donc c’est là qu’on les choisit. Deux dispositions
-                de départ y sont proposées, « sobre » et « tout afficher ». Les widgets Android fournis par
-                d’autres applications ne peuvent pas être hébergés ici : Android ne les expose qu’à un
-                lanceur installé sur le téléphone. Les cartes Agenda, Lecture en cours et Stockage lisent
-                donc les mêmes données, directement sur l’appareil.
-              </p>
-              <Toggle
-                label="Dock en bas du bureau"
-                hint="Les applications épinglées, la navigation du téléphone et le miroir, toujours à portée."
-                checked={settings.homeDock !== false}
-                onChange={(v) => saveSettings({ homeDock: v })}
-              />
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => saveSettings({ homeWidgets: presetLayout('sobre') })}
-                  className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-bg-hover"
-                  title="L’heure et les favoris, rien de plus"
-                >
-                  Bureau sobre
-                </button>
-                <button
-                  type="button"
-                  onClick={() => saveSettings({ homeWidgets: presetLayout('complet') })}
-                  className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-bg-hover"
-                  title="Toutes les cartes disponibles"
-                >
-                  Tout afficher
-                </button>
-                <button
-                  type="button"
-                  onClick={() => saveSettings({ homeWidgets: [] })}
-                  className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-bg-hover"
-                  title="Un bureau nu : le fond d’écran, le volet et le dock"
-                >
-                  Bureau nu
-                </button>
-              </div>
-              <div className="mt-4 border-t border-border pt-3">
-                <h4 className="mb-2 text-xs font-medium text-text-secondary">Tiroir d’applications</h4>
-                <Range label="Taille des icônes" value={settings.iconSize === 'small' ? 1 : settings.iconSize === 'large' ? 3 : 2} min={1} max={3} step={1} suffix="" onChange={(v) => saveSettings({ iconSize: v === 1 ? 'small' : v === 3 ? 'large' : 'medium' })} />
-                {/* « Colonnes par ligne » et « Lignes visibles » ont disparu :
-                    le tiroir remplit maintenant la largeur disponible, autant
-                    de colonnes que la fenêtre en permet. Un nombre fixe
-                    laissait la moitié d'un grand écran vide. La taille des
-                    icônes ci-dessus décide seule de la densité. */}
-                <p className="mt-2 text-[11px] leading-relaxed text-text-muted">
-                  Le tiroir s’adapte à la largeur de la fenêtre : la taille des icônes décide du
-                  nombre de colonnes.
+                <section className="rounded-2xl border border-border bg-bg-secondary p-5 md:p-6">
+                  <h3 className="mb-2 text-[16px] font-medium">Mises à jour</h3>
+                  <Toggle
+                    label="Vérifier les mises à jour au démarrage"
+                    hint="Une nouvelle version de scrcpy est proposée au démarrage (jamais installée sans accord)."
+                    checked={settings.autoUpdateEngine}
+                    onChange={(v) => saveSettings({ autoUpdateEngine: v })}
+                  />
+                  <p className="mt-1 text-[14px] leading-relaxed text-text-secondary">
+                    Orbit embarque son propre scrcpy et son adb dans ses données. Rien n'est écrit dans
+                    le système, et la version du système n'est jamais modifiée.
+                  </p>
+                </section>
+                <p className="break-all pb-6 text-center text-[14px] text-text-secondary">
+                  {device ? `Connecté à ${device.serial}` : "En attente d'un appareil"}
+                  {status?.engine?.directory ? ` · ${status.engine.directory}` : ''}
                 </p>
               </div>
-            </section>
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-1 flex items-center gap-2 text-sm font-medium">
-                <Monitor size={15} className="text-accent-primary" /> Fenêtres des applications
-              </h3>
-              <label className="my-2 block text-xs">
-                Ouverture des applications
-                <select
-                  className="mt-1 w-full rounded-lg border border-border bg-bg-primary px-2 py-1.5"
-                  value={appMode}
-                  onChange={(event) => {
-                    localStorage.setItem(WINDOW_MODE_KEY, event.target.value);
-                    setAppMode(event.target.value);
-                  }}
-                >
-                  <option value="auto">Miroir pour Téléphone, Contacts et Messages</option>
-                  <option value="shared">Toutes dans le même miroir</option>
-                  <option value="separate">Une fenêtre par application</option>
-                </select>
-              </label>
-              <p className="mb-3 text-xs leading-relaxed text-text-muted">
-                Le miroir affiche l’écran réel du téléphone, y compris le choix de la SIM et les passages entre applications.
-                Ferme les fenêtres séparées déjà ouvertes avant de changer de mode. Les dimensions ci-dessous concernent les fenêtres séparées.
-              </p>
-              <div className="mb-3 flex flex-wrap gap-2">
-                {[
-                  ['landscape', 'Paysage'],
-                  ['portrait', 'Portrait'],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => saveSettings({ appDisplayOrientation: value })}
-                    className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
-                      settings.appDisplayOrientation === value
-                        ? 'border-accent-primary bg-accent-primary/15 text-accent-primary'
-                        : 'border-border text-text-muted hover:bg-bg-hover'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <Range
-                label="Largeur de l'écran Android virtuel"
-                value={settings.appDisplayWidth}
-                min={800}
-                max={1920}
-                step={80}
-                suffix=" px"
-                onChange={(v) => saveSettings({ appDisplayWidth: v })}
-              />
-              <Range
-                label="Hauteur de l'écran Android virtuel"
-                value={settings.appDisplayHeight}
-                min={480}
-                max={1400}
-                step={40}
-                suffix=" px"
-                onChange={(v) => saveSettings({ appDisplayHeight: v })}
-              />
-              <Range
-                label="Densité Android"
-                value={settings.appDisplayDpi}
-                min={72}
-                max={320}
-                step={8}
-                suffix=" dpi"
-                onChange={(v) => saveSettings({ appDisplayDpi: v })}
-              />
-              <Range
-                label="Taille initiale de la fenêtre"
-                value={settings.appWindowScale}
-                min={35}
-                max={85}
-                step={5}
-                suffix=" % du bureau"
-                onChange={(v) => saveSettings({ appWindowScale: v })}
-              />
-              <Toggle
-                label="Adapter l'écran Android au redimensionnement"
-                hint="Avec scrcpy 4+, Android recalcule son interface quand tu redimensionnes la fenêtre. La densité suit la taille pour garder des proportions lisibles."
-                checked={settings.appFollowWindow}
-                onChange={(v) => saveSettings({ appFollowWindow: v })}
-              />
-              <button type="button" onClick={async () => { await apiRef.current?.stopApp?.({}); setError(''); }} className="mt-2 rounded-lg border border-border px-3 py-1.5 text-xs text-text-secondary transition hover:bg-bg-hover">
-                Fermer les fenêtres d’applications pour appliquer les réglages
-              </button>
-              <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                Certaines applications imposent le portrait. L'orientation Paysage leur fournit un écran large,
-                mais Android respecte toujours les choix d'orientation imposés par l'application.
-              </p>
-            </section>
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
-                <Monitor size={15} className="text-accent-primary" /> Aperçu et performances
-              </h3>
-              <Range
-                label="Résolution maximale de la capture"
-                value={settings.captureWidth}
-                min={480}
-                max={1600}
-                step={80}
-                suffix=" px"
-                onChange={(v) => saveSettings({ captureWidth: v })}
-              />
-              <p className="-mt-1 text-[11px] leading-relaxed text-text-muted">
-                L'aperçu demande la résolution qui remplit la fenêtre, sans dépasser cette
-                valeur. La baisser rend l'affichage plus fluide sur un téléphone lent ; la
-                monter le rend plus net.
-              </p>
-              <Range
-                label="Intervalle de rafraîchissement"
-                value={settings.refreshMs}
-                min={150}
-                max={1500}
-                step={50}
-                suffix=" ms"
-                onChange={(v) => saveSettings({ refreshMs: v })}
-              />
-              <Range
-                label="Taille des icônes"
-                value={settings.iconSize === 'small' ? 1 : settings.iconSize === 'large' ? 3 : 2}
-                min={1}
-                max={3}
-                step={1}
-                suffix={settings.iconSize === 'small' ? ' (petit)' : settings.iconSize === 'large' ? ' (grand)' : ' (moyen)'}
-                onChange={(v) => saveSettings({ iconSize: v === 1 ? 'small' : v === 3 ? 'large' : 'medium' })}
-              />
-              <Range
-                label="Largeur minimale d'une tuile"
-                value={settings.gridMin}
-                min={88}
-                max={240}
-                step={4}
-                suffix=" px"
-                onChange={(v) => saveSettings({ gridMin: v })}
-              />
-              <Range
-                label="Extractions d'icônes simultanées"
-                value={settings.iconConcurrency}
-                min={1}
-                max={6}
-                onChange={(v) => saveSettings({ iconConcurrency: v })}
-              />
-              <Toggle
-                label="Afficher les applications système"
-                hint="La liste est plus longue et les icônes mettent plus de temps à venir."
-                checked={settings.showSystemApps}
-                onChange={(v) => refreshApps(v)}
-              />
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => refreshApps()}
-                  className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover"
-                >
-                  Recharger la liste des applications
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiRef.current?.clearCache(serial);
-                    ICON_CACHE.clear();
-                    ICON_MISS.clear();
-                    setApps([]);
-                    setAppsToken((n) => n + 1);
-                  }}
-                  disabled={!serial}
-                  className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover disabled:opacity-40"
-                >
-                  Effacer les icônes en cache
-                </button>
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
-                <Bell size={15} className="text-accent-primary" /> Notifications
-              </h3>
-              <Toggle
-                label="Alerte du bureau à chaque notification"
-                hint="Les appels entrants affichent aussi un toast Orbit avec Décrocher et Refuser. Les notifications restent consultables dans la cloche d'Orbit."
-                checked={settings.desktopNotifications}
-                onChange={(v) => saveSettings({ desktopNotifications: v })}
-              />
-              <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                Orbit interroge le téléphone toutes les 12 secondes (liste des clés seulement ; le détail n'est
-                lu que lorsqu'une notification apparaît). Écarter une notification la met en sommeil 24 h sur
-                Android — c'est la seule action que le débogage USB autorise.
-              </p>
-            </section>
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
-                <Smartphone size={15} className="text-accent-primary" /> Fenêtre miroir
-              </h3>
-              <Toggle
-                label="Son du téléphone"
-                hint="Transmet le son à l’ordinateur dans le miroir ou une fenêtre d’application. Scrcpy ≥ 2 et Android 11+ requis. Le miroir ouvert redémarre automatiquement ; ferme puis rouvre les fenêtres d’apps déjà ouvertes pour appliquer le choix."
-                checked={settings.mirrorAudio}
-                disabled={!scrcpyCapabilities(engine?.found?.version).audio}
-                onChange={async (value) => {
-                  await saveSettings({ mirrorAudio: value });
-                  if (!mirrorRunning || !serial) return;
-                  try {
-                    const result = await apiRef.current?.startMirror({ serial, title: device?.model || 'Téléphone' });
-                    setMirrorRunning(!!result?.success);
-                    if (!result?.success) setError(result?.error || 'Le son ne peut pas être transmis par cet appareil.');
-                    else setError('');
-                  } catch (err) {
-                    setMirrorRunning(false);
-                    setError(err?.message || 'Impossible de redémarrer le miroir avec le son.');
-                  }
-                }}
-              />
-              <Toggle
-                label="Toujours au premier plan"
-                hint="La fenêtre miroir reste au-dessus des autres."
-                checked={settings.mirrorAlwaysOnTop}
-                onChange={(v) => saveSettings({ mirrorAlwaysOnTop: v })}
-              />
-              {/* Ces deux-là étaient APPLIQUÉS au miroir mais réglables nulle
-                  part : sur une machine modeste ou un lien sans fil, ce sont
-                  précisément les deux boutons qu'on cherche. */}
-              {/* Bornes alignées sur `normalizePhoneSettings` : un curseur qui
-                  descend à 10 i/s alors que le schéma remonte à 15 mentirait
-                  sur ce qui a été enregistré. */}
-              <Range
-                label="Images par seconde"
-                value={settings.mirrorFps}
-                min={15}
-                max={60}
-                step={5}
-                suffix=" i/s"
-                onChange={(v) => saveSettings({ mirrorFps: v })}
-              />
-              <label className="mb-2 block">
-                <span className="mb-1 block text-xs text-text-secondary">Débit vidéo</span>
-                <select
-                  value={settings.mirrorBitrate}
-                  onChange={(e) => saveSettings({ mirrorBitrate: e.target.value })}
-                  className="w-full rounded-lg border border-border bg-bg-primary px-2 py-1.5 text-xs outline-none focus:border-accent-primary"
-                >
-                  {/* Valeurs acceptées par le schéma (`BITRATES`) : scrcpy
-                      attend un suffixe, pas un nombre d'octets. */}
-                  {['2M', '4M', '6M', '8M', '12M', '16M', '24M'].map((rate) => (
-                    <option key={rate} value={rate}>
-                      {rate.replace('M', ' Mb/s')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="mb-2 text-[11px] leading-relaxed text-text-muted">
-                Baisser l’un ou l’autre allège le miroir sur une liaison sans fil ou une machine
-                modeste. Les fenêtres déjà ouvertes gardent leurs réglages jusqu’à leur réouverture.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={openPhoneMirror}
-                  disabled={!serial}
-                  className="rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40"
-                >
-                  Ouvrir le miroir
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiRef.current?.stopMirror();
-                    setMirrorRunning(false);
-                  }}
-                  disabled={!mirrorRunning}
-                  className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-bg-hover disabled:opacity-40"
-                >
-                  Fermer le miroir
-                </button>
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-border bg-bg-secondary p-4">
-              <h3 className="mb-2 text-sm font-medium">Moteur</h3>
-              <Toggle
-                label="Mettre à jour automatiquement"
-                hint="Une nouvelle version de scrcpy est proposée au démarrage (jamais installée sans accord)."
-                checked={settings.autoUpdateEngine}
-                onChange={(v) => saveSettings({ autoUpdateEngine: v })}
-              />
-              <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                Orbit embarque son propre scrcpy et son adb dans ses données. Rien n'est écrit dans
-                le système, et la version du système n'est jamais modifiée.
-              </p>
-            </section>
-
-            <p className="break-all pb-6 text-center text-[11px] text-text-muted">
-              {device ? `Connecté à ${device.serial}` : "En attente d'un appareil"}
-              {status?.engine?.directory ? ` · ${status.engine.directory}` : ''}
-            </p>
+            )}
           </div>
         </div>
       ) : null}
@@ -2357,7 +2360,7 @@ function ScreenButton({ icon: Icon, title, onClick, active }) {
       onClick={onClick}
       title={title}
       className={`rounded-lg p-1.5 transition-colors ${
-        active ? 'bg-accent-primary/15 text-accent-primary' : 'text-text-muted hover:bg-bg-hover hover:text-text-primary'
+        active ? 'bg-accent-primary/15 text-accent-primary' : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
       }`}
     >
       <Icon size={15} />
@@ -2375,7 +2378,7 @@ function EngineCard({ engine, latest, progress, busy, error, targetAvailable, pl
     <div className="mt-4 rounded-xl border border-border bg-bg-secondary p-4">
       <div className="flex items-center gap-2">
         <Download size={15} className="text-accent-primary" />
-        <span className="text-sm font-medium">Moteur scrcpy</span>
+        <span className="text-[16px] font-medium">Moteur scrcpy</span>
         {engine?.found ? (
           <Pill tone={update ? 'warn' : 'good'}>
             {engine.found.version}
@@ -2384,10 +2387,10 @@ function EngineCard({ engine, latest, progress, busy, error, targetAvailable, pl
         ) : (
           <Pill tone="warn">Non installé</Pill>
         )}
-        {latest && update ? <span className="text-[11px] text-text-muted">→ {latest}</span> : null}
+        {latest && update ? <span className="text-[14px] text-text-secondary">→ {latest}</span> : null}
       </div>
 
-      <p className="mt-1 text-xs leading-relaxed text-text-muted">
+      <p className="mt-1 text-[14px] leading-relaxed text-text-secondary">
         {targetAvailable === false
           ? `Aucune archive officielle de scrcpy pour ${platform || 'cette plateforme'}. L'appareil reste utilisable avec un scrcpy installé sur le système.`
           : engine?.found
@@ -2401,23 +2404,23 @@ function EngineCard({ engine, latest, progress, busy, error, targetAvailable, pl
         </div>
       ) : null}
       {progress?.phase === 'extract' ? (
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-text-muted">
+        <p className="mt-2 flex items-center gap-1.5 text-[14px] text-text-secondary">
           <Loader2 size={12} className="animate-spin" /> Extraction de l'archive…
         </p>
       ) : null}
       {progress?.phase === 'done' ? (
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-400">
+        <p className="mt-2 flex items-center gap-1.5 text-[14px] text-emerald-400">
           <Check size={12} /> Moteur {progress.version} prêt.
         </p>
       ) : null}
 
-      {error ? <p className="mt-2 whitespace-pre-wrap break-words text-xs text-red-300">{error}</p> : null}
+      {error ? <p className="mt-2 whitespace-pre-wrap break-words text-[14px] text-red-300">{error}</p> : null}
 
       <button
         type="button"
         onClick={onInstall}
         disabled={busy || targetAvailable === false}
-        className="mt-3 flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40"
+        className="mt-3 flex items-center gap-1.5 rounded-lg bg-accent-primary px-3 py-2 text-[14px] font-medium text-white hover:bg-accent-hover disabled:opacity-40"
       >
         {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
         {engine?.found ? (update ? 'Mettre à jour le moteur' : 'Réinstaller le moteur') : 'Installer le moteur'}

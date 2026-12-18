@@ -11,6 +11,7 @@ export function installPhoneAPI() {
     phone: {
     status: () => invoke('phone:status'),
     refreshDevices: () => invoke('phone:refreshDevices'),
+    connections: (connectionsFor) => invoke('phone:refreshDevices', { connectionsFor }),
     connect: (address, name) => invoke('phone:connect', { address, name }),
     pair: (payload) => invoke('phone:pair', payload),
     discoverWireless: () => invoke('phone:discoverWireless', {}),

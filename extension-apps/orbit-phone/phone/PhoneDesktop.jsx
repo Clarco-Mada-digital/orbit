@@ -63,7 +63,7 @@ import {
   removeWidget,
   widgetDefinition,
 } from '../../../src/lib/phoneDesktop.js';
-import ConnectionActions from './ConnectionActions';
+import ConnectionActions, { ConnectionStatus } from './ConnectionActions';
 import PhoneWidget, { WIDGET_ICONS } from './PhoneWidgets';
 
 // Hauteur d'une rangée de la grille. Une carte « lg » en occupe deux.
@@ -218,16 +218,7 @@ export default function PhoneDesktop({
           </span>
 
           <span className="ml-auto flex items-center gap-2 sm:ml-0">
-            {device?.wifiEnabled === false ? (
-              <WifiOff size={12} className="text-white/30" />
-            ) : (
-              <Wifi size={12} className={device?.wifiEnabled ? 'text-sky-200' : 'text-white/30'} />
-            )}
-            {device?.bluetoothEnabled === false ? (
-              <BluetoothOff size={12} className="text-white/30" />
-            ) : (
-              <Bluetooth size={12} className={device?.bluetoothEnabled ? 'text-sky-200' : 'text-white/30'} />
-            )}
+            <ConnectionStatus inline device={device} open={actions.openDevicePanel} busy={Boolean(controlBusy)} />
             {ringer ? <RingerIcon size={12} className="text-white/55" /> : null}
             {device?.doNotDisturb ? <Moon size={12} className="text-violet-200" /> : null}
             {typeof device?.battery === 'number' ? (
@@ -385,7 +376,7 @@ export default function PhoneDesktop({
               </button>
             </div>
 
-            <ConnectionActions serial={device?.serial} notifications={notifications} open={actions.openDevicePanel} busy={Boolean(controlBusy)} />
+            <ConnectionActions device={device} notifications={notifications} open={actions.openDevicePanel} busy={Boolean(controlBusy)} />
 
             {/* Compte rendu d'un envoi : savoir OÙ le fichier est arrivé fait
                 partie du service rendu. */}

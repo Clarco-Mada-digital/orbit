@@ -50,8 +50,11 @@ Sans elle :
   cartes compactes et défilantes.
 - **Applications** : recherche par nom, paquet ou initiales, ouverture de liens,
   favoris et récents.
-- **Réseaux Wi-Fi** et **Associer** se trouvent dans le volet de l’accueil
-  et dans l’accès flottant. Le miroir s’ouvre sur les réglages Android.
+- **Wi-Fi et Bluetooth** sont visibles sur l’accueil, dans le panneau flottant
+  et sous **Réglages → Connexions**. Un clic ouvre les réglages Android.
+  Les noms apparaissent si Orbit et Android les transmettent. « Activé »
+  indique seulement que la radio fonctionne. « Non connecté » indique
+  qu’Android confirme l’absence de connexion.
   Choisissez le réseau, entrez le mot de passe dans Android ou confirmez
   l’association Bluetooth. Pour changer de Wi-Fi sans perdre la connexion
   à Orbit, branchez le téléphone en USB.
