@@ -6195,13 +6195,7 @@ function contextMenuState(wc, params) {
     wcId: wc.id,
     x: params.x,
     y: params.y,
-    zoom: (() => {
-      try {
-        return wc.getZoomFactor();
-      } catch {
-        return 1;
-      }
-    })(),
+    hostZoom: mainWindow.webContents.getZoomFactor() || 1,
     isEditable: Boolean(params.isEditable),
     canCopy: Boolean(params.editFlags?.canCopy),
     canCut: Boolean(params.editFlags?.canCut),

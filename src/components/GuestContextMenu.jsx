@@ -26,8 +26,7 @@ import { BookOpen,
   Puzzle,
 } from 'lucide-react';
 import { useT } from '../lib/i18n';
-import { getWebview } from '../lib/webviewRegistry';
-import { useStore } from '../stores/useStore';
+import { guestMenuAnchor, fitGuestMenu } from '../lib/guestMenuPosition.js';
 import { useDismiss } from '../lib/useDismiss';
 
 // ---------------------------------------------------------------------------
@@ -45,6 +44,20 @@ import { useDismiss } from '../lib/useDismiss';
 const MENU_WIDTH = 248;
 const MARGIN = 8;
 
+// Inclure les vues des extensions et les panneaux hors du registre des apps.
+function anchorFor(state) {
+  for (const view of document.querySelectorAll('webview')) {
+    try {
+      if (view.getWebContentsId() === state.wcId) {
+        return guestMenuAnchor(state, view.getBoundingClientRect());
+      }
+    } catch {
+      // Vue en cours de montage ou de fermeture.
+    }
+  }
+  return { left: window.innerWidth / 2, top: window.innerHeight / 3 };
+}
+
 export default function GuestContextMenu() {
   const t = useT();
   const [menu, setMenu] = useState(null); // état reçu du processus principal
@@ -52,45 +65,19 @@ export default function GuestContextMenu() {
   const [shots, setShots] = useState(false); // sous-section « capture » dépliée
   const [active, setActive] = useState(-1); // navigation clavier
   const ref = useRef(null);
-  const apps = useStore((s) => s.apps);
-
-  // Où se trouve le clic à l'écran ? Le processus principal donne des
-  // coordonnées relatives au CONTENU de la page ; il faut y ajouter la position
-  // du <webview> dans la fenêtre, et tenir compte du zoom de l'app.
-  const anchorFor = useCallback(
-    (state) => {
-      for (const app of apps) {
-        const wv = getWebview(app.id);
-        if (!wv) continue;
-        let id;
-        try {
-          id = wv.getWebContentsId();
-        } catch {
-          continue;
-        }
-        if (id !== state.wcId) continue;
-        const rect = wv.getBoundingClientRect();
-        const z = state.zoom || 1;
-        return { left: rect.left + state.x * z, top: rect.top + state.y * z };
-      }
-      // Webview introuvable (app démontée entre-temps) : on centre plutôt que
-      // de poser le menu dans un coin.
-      return { left: window.innerWidth / 2, top: window.innerHeight / 3 };
-    },
-    [apps]
-  );
+  const anchor = useRef(null);
 
   useEffect(() => {
     const off = window.electronAPI?.contextMenu?.onShow?.((state) => {
       setShots(false);
       setActive(-1);
       setMenu(state);
-      setPos(anchorFor(state));
+      anchor.current = anchorFor(state);
     });
     return () => {
       if (typeof off === 'function') off();
     };
-  }, [anchorFor]);
+  }, []);
 
   const close = useCallback(() => {
     // Nettoyer les items de menu proposés par les extensions (color picker…)
@@ -120,14 +107,8 @@ export default function GuestContextMenu() {
   // fois le menu rendu, donc on ne peut décider de le retourner qu'ici.
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
-    const h = ref.current.offsetHeight;
-    setPos((p) => {
-      let left = p.left;
-      let top = p.top;
-      if (left + MENU_WIDTH + MARGIN > window.innerWidth) left = Math.max(MARGIN, left - MENU_WIDTH);
-      if (top + h + MARGIN > window.innerHeight) top = Math.max(MARGIN, window.innerHeight - h - MARGIN);
-      return left === p.left && top === p.top ? p : { left, top };
-    });
+    const { offsetWidth, offsetHeight } = ref.current;
+    setPos(fitGuestMenu(anchor.current, offsetWidth, offsetHeight, window, MARGIN));
   }, [menu, shots]);
 
   // Fermeture : clic ailleurs, Échap, perte de focus… et surtout clic DANS la

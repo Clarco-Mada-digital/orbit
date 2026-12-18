@@ -286,6 +286,7 @@ export default function PhoneFloatingAccess() {
   const onDockPointerDown = (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    suppressClickRef.current = false;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId,
@@ -895,8 +896,9 @@ export default function PhoneFloatingAccess() {
             onPointerMove={onDockPointerMove}
             onPointerUp={onDockPointerUp}
             onPointerCancel={onDockPointerCancel}
-            onClick={() => {
-              if (suppressClickRef.current) {
+            onLostPointerCapture={onDockPointerUp}
+            onClick={(event) => {
+              if (event.detail && suppressClickRef.current) {
                 suppressClickRef.current = false;
                 return;
               }
@@ -916,9 +918,9 @@ export default function PhoneFloatingAccess() {
             style={{ width: dockWidth, height: DOCK_SIZE }}
             className={`group relative grid touch-none place-items-center overflow-hidden border border-white/20 bg-slate-950/85 text-white shadow-xl shadow-black/35 backdrop-blur-2xl transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 ${
               edge === 'right'
-                ? 'rounded-l-xl border-r-0 hover:-translate-x-0.5'
+                ? 'rounded-l-xl border-r-0 hover:bg-slate-800'
                 : edge === 'left'
-                  ? 'rounded-r-xl border-l-0 hover:translate-x-0.5'
+                  ? 'rounded-r-xl border-l-0 hover:bg-slate-800'
                   : 'rounded-[16px] p-1 hover:scale-105 hover:border-white/35'
             }`}
           >

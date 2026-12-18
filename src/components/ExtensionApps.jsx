@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Play, Pause, Square, SkipForward, X, Maximize2, Music2, Check } from 'lucide-react';
 import { useExtensionApps, runAppCommand } from '../lib/extensionAppsStore';
-import { pointInHits, hitsAllowed } from '../lib/extensionApps';
+import { pointInHits, hitsAllowed, overlayClipPath } from '../lib/extensionApps';
 import { useStore } from '../stores/useStore';
 import { openExtensionApp } from '../lib/nativeApps';
 import { defaultZoomOf } from '../lib/pageZoom.js';
@@ -233,11 +233,15 @@ function setOverlayInteractive(appId, on) {
   if (on) {
     for (const [otherId, other] of overlayEls) {
       if (otherId === appId) continue;
-      if (other.style.pointerEvents !== 'none') other.style.pointerEvents = 'none';
+      if (otherId !== 'phone' && other.style.pointerEvents !== 'none') other.style.pointerEvents = 'none';
       if (other.style.zIndex !== '9000') other.style.zIndex = '9000';
     }
   }
-  if (wv.style.pointerEvents !== (on ? 'auto' : 'none')) wv.style.pointerEvents = on ? 'auto' : 'none';
+  // Le téléphone est découpé à ses zones. Même sans mouvement préalable
+  // dans Orbit, Chromium peut envoyer le premier clic directement au bouton.
+  const interactive = on || (appId === 'phone' && overlayHits.get(appId)?.length);
+  const pointerEvents = interactive ? 'auto' : 'none';
+  if (wv.style.pointerEvents !== pointerEvents) wv.style.pointerEvents = pointerEvents;
   const z = on ? '9001' : '9000';
   if (wv.style.zIndex !== z) wv.style.zIndex = z;
 }
@@ -381,7 +385,22 @@ export default function ExtensionAppsHost() {
         else delete document.documentElement.dataset.focusDim;
       }
       else if (ev.type === 'overlay') {
-        const hits = hitsAllowed(ev.hits, window.innerWidth, window.innerHeight) ? ev.hits || [] : [];
+        const view = overlayEls.get(ev.appId);
+        let hits = ev.hits || [];
+        if (ev.appId === 'phone' && view) {
+          // Le dock partage le zoom de la page de l'extension.
+          let zoom = 1;
+          try {
+            zoom = view.getZoomFactor() || 1;
+          } catch {
+            // Vue en cours de montage.
+          }
+          if (zoom !== 1) {
+            hits = hits.map(({ x, y, w, h }) => ({ x: x * zoom, y: y * zoom, w: w * zoom, h: h * zoom }));
+          }
+        }
+        if (!hitsAllowed(hits, window.innerWidth, window.innerHeight)) hits = [];
+        if (ev.appId === 'phone' && view) view.style.clipPath = overlayClipPath(hits);
         const isHover = ev.hover === true && hits.length > 0;
         overlayHits.set(ev.appId, hits);
         overlayHover.set(ev.appId, isHover);

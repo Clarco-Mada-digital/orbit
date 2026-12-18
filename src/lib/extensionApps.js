@@ -387,3 +387,10 @@ export function normalizeFeed(raw) {
     more: text(raw.more, 60), // libellé d'une action en plus (« Ouvrir le volet »)
   };
 }
+
+// Les rectangles ont tous le même sens pour conserver les zones de recouvrement.
+export function overlayClipPath(hits) {
+  if (!hits.length) return 'none';
+  const path = hits.map(({ x, y, w, h }) => `M${x} ${y}h${w}v${h}h-${w}Z`).join(' ');
+  return `path("${path}")`;
+}
