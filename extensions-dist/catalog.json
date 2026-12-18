@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T06:07:06.635Z",
+  "generatedAt": "2026-12-18T06:14:11.322Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -82,13 +82,13 @@
     {
       "file": "orbit-phone.zip",
       "name": "Téléphone Orbit",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "description": "Ajoute le Téléphone à Orbit : fenêtres de bureau indépendantes pour les applications Android, miroir séparé, notifications du mobile, fichiers du téléphone (récupération sur l’ordinateur), connexion sans câble et pilotage via adb/scrcpy.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 148917,
-      "sha256": "68e746cdab5363489ff1721704305f48f4ee3122b717525be6377593de8794b3"
+      "size": 149098,
+      "sha256": "0a3422479735ccbcdfd2e525284da191610d8799636c07b63a905e836dc2d3fe"
     },
     {
       "file": "page-to-markdown.zip",

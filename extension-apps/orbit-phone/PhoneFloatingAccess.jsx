@@ -921,9 +921,9 @@ export default function PhoneFloatingAccess() {
             style={{ width: dockWidth, height: DOCK_SIZE }}
             className={`group relative grid touch-none place-items-center overflow-hidden border border-white/20 bg-slate-950/85 text-white shadow-xl shadow-black/35 backdrop-blur-2xl transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 ${
               edge === 'right'
-                ? 'rounded-l-xl border-r-0 hover:bg-slate-800'
+                ? 'rounded-l-xl border-r-0 hover:bg-violet-600'
                 : edge === 'left'
-                  ? 'rounded-r-xl border-l-0 hover:bg-slate-800'
+                  ? 'rounded-r-xl border-l-0 hover:bg-violet-600'
                   : 'rounded-[16px] p-1 hover:scale-105 hover:border-white/35'
             }`}
           >
@@ -931,8 +931,8 @@ export default function PhoneFloatingAccess() {
                 montre d'où le reste va sortir. */}
             {edge ? (
               edge === 'right'
-                ? <ChevronLeft size={13} className="text-violet-200" />
-                : <ChevronRight size={13} className="text-violet-200" />
+                ? <ChevronLeft size={13} className="text-violet-200 transition-transform duration-150 motion-safe:group-hover:-translate-x-0.5" />
+                : <ChevronRight size={13} className="text-violet-200 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5" />
             ) : (
               // La pastille portait l'icône de la PREMIÈRE application
               // épinglée : elle annonçait donc une app, alors qu'un clic
