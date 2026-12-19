@@ -183,6 +183,8 @@ export const fr = {
 
   // Réglages — Général
   'st.startup': 'Démarrage',
+  'st.login': 'Lancer Orbit à l’ouverture de session',
+  'st.loginError': 'Impossible de vérifier le démarrage automatique. Vérifiez les paramètres système.',
   'st.startMinimized': 'Démarrer minimisé',
   'st.startupApp': 'Application au démarrage',
   'st.resumeLast': 'Reprendre la dernière app',
@@ -614,7 +616,7 @@ export const fr = {
   'st.popupExternalDesc': 'Ouvrir dans votre navigateur par défaut (la connexion peut échouer)',
   'st.linkPeek': 'Aperçu des liens ouverts « à côté »',
   'st.linkPeekDesc':
-    'Ctrl+clic, clic molette ou lien « nouvel onglet » dans une app : la page s’affiche d’abord par-dessus, avec le choix de l’ouvrir dans Orbit, à côté, dans une fenêtre détachée ou dans le navigateur. Les fenêtres de connexion (Google, paiement…) ne sont pas concernées.',
+    'Ctrl+clic, clic molette ou lien « nouvel onglet » dans une app : la page s’affiche d’abord par-dessus, avec le choix de l’ouvrir dans Orbit, à côté, dans une fenêtre détachée ou dans le navigateur. Les fenêtres de connexion (Google, paiement…) ne sont pas concernées. Ctrl+Maj+clic ouvre un onglet libre et Maj+clic une fenêtre détachée.',
   'sys.tooltip': 'Processeur ({cores} cœurs) et mémoire — {mem}',
   'profile.switch': 'Changer de profil',
   'st.focusWorkSound': 'Son de fin de session (Pomodoro)',
@@ -909,6 +911,8 @@ export const en = {
 
   // Settings — General
   'st.startup': 'Startup',
+  'st.login': 'Launch Orbit at login',
+  'st.loginError': 'Could not verify automatic startup. Check system settings.',
   'st.startMinimized': 'Start minimized',
   'st.startupApp': 'App on startup',
   'st.resumeLast': 'Resume last app',
@@ -1326,7 +1330,7 @@ export const en = {
   'st.popupExternalDesc': 'Open in your default browser (sign-in may fail)',
   'st.linkPeek': 'Preview links opened “in a new tab”',
   'st.linkPeekDesc':
-    'Ctrl+click, middle click or a “new tab” link inside an app: the page first shows on top, with the choice to open it in Orbit, beside, in a detached window or in the browser. Sign-in windows (Google, payment…) are not affected.',
+    'Ctrl+click, middle click or a “new tab” link inside an app: the page first shows on top, with the choice to open it in Orbit, beside, in a detached window or in the browser. Sign-in windows (Google, payment…) are not affected. Ctrl+Shift+click opens a tab and Shift+click opens a detached window.',
   'sys.tooltip': 'CPU ({cores} cores) and memory — {mem}',
   'profile.switch': 'Switch profile',
   'st.focusWorkSound': 'End-of-session sound (Pomodoro)',

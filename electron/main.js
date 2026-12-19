@@ -1,4 +1,5 @@
 import { app, BrowserWindow, session, ipcMain, shell, Notification, dialog, net, screen, Menu, globalShortcut, Tray, nativeImage, powerMonitor, powerSaveBlocker, webContents, desktopCapturer, protocol } from 'electron';
+import { desktopEntry, callbackProtocol } from './launch.js';
 import path from 'path';
 import fs from 'fs';
 import os from 'node:os';
@@ -1914,6 +1915,10 @@ function setupPermissions(ses) {
       const rawCb = typeof a === 'function' ? a : typeof c === 'function' ? c : null;
       if (!rawCb) return;
       const details = b || {};
+      if (permission === 'openExternal') {
+        confirmExternalApp(wc, details.externalURL, details.requestingUrl).then(rawCb, () => rawCb(false));
+        return;
+      }
       const capture = permission === 'media' || permission === 'display-capture';
       // Mode panique : ni notification ni capture tant qu'il dure.
       if (panicActive && (capture || permission === 'notifications')) {
@@ -5229,8 +5234,14 @@ function rememberGuestPartition(guestContents) {
   if (!guestContents || pendingGuestPartition === null) return;
   const partition = pendingGuestPartition;
   pendingGuestPartition = null;
-  guestPartitions.set(guestContents.id, partition);
-  guestContents.once('destroyed', () => guestPartitions.delete(guestContents.id));
+  trackPartition(guestContents, partition);
+}
+
+function trackPartition(contents, partition) {
+  if (!partition) return;
+  const id = contents.id;
+  guestPartitions.set(id, partition);
+  contents.once('destroyed', () => guestPartitions.delete(id));
 }
 
 // Style des fenêtres secondaires, choisi dans Paramètres → Apparence :
@@ -5494,6 +5505,50 @@ ipcMain.handle('peek:detach', (event, { url, partition } = {}) => {
   return { success: true };
 });
 
+const externalDialogs = new WeakSet();
+async function confirmExternalApp(wc, url, source) {
+  const scheme = callbackProtocol(url);
+  if (!scheme || panicActive || !wc || wc.isDestroyed() || externalDialogs.has(wc)) return false;
+  const page = wc.getURL();
+  if (!isWebUrl(page)) return false;
+  const origin = new URL(page).origin;
+  if (source && new URL(source).origin !== origin) return false;
+  if (sitePermissions.decisionFor(origin, 'openExternal') === 'deny') return false;
+  const owner = owningWindow(wc);
+  if (!owner || owner.isDestroyed()) return false;
+  externalDialogs.add(wc);
+  try {
+    const name = app.getApplicationNameForProtocol(scheme + '://');
+    const { response } = await dialog.showMessageBox(owner, {
+      type: 'question', title: 'Orbit', buttons: ['Annuler', 'Ouvrir'], defaultId: 0, cancelId: 0,
+      message: 'Continuer dans une application externe ?',
+      detail: origin + ' demande à ouvrir ' + (name || 'une application') + ' (' + scheme + ':).',
+    });
+    return response === 1 && !panicActive && !wc.isDestroyed() && wc.getURL() === page;
+  } finally {
+    externalDialogs.delete(wc);
+  }
+}
+
+async function externalPopup(wc, url) {
+  try {
+    if (await confirmExternalApp(wc, url)) await shell.openExternal(url);
+  } catch {
+    if (!wc.isDestroyed()) dialog.showErrorBox('Orbit', 'Impossible d’ouvrir cette application.');
+  }
+}
+
+ipcMain.on('guest:link', (event, url, tab) => {
+  const wc = event.sender;
+  const partition = guestPartitions.get(wc.id);
+  if (!partition || !isWebUrl(url) || panicActive || denyAdPopup(wc, url)) return;
+  if (matchLinkRule(linkRules, url)?.action === 'block') return;
+  if (!tab || tunnelOf(wc)) return createOrbitPopup(url, partition);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  showMainWindow();
+  mainWindow.webContents.send('link:peek', { url, partition, tab: true });
+});
+
 function openInAppPopup(guestContents, url, disposition = 'default') {
   const from = hostOf(guestContents.getURL());
   const blank = !url || url === 'about:blank' || url === 'about:blank#blocked';
@@ -5528,7 +5583,7 @@ function openInAppPopup(guestContents, url, disposition = 'default') {
   }
 
   if (!(url.startsWith('http://') || url.startsWith('https://'))) {
-    permLog(`fenêtre refusée pour ${from} — schéma non géré (${String(url).slice(0, 24)}…)`);
+    void externalPopup(guestContents, url);
     return { action: 'deny' };
   }
 
@@ -5712,7 +5767,32 @@ function openCaptivePortalWindow(url) {
   watchCaptiveResolved();
 }
 
-function createWindow() {
+const minimizedFlag = () => path.join(app.getPath('userData'), 'start-minimized');
+ipcMain.handle('startup:minimized', (_event, enabled) => {
+  if (enabled === true) fs.writeFileSync(minimizedFlag(), '');
+  else if (enabled === false) fs.rmSync(minimizedFlag(), { force: true });
+});
+
+ipcMain.handle('startup:login', (_event, enabled) => {
+  const { execPath, execArgs } = systemIntegrationContext();
+  if (process.platform === 'linux') {
+    const dir = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart');
+    const file = path.join(dir, 'orbit.desktop');
+    const entry = desktopEntry(execPath, execArgs);
+    if (enabled === true) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, entry);
+    } else if (enabled === false) fs.rmSync(file, { force: true });
+    return fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry;
+  }
+  if (!app.isPackaged) throw new Error('Packaged app required');
+  if (typeof enabled === 'boolean') app.setLoginItemSettings({ openAtLogin: enabled });
+  return app.getLoginItemSettings().openAtLogin;
+});
+
+function createWindow(initial = false) {
+  const minimized = initial && !pendingOpenLinks.length && !openLinksFromArgv(process.argv.slice(1)).length
+    && fs.existsSync(minimizedFlag());
   // Restaure la taille/position de la dernière session (si toujours visible)
   const saved = loadWindowState();
   const defaultBounds = { width: 1400, height: 900 };
@@ -5728,6 +5808,7 @@ function createWindow() {
 
   mainWindow = new BrowserWindow({
     ...restored,
+    show: !minimized,
     minWidth: 980,
     minHeight: 620,
     frame: false,
@@ -5826,7 +5907,14 @@ function createWindow() {
   });
 
   // Rétablit le mode maximisé si la dernière session l'était
-  if (saved && saved.maximized) {
+  if (minimized) {
+    const win = mainWindow;
+    win.once('ready-to-show', () => {
+      if (win.isVisible() || panicActive) return;
+      win.showInactive();
+      win.minimize();
+    });
+  } else if (saved && saved.maximized) {
     mainWindow.once('ready-to-show', () => mainWindow.maximize());
   }
 
@@ -9462,6 +9550,60 @@ function setupPartitionSession(partition) {
 
 // Ouvrir une app dans une fenêtre DÉTACHÉE (séparée), en réutilisant la même
 // partition → session/connexion partagée avec l'onglet embarqué.
+const attachDetachedPopupHandler = (contents, parentWindow) => {
+  contents.setWindowOpenHandler(({ url: popupUrl }) => {
+    if (
+      popupUrl !== 'about:blank' &&
+      !/^https?:\/\//.test(popupUrl)
+    ) {
+      void externalPopup(contents, popupUrl);
+      return { action: 'deny' };
+    }
+    // Même filtre que dans la fenêtre principale : une pop-up publicitaire
+    // n'a pas à s'ouvrir parce qu'on est dans une fenêtre détachée.
+    if (popupUrl !== 'about:blank' && denyAdPopup(contents, popupUrl)) {
+      return { action: 'deny' };
+    }
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        parent: parentWindow,
+        width: 920,
+        height: 720,
+        maximizable: true,
+        fullscreenable: true,
+        autoHideMenuBar: true,
+        backgroundColor: '#0a0a0f',
+        webPreferences: {
+          session: contents.session,
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          spellcheck: true,
+          preload: path.join(__dirname, 'credentials-preload.cjs'),
+        },
+      },
+    };
+  });
+  attachChildWindows(contents);
+};
+const attachChildWindows = (contents) => {
+  contents.on('did-create-window', (childWindow) => {
+    trackPartition(childWindow.webContents, guestPartitions.get(contents.id));
+    attachMouseNavigation(childWindow.webContents);
+    childWindow.webContents.setUserAgent(CHROME_UA);
+    attachPageShortcuts(childWindow.webContents);
+    attachWindowShortcuts(childWindow.webContents);
+    attachWindowContextMenu(childWindow.webContents, childWindow);
+    attachWindowZoomPersistence(childWindow.webContents);
+    // Une fenêtre ouverte depuis la page reprend son zoom, comme dans un
+    // navigateur (sinon chaque lien ouvert repartait à 100 %).
+    const inherited = windowZoomFor(contents);
+    if (inherited !== defaultPageZoom) windowZoomFactors.set(childWindow.webContents.id, inherited);
+    attachDetachedPopupHandler(childWindow.webContents, childWindow);
+  });
+};
+
 const detachedWindows = new Map();
 ipcMain.handle('app:openDetached', async (_e, { appId, url, partition, title, zoom, profileId } = {}) => {
   if (!url || !/^https?:\/\//.test(url) || !partition) return { success: false };
@@ -9508,53 +9650,7 @@ ipcMain.handle('app:openDetached', async (_e, { appId, url, partition, title, zo
   attachPageShortcuts(win.webContents);
   attachWindowShortcuts(win.webContents);
   attachWindowContextMenu(win.webContents, win);
-  const attachDetachedPopupHandler = (contents, parentWindow) => {
-    contents.setWindowOpenHandler(({ url: popupUrl }) => {
-      if (
-        popupUrl !== 'about:blank' &&
-        !/^https?:\/\//.test(popupUrl)
-      ) {
-        return { action: 'deny' };
-      }
-      // Même filtre que dans la fenêtre principale : une pop-up publicitaire
-      // n'a pas à s'ouvrir parce qu'on est dans une fenêtre détachée.
-      if (popupUrl !== 'about:blank' && denyAdPopup(contents, popupUrl)) {
-        return { action: 'deny' };
-      }
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          parent: parentWindow,
-          width: 920,
-          height: 720,
-          maximizable: true,
-          fullscreenable: true,
-          autoHideMenuBar: true,
-          backgroundColor: '#0a0a0f',
-          webPreferences: {
-            session: win.webContents.session,
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true,
-            spellcheck: true,
-            preload: path.join(__dirname, 'credentials-preload.cjs'),
-          },
-        },
-      };
-    });
-    contents.on('did-create-window', (childWindow) => {
-      childWindow.webContents.setUserAgent(CHROME_UA);
-      attachPageShortcuts(childWindow.webContents);
-      attachWindowShortcuts(childWindow.webContents);
-      attachWindowContextMenu(childWindow.webContents, childWindow);
-      attachWindowZoomPersistence(childWindow.webContents);
-      // Une fenêtre ouverte depuis la page reprend son zoom, comme dans un
-      // navigateur (sinon chaque lien ouvert repartait à 100 %).
-      const inherited = windowZoomFor(contents);
-      if (inherited !== defaultPageZoom) windowZoomFactors.set(childWindow.webContents.id, inherited);
-      attachDetachedPopupHandler(childWindow.webContents, childWindow);
-    });
-  };
+  trackPartition(win.webContents, partition);
   attachDetachedPopupHandler(win.webContents, win);
   attachMouseNavigation(win.webContents);
   attachWindowZoomPersistence(win.webContents);
@@ -12332,7 +12428,7 @@ app.whenReady().then(async () => {
     }
   }
 
-  createWindow();
+  createWindow(true);
   createTray();
 
   // Un lien (ou un .html) a lancé Orbit : on le met en file — il partira dès
@@ -12372,6 +12468,7 @@ app.whenReady().then(async () => {
 // des apps embarquées (OAuth, connexion…) s'ouvrent DANS Orbit avec la même
 // session, pour que la connexion aboutisse dans l'application.
 app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() === 'webview') attachChildWindows(contents);
   contents.setWindowOpenHandler(({ url, disposition }) => {
     if (contents.getType() === 'webview') {
       return openInAppPopup(contents, url, disposition);

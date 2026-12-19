@@ -26,6 +26,7 @@ const GUEST_CHANNELS = new Set([
   'credentials:takePending',
   'credentials:totp',
   'credentials:unlockAndSave',
+  'guest:link',
   'guest:zoom',
   'guest:interact',
   'keepass:dbg',

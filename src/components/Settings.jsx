@@ -121,6 +121,25 @@ const fontGroups = [
 
 export default function Settings({ onClose, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [login, setLogin] = useState(null);
+  const [loginError, setLoginError] = useState(false);
+  async function syncLogin(enabled) {
+    try {
+      const actual = await window.electronAPI.loginStartup(enabled);
+      setLogin(actual);
+      setLoginError(enabled !== undefined && enabled !== actual);
+    } catch {
+      setLoginError(true);
+    }
+  }
+  useEffect(() => {
+    let active = true;
+    window.electronAPI?.loginStartup?.().then(
+      value => { if (active) setLogin(value); },
+      () => { if (active) setLoginError(true); }
+    );
+    return () => { active = false; };
+  }, []);
   const [appVersion, setAppVersion] = useState('');
   const [updateMsg, setUpdateMsg] = useState('');
   const [checking, setChecking] = useState(false);
@@ -630,6 +649,16 @@ export default function Settings({ onClose, initialTab = 'general' }) {
 
                   <div className="card">
                     <h4 className="font-semibold mb-4">{t('st.startup')}</h4>
+                    <label className="flex items-center justify-between mb-4">
+                      <span>{t('st.login')}</span>
+                      <input
+                        type="checkbox"
+                        disabled={login === null} checked={!!login}
+                        onChange={(e) => { setLogin(null); syncLogin(e.target.checked); }}
+                        className="w-12 h-6 bg-bg-hover rounded-full relative cursor-pointer appearance-none checked:bg-accent-primary transition-colors after:content-[''] after:absolute after:top-1 after:left-1 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform checked:after:translate-x-6"
+                      />
+                    </label>
+                    {loginError && <p role="alert">{t('st.loginError')}</p>}
                     <label className="flex items-center justify-between mb-4">
                       <span>{t('st.startMinimized')}</span>
                       <input

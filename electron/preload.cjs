@@ -250,6 +250,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setFakeDataEnabled: (enabled) => ipcRenderer.invoke('fakedata:setEnabled', enabled),
   installExtensionFromZip: (fileName) => ipcRenderer.invoke('extensions:installFromZip', fileName),
   // Mise à jour automatique
+  loginStartup: (enabled) => ipcRenderer.invoke('startup:login', enabled),
+  startMinimized: (enabled) => ipcRenderer.invoke('startup:minimized', enabled),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
   getEngineVersions: () => ipcRenderer.invoke('app:engineVersions'),
   checkForUpdate: () => ipcRenderer.invoke('update:check'),

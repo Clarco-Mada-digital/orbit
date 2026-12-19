@@ -29,6 +29,15 @@
 // ---------------------------------------------------------------------------
 const { ipcRenderer, contextBridge, webFrame } = require('electron');
 
+window.addEventListener('click', (event) => {
+  if (!event.isTrusted || event.button !== 0 || !event.shiftKey || event.altKey) return;
+  const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
+  if (!link || link.hasAttribute('download') || !/^https?:$/i.test(link.protocol)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  ipcRenderer.send('guest:link', link.href, event.ctrlKey || event.metaKey);
+}, true);
+
 // ---------------------------------------------------------------------------
 // Détection des champs de CONNEXION
 // ---------------------------------------------------------------------------

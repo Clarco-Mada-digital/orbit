@@ -1071,8 +1071,18 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
   }, []);
 
   useEffect(() => {
-    const off = window.electronAPI?.onLinkPeek?.(({ url, partition } = {}) => {
+    window.electronAPI?.startMinimized?.(!!settings.startMinimized).catch(console.error);
+  }, [settings.startMinimized]);
+
+  useEffect(() => {
+    const off = window.electronAPI?.onLinkPeek?.(({ url, partition, tab } = {}) => {
       if (!url || !/^https?:\/\//i.test(url)) return;
+      if (tab) {
+        setLinkPeek(null);
+        closeExtensionApp();
+        useStore.getState().openFlyPage(url, { private: isPrivatePeek({ partition }) });
+        return;
+      }
       setLinkPeek({ url, partition, key: Date.now() });
     });
     return () => {
