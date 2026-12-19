@@ -18,6 +18,14 @@ le dimanche avant 2 h. La première règle applicable à l’heure locale du
 passage prévu gagne. Sans passage prévu, Onda utilise l’heure de récupération.
 Les épisodes déjà préparés restent dans leur format actuel.
 
+Chaque règle peut en plus rechercher du texte dans le titre, la description
+ou les deux. Par exemple, pour regarder les débats du samedi, choisis **Sam**
+et saisis **débat, table ronde**. Une seule expression suffit, sans distinction
+de casse ou d’accents. Si la description manque, Onda essaie de lire les
+métadonnées publiques de la page de l’épisode sélectionné. En l’absence
+de correspondance, Onda passe à la règle suivante puis au format par défaut.
+Cette condition ne retire aucun épisode de la programmation.
+
 ## Ce que fait Onda
 
 On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance et le

@@ -45,3 +45,32 @@ test('Onda prépare la même émission en audio puis en vidéo et réutilise cha
   assert.equal((await at(8))[0].id, 'morning');
   assert.deepEqual(modes, ['video']);
 });
+
+test('Un mot ou une expression et le créneau doivent correspondre au même épisode', () => {
+  const src = source([{ ...weekend, from: '18:00', contains: 'débat, édition spéciale' }]);
+  const special = { title: 'Journal ÉDITION   SPECIALE' };
+  assert.equal(videoAt(src, saturday(18), special), true);
+  assert.equal(videoAt(src, saturday(17), special), false);
+  assert.equal(videoAt(src, saturday(42), special), false);
+  assert.equal(videoAt(src, saturday(18), { title: 'Le grand debat' }), true);
+  assert.equal(videoAt(src, saturday(18), { description: 'débat' }), false);
+});
+
+test('Description facultative, priorité et exception audio', () => {
+  const src = source([
+    { days: [], searchIn: 'description', contains: 'rediffusion', video: false },
+    { days: [], searchIn: 'all', contains: "l'invité", video: true },
+  ]);
+  assert.equal(videoAt(src, saturday(12), { description: 'L’invité du jour' }), true);
+  assert.equal(videoAt(src, saturday(12), { title: 'L’invité' }), true);
+  assert.equal(videoAt(src, saturday(12), { title: 'L’invité', description: 'Rediffusion' }), false);
+  assert.equal(videoAt(src, saturday(12), { title: 'Journal' }), false);
+});
+
+test('Onda lit les descriptions publiques YouTube et Open Graph', async () => {
+  const { parseYoutubeFeed, mediaDescription } = await import('../electron/extensions/onda/lib.js');
+  const [item] = parseYoutubeFeed('<entry><yt:videoId>wGr6uM0e998</yt:videoId><published>2026-12-04T22:01:08Z</published><media:description>Sport &amp; débat</media:description></entry>');
+  assert.equal(item.description, 'Sport & débat');
+  assert.equal(mediaDescription('<meta content="Débat &amp; sport" property="og:description">'), 'Débat & sport');
+  assert.equal(mediaDescription('<title>Débat</title>'), '');
+});

@@ -13,7 +13,7 @@
 import { call } from './host.js';
 import { state, changed, save, newId, MAX_EPISODES, MAX_SHOWS } from './store.js';
 import {
-  videoAt, normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
+  mediaDescription, videoAt, normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
@@ -66,7 +66,7 @@ async function fetchFeed(url) {
 // Dates YouTube : yt-dlp liste à plat, sans dates ; le flux RSS de la chaîne
 // (ou de la playlist) les donne. Adresse du flux retenue, page lue une fois.
 const ytFeeds = new Map(); // adresse du lien → adresse du flux (ou null)
-async function youtubeDates(url) {
+async function youtubeMetadata(url) {
   let feed = ytFeeds.get(url);
   if (feed === undefined) {
     feed = youtubeFeedUrl(url);
@@ -78,10 +78,10 @@ async function youtubeDates(url) {
   }
   if (!feed) return new Map();
   const res = await call('net', 'fetch', { url: feed, maxBytes: 1024 * 1024 });
-  return new Map(res.ok ? parseYoutubeFeed(res.text).map((e) => [e.id, e.published]) : []);
+  return new Map(res.ok ? parseYoutubeFeed(res.text).map((e) => [e.id, e]) : []);
 }
 
-async function listLink(url, scan) {
+async function listLink(url, scan, descriptions) {
   const kind = classifyUrl(url);
   if (kind === 'file') return [{ key: url, title: basename(url), url, published: 0, via: 'direct' }];
   if (kind === 'stream') return [];
@@ -89,22 +89,21 @@ async function listLink(url, scan) {
   const res = await call('media', 'list', { url, limit: scan });
   if (res.ok) {
     // YouTube : les dates de publication viennent du flux RSS de la chaîne.
-    if (isYoutube(url) && res.items.some((i) => !i.published)) {
-      const dates = await youtubeDates(url).catch(() => new Map());
-      for (const i of res.items) if (!i.published) i.published = dates.get(youtubeVideoId(i.url)) || 0;
-    }
+    const metadata = isYoutube(url) && (descriptions || res.items.some(i => !i.published))
+      ? await youtubeMetadata(url).catch(() => new Map()) : new Map();
     // Sans date : on garde l'ordre de la page (le plus récent d'abord).
     const now = Date.now();
     return res.items.map((i, n) => ({
       key: i.url,
       title: i.title,
+      description: String(i.description || (descriptions && metadata.get(youtubeVideoId(i.url))?.description) || '').slice(0, 6000),
       url: i.url,
-      published: i.published || 0,
+      published: i.published || metadata.get(youtubeVideoId(i.url))?.published || 0,
       order: n,
       duration: i.duration || 0,
       image: i.image || '',
       via: 'media',
-      guessedDate: !i.published ? now - n * 1000 : 0,
+      guessedDate: !i.published && !metadata.has(youtubeVideoId(i.url)) ? now - n * 1000 : 0,
     }));
   }
   // yt-dlp n'y voit rien : peut-être un flux RSS sans indice dans l'adresse.
@@ -117,7 +116,8 @@ async function listLink(url, scan) {
 // Tous les éléments que propose la source d'une émission (avant filtres).
 // → { items, errors: [{ url, error }], title }
 export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_000 } = {}) {
-  const sig = JSON.stringify([source.kind, source.urls, source.folderId, source.filters?.scan]);
+  const descriptions = source.filters?.searchIn === 'all' || source.formatRules?.some(r => r.contains && r.searchIn !== 'title');
+  const sig = JSON.stringify([source.kind, source.urls, source.folderId, source.filters?.scan, descriptions]);
   const cached = cacheKey && sourceCache.get(cacheKey);
   if (cached && cached.sig === sig && Date.now() - cached.at < maxAge) return cached.result;
   const result = { items: [], errors: [], title: '' };
@@ -141,7 +141,7 @@ export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_0
       while (queue.length) {
         const { url, i } = queue.shift();
         try {
-          lists[i] = await listLink(url, source.filters?.scan || 15);
+          lists[i] = await listLink(url, source.filters?.scan || 15, descriptions);
         } catch (err) {
           result.errors.push({ url, error: String(err.message || err).slice(0, 200) });
           lists[i] = [];
@@ -247,10 +247,18 @@ async function downloadInto(ep, item) {
 // Un élément choisi → un épisode prêt (réutilise ce que la surveillance a déjà
 // rapatrié).
 async function materialize(show, item, occ, origin = 'show') {
-  const video = item.via === 'media' && videoAt(show.source, occ?.at ?? Date.now());
+  const at = occ?.at ?? Date.now();
+  // Une seule page, celle de l’épisode retenu. Aucun appel pour une règle de titre.
+  if (item.via === 'media' && !item.description && safeUrl(item.url) && !isLocalAddress(item.url) &&
+      show.source.formatRules?.some(r => r.contains && r.searchIn !== 'title')) {
+    const page = await call('net', 'fetch', { url: item.url, maxBytes: 2 * 1024 * 1024, accept: 'text/html' });
+    if (page.ok) item.description = mediaDescription(page.text);
+  }
+  const video = item.via === 'media' && videoAt(show.source, at, item);
   const ready = state.episodes.find(e => e.key === item.key && e.showId === show.id &&
     e.status === 'ready' && Boolean(e.video) === video);
   if (ready) {
+    if (item.description) ready.description = item.description;
     if (occ) {
       if (!ready.occ) ready.occ = occ.key;
       else if (ready.occ !== occ.key && !(ready.alsoOcc ||= []).includes(occ.key)) ready.alsoOcc.push(occ.key);
@@ -263,6 +271,7 @@ async function materialize(show, item, occ, origin = 'show') {
     occ: occ?.key || null,
     key: item.key,
     title: item.title,
+    description: item.description || '',
     url: item.url || '',
     image: item.image || '',
     duration: item.duration || 0,
@@ -290,8 +299,7 @@ export function prepare(show, occ, { final = true } = {}) {
       const firstOcc = same[0].occ;
       const group = same.filter(e => e.occ === firstOcc || e.alsoOcc?.includes(firstOcc));
       const media = e => e.via ? e.via === 'media' : show.source.kind === 'links' && classifyUrl(e.url) === 'media';
-      const video = videoAt(show.source, occ.at);
-      const convert = e => media(e) && Boolean(e.video) !== video;
+      const convert = e => media(e) && Boolean(e.video) !== videoAt(show.source, occ.at, e);
       repeat = group.map(e => ({ episode: e, convert: convert(e) }));
     }
   }

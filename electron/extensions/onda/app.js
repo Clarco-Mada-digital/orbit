@@ -790,7 +790,7 @@ function formatFields(src) {
   const rules = src.formatRules ||= [];
   const update = () => renderEditor();
   return h('div', { class: 'field', style: { marginTop: '14px' } },
-    h('b', {}, 'Format selon le jour et l’heure'),
+    h('b', {}, 'Format selon le jour, l’heure et le contenu'),
     h('small', { class: 'muted' }, 'Onda utilise l’heure du passage prévu. La première règle applicable l’emporte sur le format par défaut.'),
     rules.map((rule, index) => {
       const time = (label, key) => h('label', { class: 'field' }, h('span', {}, label),
@@ -805,6 +805,15 @@ function formatFields(src) {
             update();
           } }, 'Monter') : null,
           h('button', { class: 'btn sm', onclick: () => { rules.splice(index, 1); update(); } }, 'Retirer')),
+        h('div', { class: 'cols' },
+          h('label', { class: 'field' }, h('span', {}, 'Chercher dans'),
+            h('select', { class: 'input', onchange: e => { rule.searchIn = e.target.value; } },
+              [['title', 'Titre'], ['description', 'Description'], ['all', 'Titre ou description']].map(([value, label]) =>
+                h('option', { value, selected: value === (rule.searchIn || 'title') }, label)))),
+          h('label', { class: 'field' }, h('span', {}, 'Contient au moins une expression'),
+            h('input', { class: 'input', maxlength: 300, placeholder: 'Ex. débat, édition spéciale', value: rule.contains || '',
+              oninput: e => { rule.contains = e.target.value; } }))),
+        h('small', { class: 'muted' }, 'Sépare les expressions par une virgule. Vide = tous les épisodes. La description dépend de la source.'),
         h('p', { class: 'small muted' }, 'Jours du début de la plage (aucun = tous)'),
         dayChips(rule.days, days => { rule.days = days; update(); }),
         h('div', { class: 'cols' }, time('À partir de', 'from'), time('Jusqu’à (exclu)', 'until')));

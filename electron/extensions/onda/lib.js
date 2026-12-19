@@ -332,13 +332,15 @@ function formatRules(raw) {
     const from = toHm(rule.from);
     const until = toHm(rule.until);
     if ((rule.days.length && !days.length) || (rule.from && !from) || (rule.until && !until)) return [];
-    return [{ days, from: from || '', until: until || '', video: rule.video }];
+    const searchIn = ['description', 'all'].includes(rule.searchIn) ? rule.searchIn : 'title';
+    return [{ days, from: from || '', until: until || '', video: rule.video,
+      searchIn, contains: text(rule.contains, 300) }];
   });
 }
 
 // Heure locale du passage, même si la préparation a lieu la veille.
 // Une plage de nuit appartient au jour où elle commence.
-export function videoAt(source, at) {
+export function videoAt(source, at, item = {}) {
   const date = new Date(at);
   const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   for (const rule of source.formatRules || []) {
@@ -348,7 +350,14 @@ export function videoAt(source, at) {
       if (hm >= until && hm < from) continue;
       if (hm < until) day = (day + 6) % 7;
     } else if (from !== until && ((from && hm < from) || (until && hm >= until))) continue;
-    if (!days.length || days.includes(day)) return rule.video;
+    if (days.length && !days.includes(day)) continue;
+    const terms = words(rule.contains).map(fold).filter(Boolean);
+    if (terms.length) {
+      const fields = rule.searchIn === 'all' ? [item.title, item.description] : [item[rule.searchIn || 'title']];
+      const values = fields.map(value => fold(value).replace(/\s+/g, ' '));
+      if (!terms.some(term => values.some(value => value.includes(term.replace(/\s+/g, ' '))))) continue;
+    }
+    return rule.video;
   }
   return source.video === true;
 }
@@ -1408,6 +1417,16 @@ export const megabytes = (b) => {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1).replace('.', ',')} Go` : `${Math.round(mb)} Mo`;
 };
 
+// Extrait les métadonnées sans monter la page distante dans le document.
+export function mediaDescription(html) {
+  for (const meta of String(html || '').match(/<meta\s[^>]{1,16000}>/gi) || []) {
+    if (!/\s(?:property|name)\s*=\s*["'](?:og:|twitter:)?description["']/i.test(meta)) continue;
+    const content = meta.match(/\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if (content) return decode(content[1] || content[2]).slice(0, 6000);
+  }
+  return '';
+}
+
 // ── YouTube : dates de publication par le flux RSS ───────────────────────────
 // yt-dlp liste une chaîne « à plat », sans dates. Le flux RSS public de la
 // chaîne (ou de la playlist) les donne pour ses 15 dernières vidéos.
@@ -1453,7 +1472,8 @@ export function parseYoutubeFeed(xml) {
   for (const block of String(xml || '').match(/<entry[\s>][\s\S]*?<\/entry>/gi) || []) {
     const id = (block.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1];
     const published = Date.parse((block.match(/<published>([^<]+)<\/published>/) || [])[1] || '');
-    if (id && Number.isFinite(published)) out.push({ id, published, title: tag(block, 'title') });
+    const description = tag(block, 'media:description').slice(0, 6000);
+    if (id && Number.isFinite(published)) out.push({ id, published, title: tag(block, 'title'), ...(description && { description }) });
   }
   return out;
 }
