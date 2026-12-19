@@ -611,16 +611,17 @@ function editorView() {
       sourceFields(src),
       src.kind === 'links' ? h('label', { class: 'check video-choice', style: { marginTop: '12px' } },
         h('input', { type: 'checkbox', checked: src.video, onchange: (e) => set('source.video', e.target.checked) }),
-        h('div', {}, h('b', {}, 'Récupérer la vidéo quand elle est disponible'), h('small', {}, 'Les prochains épisodes seront téléchargés avec l’image et lus dans Onda. Les vidéos prennent plus de place.')),
+        h('div', {}, h('b', {}, 'Vidéo par défaut si disponible'), h('small', {}, 'Décoche pour écouter en audio par défaut. La vidéo prend plus de place.')),
       ) : null,
+      src.kind === 'links' ? formatFields(src) : null,
       !isStream && !isVoice ? h('div', { class: 'row', style: { marginTop: '10px' } },
         h('button', { class: 'btn sm', onclick: runPreview, disabled: draftPreview === 'loading' }, icon(draftPreview === 'loading' ? 'loader' : 'eye', draftPreview === 'loading' ? 'spin' : ''), 'Tester la source'),
         h('span', { class: 'small muted' }, 'Montre ce que la source propose et ce qu’Onda choisirait aujourd’hui.'),
       ) : null,
       previewBox(),
     ),
-    isVoice ? null : step(next(), 'Lecture', null,
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.video, onchange: (e) => set('video', e.target.checked) }), h('div', {}, h('b', {}, 'Afficher la vidéo quand elle est disponible'), h('small', {}, 'Pour les fichiers vidéo du dossier et les flux compatibles. Les liens YouTube et similaires restent récupérés en audio par Orbit.'))),
+    isVoice || src.kind === 'links' ? null : step(next(), 'Lecture', null,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.video, onchange: (e) => set('video', e.target.checked) }), h('div', {}, h('b', {}, 'Afficher la vidéo quand elle est disponible'), h('small', {}, 'Pour les fichiers vidéo du dossier et les flux compatibles.'))),
     ),
     !isStream && !isVoice ? step(next(), 'Quel épisode ?', L.pickSummary(src),
       h('div', { class: 'options' }, MODES.map(([id, label, hint]) => h('button', { class: `option ${src.mode === id ? 'on' : ''}`, onclick: () => set('source.mode', id, true) }, h('b', {}, label), h('small', {}, hint)))),
@@ -783,6 +784,36 @@ function watchFields(w) {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: w.onePerDay, onchange: (e) => { w.onePerDay = e.target.checked; } }), h('div', {}, h('b', {}, 'Une seule publication par jour'), h('small', {}, 'Dès qu’elle est là, plus de vérification avant demain.'))),
     ) : null,
   );
+}
+
+function formatFields(src) {
+  const rules = src.formatRules ||= [];
+  const update = () => renderEditor();
+  return h('div', { class: 'field', style: { marginTop: '14px' } },
+    h('b', {}, 'Format selon le jour et l’heure'),
+    h('small', { class: 'muted' }, 'Onda utilise l’heure du passage prévu. La première règle applicable l’emporte sur le format par défaut.'),
+    rules.map((rule, index) => {
+      const time = (label, key) => h('label', { class: 'field' }, h('span', {}, label),
+        h('input', { class: 'input', type: 'time', value: rule[key], onchange: e => { rule[key] = e.target.value; } }));
+      return h('div', { class: 'step' },
+        h('div', { class: 'row' }, h('b', {}, `Règle ${index + 1}`),
+          h('select', { class: 'input short', 'aria-label': 'Format', onchange: e => { rule.video = e.target.value === 'video'; } },
+            h('option', { value: 'video', selected: rule.video }, 'Vidéo'),
+            h('option', { value: 'audio', selected: !rule.video }, 'Audio seul')),
+          index ? h('button', { class: 'btn sm', onclick: () => {
+            rules.splice(index - 1, 0, ...rules.splice(index, 1));
+            update();
+          } }, 'Monter') : null,
+          h('button', { class: 'btn sm', onclick: () => { rules.splice(index, 1); update(); } }, 'Retirer')),
+        h('p', { class: 'small muted' }, 'Jours du début de la plage (aucun = tous)'),
+        dayChips(rule.days, days => { rule.days = days; update(); }),
+        h('div', { class: 'cols' }, time('À partir de', 'from'), time('Jusqu’à (exclu)', 'until')));
+    }),
+    rules.length ? h('small', { class: 'muted' }, 'Heures vides ou identiques = journée entière. De 22 h à 2 h, la plage se termine le lendemain.') : null,
+    rules.length < L.MAX_FORMAT_RULES ? h('button', { class: 'btn sm', onclick: () => {
+      rules.push({ days: [], from: '', until: '', video: !src.video });
+      update();
+    } }, icon('plus'), 'Ajouter une règle') : null);
 }
 
 function dayChips(days, onChange) {

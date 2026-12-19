@@ -322,6 +322,37 @@ function fromV1(s) {
   };
 }
 
+export const MAX_FORMAT_RULES = 16;
+
+function formatRules(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_FORMAT_RULES).flatMap(rule => {
+    if (typeof rule?.video !== 'boolean' || !Array.isArray(rule.days)) return [];
+    const days = normalizeDays(rule.days);
+    const from = toHm(rule.from);
+    const until = toHm(rule.until);
+    if ((rule.days.length && !days.length) || (rule.from && !from) || (rule.until && !until)) return [];
+    return [{ days, from: from || '', until: until || '', video: rule.video }];
+  });
+}
+
+// Heure locale du passage, même si la préparation a lieu la veille.
+// Une plage de nuit appartient au jour où elle commence.
+export function videoAt(source, at) {
+  const date = new Date(at);
+  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  for (const rule of source.formatRules || []) {
+    const { days, from, until } = rule;
+    let day = date.getDay();
+    if (from && until && from > until) {
+      if (hm >= until && hm < from) continue;
+      if (hm < until) day = (day + 6) % 7;
+    } else if (from !== until && ((from && hm < from) || (until && hm >= until))) continue;
+    if (!days.length || days.includes(day)) return rule.video;
+  }
+  return source.video === true;
+}
+
 export function normalizeSource(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const kind = SOURCE_KINDS.includes(src.kind) ? src.kind : 'links';
@@ -332,6 +363,7 @@ export function normalizeSource(raw) {
     kind,
     urls,
     video: kind === 'links' && src.video === true,
+    formatRules: kind === 'links' ? formatRules(src.formatRules) : [],
     folderId: kind === 'folder' && /^d[0-9a-f]{10}$/.test(String(src.folderId || '')) ? src.folderId : '',
     folderName: kind === 'folder' ? text(src.folderName, 120) : '',
     voice: kind === 'voice' ? normalizeVoiceSpec(src.voice) : null,

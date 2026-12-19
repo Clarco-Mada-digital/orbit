@@ -7,6 +7,17 @@ capacité native (comme choisir audio ou vidéo lors d’un téléchargement) de
 une mise à niveau du pont d’Orbit ; les évolutions suivantes restent ensuite
 indépendantes.
 
+## Format selon le passage
+
+Dans la source **Liens** d’une émission, choisis le format par défaut puis
+**Ajouter une règle**. Pour regarder seulement le samedi, laisse la vidéo
+par défaut décochée, choisis **Vidéo**, active **Sam** et laisse les heures
+vides. Pour regarder chaque soir, laisse les jours vides et règle le début
+à 18 h. La fin est exclue. Une plage du samedi de 22 h à 2 h couvre aussi
+le dimanche avant 2 h. La première règle applicable à l’heure locale du
+passage prévu gagne. Sans passage prévu, Onda utilise l’heure de récupération.
+Les épisodes déjà préparés restent dans leur format actuel.
+
 ## Ce que fait Onda
 
 On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance et le

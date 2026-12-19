@@ -4,7 +4,7 @@
 //
 //   • l'horloge : un passage toutes les 20 s (préparer en avance, prévenir à
 //     l'heure, surveiller les liens, vérifier le lendemain) ;
-//   • la récupération : liens (yt-dlp, audio seul), podcasts, fichiers
+//   • la récupération : liens (yt-dlp, audio ou vidéo), podcasts, fichiers
 //     directs → dossier de l'app ; dossiers de l'ordinateur → lus sur place ;
 //   • la surveillance : les nouveautés d'un lien rapatriées d'elles-mêmes ;
 //   • la conservation : rien n'est gardé plus longtemps que voulu.
@@ -13,7 +13,7 @@
 import { call } from './host.js';
 import { state, changed, save, newId, MAX_EPISODES, MAX_SHOWS } from './store.js';
 import {
-  normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
+  videoAt, normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
@@ -247,9 +247,14 @@ async function downloadInto(ep, item) {
 // Un élément choisi → un épisode prêt (réutilise ce que la surveillance a déjà
 // rapatrié).
 async function materialize(show, item, occ, origin = 'show') {
-  const ready = state.episodes.find((e) => e.key === item.key && e.showId === show.id && e.status === 'ready');
+  const video = item.via === 'media' && videoAt(show.source, occ?.at ?? Date.now());
+  const ready = state.episodes.find(e => e.key === item.key && e.showId === show.id &&
+    e.status === 'ready' && Boolean(e.video) === video);
   if (ready) {
-    if (occ) ready.occ = occ.key;
+    if (occ) {
+      if (!ready.occ) ready.occ = occ.key;
+      else if (ready.occ !== occ.key && !(ready.alsoOcc ||= []).includes(occ.key)) ready.alsoOcc.push(occ.key);
+    }
     changed();
     return ready;
   }
@@ -261,10 +266,11 @@ async function materialize(show, item, occ, origin = 'show') {
     url: item.url || '',
     image: item.image || '',
     duration: item.duration || 0,
-    video: show.source.video === true && item.via === 'media',
+    via: item.via,
+    video,
     origin,
   });
-  return downloadInto(ep, { ...item, folderId: show.source.folderId });
+  return downloadInto(ep, { ...item, video, folderId: show.source.folderId });
 }
 
 // Épisodes d'un passage (y compris ceux repris d'un passage plus tôt le même jour).
@@ -276,21 +282,39 @@ export function prepare(show, occ, { final = true } = {}) {
   const existing = episodesOf(occ.key);
   if (existing.length) return Promise.resolve(existing);
   const day = ymd(new Date(occ.at));
-  // Plusieurs passages dans la journée, même épisode attendu (par date, ou
-  // « le même toute la journée ») : on reprend celui déjà prêt, sans rien
-  // revérifier ni retélécharger.
+  // Pour une rediffusion, conserver les titres même si le format change.
+  let repeat = null;
   if (show.source.mode === 'date' || show.source.advance === 'daily') {
     const same = state.episodes.filter((e) => e.showId === show.id && e.day === day && e.status !== 'error' && e.occ !== occ.key);
     if (same.length) {
       const firstOcc = same[0].occ;
-      const group = same.filter((e) => e.occ === firstOcc);
-      for (const e of group) (e.alsoOcc ||= []).includes(occ.key) || e.alsoOcc.push(occ.key);
-      state.checks[occ.key] = { status: 'ok', titles: group.map((e) => e.title), reused: true, at: Date.now() };
-      changed();
-      return Promise.resolve(group);
+      const group = same.filter(e => e.occ === firstOcc || e.alsoOcc?.includes(firstOcc));
+      const media = e => e.via ? e.via === 'media' : show.source.kind === 'links' && classifyUrl(e.url) === 'media';
+      const video = videoAt(show.source, occ.at);
+      const convert = e => media(e) && Boolean(e.video) !== video;
+      repeat = group.map(e => ({ episode: e, convert: convert(e) }));
     }
   }
   const job = (async () => {
+    if (repeat) {
+      const out = [];
+      try {
+        for (const { episode, convert } of repeat) {
+          if (convert) {
+            const ep = await materialize(show, { ...episode, via: 'media' }, occ);
+            ep.day = day;
+            out.push(ep);
+          } else {
+            if (!(episode.alsoOcc ||= []).includes(occ.key)) episode.alsoOcc.push(occ.key);
+            out.push(episode);
+          }
+        }
+        state.checks[occ.key] = { status: 'ok', titles: out.map(e => e.title), reused: true, at: Date.now() };
+      } catch (err) {
+        state.checks[occ.key] = { status: 'error', reason: String(err.message || err), at: Date.now(), retryAt: Date.now() + RETRY };
+      }
+      return out;
+    }
     // Une voix fabriquée : son fichier (fait une fois, refait s'il change).
     if (show.source.kind === 'voice') {
       const ep = await voiceEpisode(show);
