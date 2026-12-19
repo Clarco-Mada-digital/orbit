@@ -205,9 +205,13 @@ export default function PhoneFloatingAccess() {
     )
   );
 
+  const refreshId = useRef(0);
   const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
+    let connected = false;
     try {
       const state = await api()?.status();
+      if (id !== refreshId.current) return;
       if (!state?.success) {
         setSerial(null);
         setDevice(null);
@@ -216,21 +220,22 @@ export default function PhoneFloatingAccess() {
         return;
       }
       const activeSerial = state.serial || null;
+      connected = Boolean(activeSerial);
       setSerial(activeSerial);
       setDevice(state.device || null);
       setMirrorRunning(Boolean(state.mirror?.running && state.mirror.serial === activeSerial));
       if (!activeSerial || !state.settings?.pinnedPackages?.length) {
         setApps([]);
-        setExpanded(false);
+        if (!activeSerial) setExpanded(false);
         return;
       }
       const result = await api()?.listApps({
         serial: activeSerial,
         showSystemApps: state.settings.showSystemApps,
       });
+      if (id !== refreshId.current) return;
       if (!result?.success) {
         setApps([]);
-        setExpanded(false);
         return;
       }
       const byPackage = new Map((result.apps || []).map((app) => [app.package, app]));
@@ -246,12 +251,14 @@ export default function PhoneFloatingAccess() {
           return { ...app, icon: null };
         }
       }));
-      setApps(withIcons);
+      if (id === refreshId.current) setApps(withIcons);
     } catch (err) {
       console.error('[orbit] chargement des applications épinglées impossible:', err);
+      if (id !== refreshId.current) return;
+      setApps([]);
+      if (connected) return;
       setSerial(null);
       setDevice(null);
-      setApps([]);
       setExpanded(false);
     }
   }, []);
@@ -269,6 +276,7 @@ export default function PhoneFloatingAccess() {
     return () => {
       window.removeEventListener('orbit:phone-pins-changed', onPinsChanged);
       window.removeEventListener('resize', onResize);
+      refreshId.current++;
       offMirror?.();
       window.clearInterval(timer);
     };
@@ -622,7 +630,7 @@ export default function PhoneFloatingAccess() {
           </button>
         </section>
       )}
-      {apps.length > 0 && serial && (
+      {serial && (
         <div
           data-phone-hit=""
           ref={dockRef}
@@ -692,6 +700,9 @@ export default function PhoneFloatingAccess() {
                     {apps.length}
                   </span>
                 </div>
+                {!apps.length && (
+                  <p className="text-xs text-white/65">Épinglez une application depuis Téléphone pour la retrouver ici.</p>
+                )}
                 {/* Grille fixe à quatre colonnes : jamais de défilement
                     horizontal, les noms se coupent plutôt que de pousser la
                     rangée hors du panneau. */}

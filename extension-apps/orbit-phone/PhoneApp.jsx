@@ -301,6 +301,7 @@ export default function PhoneApp({ visible, onClose }) {
     ? `linear-gradient(rgba(2, 6, 23, 0.56), rgba(2, 6, 23, 0.56)), url("${settings.homeBackgroundImage}")`
     : PHONE_HOME_BACKGROUNDS.find((background) => background.id === settings.homeBackground)?.css;
 
+  const lastDevice = useRef(null);
   const refreshStatus = useCallback(async () => {
     const api = apiRef.current;
     if (!api) {
@@ -313,6 +314,10 @@ export default function PhoneApp({ visible, onClose }) {
     if (!res?.success) {
       setError(res?.error || 'Impossible de joindre le service Téléphone.');
       return null;
+    }
+    if (lastDevice.current !== res.serial) {
+      lastDevice.current = res.serial;
+      phoneChannel?.postMessage({ type: 'device' });
     }
     setStatus(res);
     setSettings(normalizePhoneSettings(res.settings || {}));
@@ -905,7 +910,7 @@ export default function PhoneApp({ visible, onClose }) {
     const res = await api.connect(connectAddress.trim());
     setConnectBusy(false);
     if (!res?.success) {
-      setConnectError(res?.output || res?.error || 'Connexion refusée.');
+      setConnectError(res?.error || res?.output || 'Connexion refusée.');
       return;
     }
     setConnectAddress('');

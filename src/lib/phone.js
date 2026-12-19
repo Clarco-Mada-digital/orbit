@@ -1205,6 +1205,14 @@ export function rememberWirelessDevice(list, entry) {
 }
 
 // Nom mDNS d'un service ou d'un numéro de série sans fil, sans le suffixe.
+// ADB peut publier le même téléphone sous son adresse ou son nom mDNS.
+export function wirelessDevice(devices, address, name = '') {
+  const target = address.includes(':') ? address : address + ':5555';
+  const matches = devices.filter(d => d.wireless && (d.serial === target ||
+    (name && /\._adb-tls-connect\._tcp\.?$/.test(d.serial) && mdnsBaseName(d.serial) === mdnsBaseName(name))));
+  return matches.find(d => d.state === 'device') || matches[0];
+}
+
 export function mdnsBaseName(value) {
   return String(value || '').replace(/\._adb(?:-tls-(?:connect|pairing))?\._tcp\.?$/, '');
 }

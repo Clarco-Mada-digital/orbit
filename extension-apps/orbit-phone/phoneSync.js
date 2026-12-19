@@ -45,5 +45,5 @@ export const phoneChannel = typeof BroadcastChannel !== 'undefined' ? new Broadc
 
 phoneChannel?.addEventListener('message', ({ data }) => {
   if (data?.type === 'outgoing') dialed = { serial: data.serial, at: data.at };
-  if (data?.type === 'pins') window.dispatchEvent(new Event('orbit:phone-pins-changed'));
+  if (data?.type === 'pins' || data?.type === 'device') window.dispatchEvent(new Event('orbit:phone-pins-changed'));
 });

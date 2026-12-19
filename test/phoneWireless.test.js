@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMdnsServices, qrPairingPayload, parseWlanIp, parseAdbDevices, MDNS_PAIRING, MDNS_CONNECT } from '../src/lib/phone.js';
+import { wirelessDevice, parseMdnsServices, qrPairingPayload, parseWlanIp, parseAdbDevices, MDNS_PAIRING, MDNS_CONNECT } from '../src/lib/phone.js';
 
 test('annonces mDNS des téléphones (formats adb 34 et 36)', () => {
   const out = `List of discovered mdns services
@@ -53,4 +53,16 @@ test('mode réseau « adb tcpip » annoncé en _adb._tcp', async () => {
   assert.equal(svc.type, MDNS_LEGACY);
   assert.equal(svc.address, '192.168.2.10:5555');
   assert.equal(mdnsBaseName('adb-RZ8N31CT5DD._adb._tcp'), 'adb-RZ8N31CT5DD');
+});
+
+test('Wi-Fi : le port implicite est 5555 et le téléphone doit correspondre exactement', () => {
+  const devices = parseAdbDevices('USB1 device\n110.0.0.1:5555 device\n10.0.0.1:5555 offline');
+  assert.equal(wirelessDevice(devices, '10.0.0.1')?.state, 'offline');
+  assert.equal(wirelessDevice(devices, '10.0.0.1:5556'), undefined);
+});
+
+test('Wi-Fi : seul le service mDNS associé peut remplacer une adresse hors ligne', () => {
+  const devices = parseAdbDevices('adb-other._adb-tls-connect._tcp device\n10.0.0.1:34123 offline\nadb-mine._adb-tls-connect._tcp. device');
+  assert.equal(wirelessDevice(devices, '10.0.0.1:34123', 'adb-mine')?.serial, 'adb-mine._adb-tls-connect._tcp.');
+  assert.equal(wirelessDevice(devices, '10.0.0.1:34123', 'adb-unknown')?.state, 'offline');
 });

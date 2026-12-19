@@ -30,6 +30,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   parseAdbDevices,
+  wirelessDevice,
   parseForegroundPackage,
   parseScrcpyApps,
   parseScrcpyVersion,
@@ -744,8 +745,13 @@ export async function connectDevice(address, { name = '', quiet = false } = {}) 
   if (!ok) return { success: false, output: text };
   // « connected » ne suffit pas : l'appareil peut être `unauthorized` tant que
   // l'empreinte RSA n'a pas été acceptée sur le téléphone.
-  const list = parseAdbDevices((await adb(null, ['devices'], { timeout: 10000 })).stdout);
-  const entry = list.find((d) => d.serial === value) || list.find((d) => d.wireless && d.serial.endsWith(value));
+  let entry;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 400));
+    const list = parseAdbDevices((await adb(null, ['devices'], { timeout: 10000 })).stdout);
+    entry = wirelessDevice(list, value, name);
+    if (entry?.state === 'device' || entry?.state === 'unauthorized') break;
+  }
   if (entry?.state === 'unauthorized') {
     return {
       success: false,
@@ -753,7 +759,10 @@ export async function connectDevice(address, { name = '', quiet = false } = {}) 
       error: "Appareil détecté mais non autorisé : acceptez « Autoriser le débogage USB » sur le téléphone.",
     };
   }
-  const serial = entry?.serial || value;
+  if (entry?.state !== 'device') {
+    return { success: false, output: text, error: 'Téléphone hors ligne. Vérifiez le débogage sans fil et le port de connexion.' };
+  }
+  const serial = entry.serial;
   if (!quiet) reconnectPaused = false;
   setSettings({ serial });
   rememberConnected(serial, value, name);
@@ -854,9 +863,10 @@ export async function waitQrPairing({ timeoutMs = 180000 } = {}) {
   // (même hôte). Les adb récents s'y connectent d'eux-mêmes.
   for (let i = 0; i < 15 && !session.cancelled; i++) {
     const devices = parseAdbDevices((await adb(null, ['devices'], { timeout: 10000 })).stdout);
-    const auto = devices.find((d) => d.state === 'device' && d.wireless && (d.serial.startsWith(`${pairing.host}:`) || /_adb-tls-connect/.test(d.serial)));
     const service = (await mdnsServices()).find((x) => x.type === MDNS_CONNECT && x.host === pairing.host);
-    if (auto) {
+    const auto = service ? wirelessDevice(devices, service.address, service.name)
+      : devices.find(d => d.state === 'device' && d.serial.startsWith(pairing.host + ':'));
+    if (auto?.state === 'device') {
       qrSession = null;
       reconnectPaused = false;
       setSettings({ serial: auto.serial });
@@ -941,6 +951,7 @@ export async function pairDevice({ address, code } = {}) {
     const devices = parseAdbDevices((await adb(null, ['devices'], { timeout: 10000 })).stdout);
     const auto = devices.find((d) => d.state === 'device' && d.wireless && d.serial.startsWith(`${host}:`));
     if (auto) {
+      reconnectPaused = false;
       setSettings({ serial: auto.serial });
       await rememberConnected(auto.serial, auto.serial);
       return { success: true, connected: true, serial: auto.serial, output: text };
