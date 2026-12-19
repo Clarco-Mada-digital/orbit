@@ -8,6 +8,24 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.29.1] — 2026-12-19
+
+### Ajouté
+
+- Démarrage automatique à l’ouverture de session dans Paramètres → Général.
+- Ctrl + Maj + clic ouvre un lien dans un onglet libre. Maj + clic ouvre une fenêtre détachée.
+- Onda 2.12.0 permet de choisir le format audio ou vidéo d’une même émission selon le jour et l’heure du passage.
+
+### Corrigé
+
+- Orbit tient compte du démarrage minimisé et reste accessible lorsqu’une application lui transmet un lien.
+- Les fenêtres de connexion conservent leur session et les contrôles des fenêtres secondaires.
+- Téléphone Orbit 2.2.1 affiche l’accès rapide même sans application épinglée. Orbit vérifie la disponibilité du téléphone après connexion Wi-Fi.
+
+### Sécurité
+
+- Orbit demande confirmation avant de transmettre un lien de retour à une application externe et filtre les protocoles sensibles.
+
 ## [1.29.0] — 2026-12-18
 
 ### Ajouté
