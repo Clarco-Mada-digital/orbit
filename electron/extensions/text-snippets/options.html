@@ -75,6 +75,9 @@
       <button class="btn" id="add">+ Ajouter</button>
       <button class="btn ghost" id="reset">Réinitialiser les défauts</button>
       <button class="btn" id="save">Enregistrer</button>
+      <button class="btn ghost" id="export">Exporter (JSON)</button>
+      <button class="btn ghost" id="import">Importer (JSON)</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden />
       <span class="saved" id="saved">✓ Enregistré</span>
     </div>
     <p class="hint">
@@ -83,6 +86,8 @@
       par défaut (les champs email / identifiant, eux, fonctionnent normalement).
       Vous pouvez les autoriser ci-dessous, mais les snippets sont enregistrés
       localement sans chiffrement.
+      Variables possibles dans le texte : <code>{date}</code>, <code>{heure}</code>,
+      <code>{jour}</code>, <code>{annee}</code>, <code>{datetime}</code>, <code>{url}</code>, <code>{titre}</code>.
       Ces snippets survivent aux mises à jour d’Orbit et de l’extension.
     </p>
     <div class="opt-row">

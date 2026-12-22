@@ -172,8 +172,68 @@ export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_0
 // Ce qui passe les filtres de l'émission.
 export async function candidates(show, opts) {
   const res = await resolveSource(show.source, { cacheKey: show.id, ...opts });
-  return { ...res, items: applyFilters(res.items, show.source.filters) };
+  const banned = new Set(state.banned[show.id] || []);
+  let items = applyFilters(res.items, show.source.filters).filter((i) => !banned.has(i.key));
+  // Une émission (pas une réserve : celle-ci découpe elle-même) renouvelée :
+  // on ne regarde qu'une tranche de la liste, qui change avec le temps.
+  const renew = show.source.renew;
+  if (renew?.enabled && !isPoolShow(show) && show.source.mode !== 'date' && show.source.mode !== 'fixed') {
+    renewIfDue(show, false);
+    items = renewWindow(items, renew, state.renewals[show.id]?.step || 0);
+  }
+  return { ...res, items };
 }
+
+// ── Renouvellement ───────────────────────────────────────────────────────────
+// Le délai écoulé, on passe à la tranche suivante de la liste. `purge` : on
+// retire aussi la réserve actuelle (sauf ce qui joue ou attend).
+function renewIfDue(show, purge, force = false) {
+  const renew = show.source.renew;
+  if (!renew?.enabled) return false;
+  const rec = state.renewals[show.id] || (state.renewals[show.id] = { at: Date.now(), step: 0 });
+  if (!force && Date.now() - rec.at < renewMs(renew)) return false;
+  if (purge) {
+    const busy = new Set([player?.playingEpisodeId?.(), ...(player?.queuedEpisodeIds?.() || [])]);
+    for (const e of state.episodes.filter((x) => x.showId === show.id && x.origin === 'pool' && !busy.has(x.id))) removeEpisode(e.id, false);
+  }
+  state.memory[show.id] = emptyMemory();
+  sourceCache.delete(show.id);
+  Object.assign(rec, { at: Date.now(), step: rec.step + 1 });
+  changed();
+  return true;
+}
+
+// Pour l'affichage : où en est le renouvellement de cette source.
+export function renewalInfo(show) {
+  const renew = show?.source.renew;
+  if (!renew?.enabled) return null;
+  const rec = state.renewals[show.id] || { at: Date.now(), step: 0 };
+  const slot = renew.from === 'rotate' ? rec.step % 3 : { start: 0, middle: 1, end: 2 }[renew.from] ?? -1;
+  return { at: rec.at, next: rec.at + renewMs(renew), step: rec.step, part: ['le début', 'le milieu', 'la fin'][slot] || 'au hasard' };
+}
+
+// « Renouveler maintenant » : tranche suivante, sélection remplacée.
+export function renewNow(show) {
+  if (!show?.source.renew?.enabled) return false;
+  renewIfDue(show, true, true);
+  if (isPoolShow(show)) refillPools(true);
+  return true;
+}
+
+// « Ne plus jamais jouer celui-ci » : la clé est écartée de la source.
+export function banTrack(showId, key, episodeId = '') {
+  if (!showId || !key) return false;
+  const list = state.banned[showId] || (state.banned[showId] = []);
+  if (!list.includes(key)) list.unshift(key);
+  state.banned[showId] = list.slice(0, 500);
+  for (const e of state.episodes.filter((x) => x.showId === showId && x.key === key && x.id !== episodeId)) removeEpisode(e.id, false);
+  changed();
+  return true;
+}
+export const unbanAll = (showId) => {
+  delete state.banned[showId];
+  changed();
+};
 
 // ── Épisodes ─────────────────────────────────────────────────────────────────
 function addEpisode(fields) {
@@ -483,18 +543,7 @@ async function fillPool(show) {
   if (show.source.kind === 'folder' || show.source.kind === 'stream') return;
   const size = poolSize(show);
   const renew = show.source.renew;
-  if (renew?.enabled) {
-    const rec = state.renewals[show.id] || (state.renewals[show.id] = { at: Date.now(), step: 0 });
-    if (Date.now() - rec.at >= renewMs(renew)) {
-      // Le temps est écoulé : on retire la sélection (sauf ce qui joue) et on
-      // repart d'une autre tranche de la liste.
-      const busy = new Set([player?.playingEpisodeId?.(), ...(player?.queuedEpisodeIds?.() || [])]);
-      for (const e of state.episodes.filter((x) => x.showId === show.id && x.origin === 'pool' && !busy.has(x.id))) removeEpisode(e.id, false);
-      state.memory[show.id] = emptyMemory();
-      Object.assign(rec, { at: Date.now(), step: rec.step + 1 });
-      changed();
-    }
-  }
+  renewIfDue(show, true);
   const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status !== 'error');
   const fresh = mine.filter((e) => !e.poolPlays);
   if (fresh.length >= size) return;
@@ -551,7 +600,8 @@ export async function nextPoolTrack(category, avoid = [], sourceId = '') {
 
 async function poolOptions(category, sources, ids, avoid) {
   const options = [];
-  for (const e of poolEpisodes(category)) if (ids.has(e.showId) && !avoid.includes(e.key)) options.push({ type: 'episode', e, weight: e.poolPlays ? 1 : 3 });
+  const banned = (id) => new Set(state.banned[id] || []);
+  for (const e of poolEpisodes(category)) if (ids.has(e.showId) && !avoid.includes(e.key) && !banned(e.showId).has(e.key)) options.push({ type: 'episode', e, weight: e.poolPlays ? 1 : 3, showId: e.showId });
   for (const show of sources.filter((s) => s.source.kind === 'folder')) {
     let cached = folderCache.get(show.source.folderId);
     if (!cached || Date.now() - cached.at > 10 * 60_000) {
@@ -559,9 +609,20 @@ async function poolOptions(category, sources, ids, avoid) {
       cached = { at: Date.now(), files: res.ok ? applyFilters(res.files.map((f) => ({ key: f.rel, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), rel: f.rel })), show.source.filters) : [] };
       folderCache.set(show.source.folderId, cached);
     }
-    for (const f of cached.files) if (!avoid.includes(f.rel)) options.push({ type: 'folder', show, f, weight: 1 });
+    const out = banned(show.id);
+    for (const f of cached.files) if (!avoid.includes(f.rel) && !out.has(f.rel)) options.push({ type: 'folder', show, f, weight: 1, showId: show.id });
   }
-  return options;
+  return balanceSources(options, sources);
+}
+
+// Parts entre sources : si l'une a un poids (1 à 10), chaque source pèse ce
+// poids, quel que soit son nombre de morceaux. Sans poids : au morceau (comme avant).
+function balanceSources(options, sources) {
+  if (!sources.some((s) => s.weight > 0)) return options;
+  const total = new Map();
+  for (const o of options) total.set(o.showId, (total.get(o.showId) || 0) + o.weight);
+  const weightOf = (id) => sources.find((s) => s.id === id)?.weight || 5;
+  return options.map((o) => ({ ...o, weight: (o.weight / total.get(o.showId)) * weightOf(o.showId) }));
 }
 
 // ── Voix fabriquées (Studio) ─────────────────────────────────────────────────

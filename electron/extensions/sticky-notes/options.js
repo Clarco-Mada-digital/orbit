@@ -43,11 +43,17 @@
 
   // ── Liste des notes ────────────────────────────────────────────────────────
 
+  const searchEl = document.getElementById('search');
+  searchEl.addEventListener('input', () => renderNotes());
+
   function renderNotes() {
     chrome.storage.local.get(null, (all) => {
+      // Recherche dans le texte de toutes les notes (et le nom du site).
+      const query = searchEl.value.trim().toLocaleLowerCase();
       const notes = Object.keys(all || {})
         .filter((k) => k.startsWith('notes:'))
-        .map((k) => ({ domain: k.slice(6), key: k, text: all[k] || '' }))
+        .map((k) => ({ domain: k.slice(6), key: k, text: all[k] || '', remind: Number(all[`remind:${k.slice(6)}`]) || 0 }))
+        .filter((n) => !query || n.domain.toLocaleLowerCase().includes(query) || n.text.toLocaleLowerCase().includes(query))
         .sort((a, b) => a.domain.localeCompare(b.domain));
 
       tableEl.innerHTML = '';
@@ -71,7 +77,12 @@
 
         const tdChars = document.createElement('td');
         tdChars.className = 'chars';
-        tdChars.textContent = n.text.length + ' car.';
+        tdChars.textContent = `${n.text.length} car.${n.remind ? ` · ⏰ ${new Date(n.remind).toLocaleString()}` : ''}`;
+        // Extrait autour de la recherche : on voit où le mot se trouve.
+        if (query) {
+          const at = n.text.toLocaleLowerCase().indexOf(query);
+          if (at >= 0) tdDomain.title = `…${n.text.slice(Math.max(0, at - 30), at + 60).replace(/\s+/g, ' ')}…`;
+        }
 
         const tdActions = document.createElement('td');
         tdActions.className = 'actions';
@@ -91,7 +102,7 @@
         delBtn.style.padding = '4px 8px';
         delBtn.addEventListener('click', () => {
           if (!confirm(`Supprimer la note de ${n.domain} ?`)) return;
-          chrome.storage.local.remove(n.key, renderNotes);
+          chrome.storage.local.remove([n.key, `remind:${n.domain}`], renderNotes);
         });
 
         tdActions.appendChild(viewBtn);

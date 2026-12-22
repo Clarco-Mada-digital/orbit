@@ -69,6 +69,48 @@
     Object.assign(head.style, { fontSize: '13px', fontWeight: '700', marginBottom: '10px' });
     panel.appendChild(head);
 
+    // Type de contenu : texte/lien, accès Wi-Fi, carte de visite.
+    const FIELD_CSS = { width: '100%', boxSizing: 'border-box', background: '#1f2937', border: '1px solid #374151', borderRadius: '8px', padding: '6px 9px', color: '#f3f4f6', fontSize: '12px', marginBottom: '6px', outline: 'none' };
+    const kind = document.createElement('select');
+    Object.assign(kind.style, FIELD_CSS);
+    [['text', 'Texte ou lien'], ['wifi', 'Accès Wi-Fi'], ['vcard', 'Carte de visite']].forEach(([v, l]) => kind.add(new Option(l, v)));
+    panel.appendChild(kind);
+    const form = document.createElement('div');
+    panel.appendChild(form);
+    const FORMS = {
+      wifi: [['ssid', 'Nom du réseau'], ['pass', 'Mot de passe'], ['sec', 'Sécurité', ['WPA', 'WEP', 'nopass']]],
+      vcard: [['name', 'Nom complet'], ['tel', 'Téléphone'], ['mail', 'E-mail'], ['org', 'Société']],
+    };
+    const esc = (v) => String(v).replace(/([\\;,:"])/g, '\\$1');
+    const compose = {
+      wifi: (v) => `WIFI:T:${v.sec || 'WPA'};S:${esc(v.ssid || '')};${v.sec === 'nopass' ? '' : `P:${esc(v.pass || '')};`};`,
+      vcard: (v) => ['BEGIN:VCARD', 'VERSION:3.0', `FN:${v.name || ''}`, v.org ? `ORG:${v.org}` : '', v.tel ? `TEL:${v.tel}` : '', v.mail ? `EMAIL:${v.mail}` : '', 'END:VCARD'].filter(Boolean).join('\n'),
+    };
+    const values = {};
+    function drawForm() {
+      form.replaceChildren();
+      for (const [key, label, options] of FORMS[kind.value] || []) {
+        const f = options ? document.createElement('select') : document.createElement('input');
+        if (options) options.forEach((o) => f.add(new Option(o, o)));
+        else { f.placeholder = label; f.type = key === 'pass' ? 'text' : 'text'; }
+        f.title = label;
+        Object.assign(f.style, FIELD_CSS);
+        f.value = values[key] || (options ? options[0] : '');
+        f.addEventListener('input', () => {
+          values[key] = f.value;
+          input.value = compose[kind.value](values);
+          redraw();
+        });
+        form.appendChild(f);
+      }
+    }
+    kind.addEventListener('change', () => {
+      drawForm();
+      if (compose[kind.value]) input.value = compose[kind.value](values);
+      else input.value = initialText || location.href;
+      redraw();
+    });
+
     // Zone de texte éditable
     const input = document.createElement('textarea');
     input.value = initialText || location.href;
@@ -171,6 +213,23 @@
     const dlBtn = mkBtn('Télécharger PNG');
     dlBtn.addEventListener('click', download);
 
+    const svgBtn = mkBtn('SVG');
+    svgBtn.addEventListener('click', () => {
+      try {
+        const qr = window.OrbitQR.generate(input.value.trim());
+        const n = qr.size;
+        let d = '';
+        for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) if (qr.get(x, y)) d += `M${x + 2} ${y + 2}h1v1h-1z`;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="${cfg.light}"/><path d="${d}" fill="${cfg.dark}"/></svg>`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        a.download = 'qrcode.svg';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        toast('⊞ QR code SVG téléchargé');
+      } catch { toast('Impossible de générer le SVG'); }
+    });
+
     const closeBtn = mkBtn('Fermer');
     closeBtn.addEventListener('click', closePanel);
 
@@ -185,6 +244,7 @@
 
     row.appendChild(copyBtn);
     row.appendChild(dlBtn);
+    row.appendChild(svgBtn);
     row.appendChild(closeBtn);
     panel.appendChild(row);
 

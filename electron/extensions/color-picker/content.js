@@ -104,6 +104,27 @@
     setTimeout(() => box.remove(), 2500);
   }
 
+  // ── Historique des dernières couleurs (stockage local de l'extension) ─────
+  const HISTORY_KEY = 'colorHistory';
+  let history = [];
+  function loadHistory(done) {
+    try {
+      chrome.storage.local.get([HISTORY_KEY], (r) => {
+        if (!chrome.runtime.lastError && Array.isArray(r?.[HISTORY_KEY])) history = r[HISTORY_KEY].filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 12);
+        done?.();
+      });
+    } catch {
+      done?.(); // sans stockage : la pipette marche, sans mémoire
+    }
+  }
+  function remember(color) {
+    history = [color, ...history.filter((c) => c !== color)].slice(0, 12);
+    try { chrome.storage.local.set({ [HISTORY_KEY]: history }); } catch { /* ignore */ }
+  }
+  // Palette exportable : variables CSS ou couleurs Tailwind.
+  const paletteCss = () => `:root {\n${history.map((c, i) => `  --couleur-${i + 1}: ${c};`).join('\n')}\n}`;
+  const paletteTailwind = () => `colors: {\n${history.map((c, i) => `  'couleur-${i + 1}': '${c}',`).join('\n')}\n}`;
+
   let picking = false;
   let preview = null; // infobulle de couleur qui suit la souris
   let banner = null; // consigne + « Quitter », visible pendant toute la pipette
@@ -116,6 +137,11 @@
   }
 
   function startPick() {
+    loadHistory(beginPick);
+  }
+
+  function beginPick() {
+    if (picking) return;
     picking = true;
     document.documentElement.style.cursor = 'crosshair';
     preview = document.createElement('div');
@@ -182,6 +208,30 @@
       padding: '4px 10px',
     });
     box.append(text, quit);
+    if (history.length) {
+      const bar = document.createElement('div');
+      Object.assign(bar.style, { display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' });
+      for (const c of history) {
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.title = `${c} — copier`;
+        sw.dataset.color = c;
+        Object.assign(sw.style, { width: '16px', height: '16px', borderRadius: '4px', border: '1px solid #4b5563', background: c, cursor: 'pointer', padding: '0' });
+        bar.appendChild(sw);
+      }
+      for (const [label, make] of [['CSS', paletteCss], ['Tailwind', paletteTailwind]]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.dataset.palette = label;
+        b.title = `Copier la palette (${label})`;
+        Object.assign(b.style, { border: '1px solid #4b5563', borderRadius: '6px', background: '#1f2937', color: '#f3f4f6', cursor: 'pointer', fontSize: '11px', padding: '2px 6px' });
+        b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); copyToClipboard(make()); showToast(`Palette ${label} copiée`); });
+        bar.appendChild(b);
+      }
+      box.style.flexWrap = 'wrap';
+      box.appendChild(bar);
+    }
     return box;
   }
 
@@ -225,6 +275,14 @@
     e.preventDefault();
     e.stopPropagation();
     const el = document.elementFromPoint(e.clientX, e.clientY);
+    // Une pastille de l'historique : on copie cette couleur.
+    if (el?.dataset?.color && banner?.contains(el)) {
+      copyToClipboard(el.dataset.color);
+      endPick();
+      showToast(`🎨 Couleur ${el.dataset.color} copiée dans le presse-papiers`);
+      return;
+    }
+    if (el?.dataset?.palette) return; // bouton de palette : géré à part
     // Clic sur le bandeau (« Quitter » ou ailleurs) : on sort sans copier.
     if (el && banner?.contains(el)) {
       endPick();
@@ -233,6 +291,7 @@
     const color = el ? colorOfElement(el) : null;
     endPick();
     if (color) {
+      remember(color);
       copyToClipboard(color);
       showToast(`🎨 Couleur ${color} copiée dans le presse-papiers`);
     } else {

@@ -67,14 +67,47 @@
     return element;
   }
 
-  function render() {
-    list.replaceChildren();
+  let activeTag = '';
+  const tagsOf = (clip) => (Array.isArray(clip.tags) ? clip.tags : []);
+
+  // Ce que montre la liste : recherche (titre, adresse, texte, étiquettes) + étiquette choisie.
+  function visibleClips() {
     const query = search.value.trim().toLocaleLowerCase();
-    const filtered = clips.filter((clip) =>
-      [clip.title, clip.url, clip.content].some((value) =>
+    return clips.filter((clip) =>
+      (!activeTag || tagsOf(clip).includes(activeTag)) &&
+      [clip.title, clip.url, clip.content, tagsOf(clip).join(' ')].some((value) =>
         String(value || '').toLocaleLowerCase().includes(query)
       )
     );
+  }
+
+  function renderTags() {
+    const bar = document.getElementById('tag-bar');
+    bar.replaceChildren();
+    const all = [...new Set(clips.flatMap(tagsOf))].sort();
+    if (!all.length) return;
+    for (const tag of ['', ...all]) {
+      const chip = button(tag || 'Toutes', () => { activeTag = activeTag === tag ? '' : tag; render(); }, `chip${tag === activeTag ? ' on' : ''}`);
+      bar.appendChild(chip);
+    }
+  }
+
+  async function setTags(clip, raw) {
+    const tags = [...new Set(String(raw).split(',').map((t) => t.trim().toLocaleLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 10);
+    const next = clips.map((item) => (item.id === clip.id ? { ...item, tags } : item));
+    try {
+      await setClips(next);
+      clips = next;
+      render();
+    } catch (error) {
+      status.textContent = `Étiquettes non enregistrées : ${error.message}`;
+    }
+  }
+
+  function render() {
+    list.replaceChildren();
+    const filtered = visibleClips();
+    renderTags();
 
     if (!filtered.length) {
       const empty = document.createElement('div');
@@ -126,7 +159,13 @@
           }
         }, 'danger')
       );
-      card.append(heading, preview, actions);
+      const tagInput = document.createElement('input');
+      tagInput.className = 'tag-input';
+      tagInput.placeholder = 'étiquettes, séparées par des virgules';
+      tagInput.setAttribute('aria-label', 'Étiquettes');
+      tagInput.value = tagsOf(clip).join(', ');
+      tagInput.addEventListener('change', () => setTags(clip, tagInput.value));
+      card.append(heading, preview, tagInput, actions);
       list.appendChild(card);
     }
   }
@@ -156,9 +195,14 @@
       status.textContent = 'Aucune capture à exporter.';
       return;
     }
-    const content = clips.map(markdownFor).join('\n---\n\n');
-    downloadMarkdown(content, 'orbit-captures.md');
-    status.textContent = 'Toutes les captures ont été exportées.';
+    // En lot : ce que la liste montre (recherche et étiquette comprises).
+    const chosen = visibleClips();
+    if (!chosen.length) {
+      status.textContent = 'Aucune capture ne correspond.';
+      return;
+    }
+    downloadMarkdown(chosen.map(markdownFor).join('\n---\n\n'), activeTag ? `orbit-captures-${safeFilename(activeTag)}` : 'orbit-captures.md');
+    status.textContent = `${chosen.length} capture(s) exportée(s).`;
   });
   document.getElementById('clear-all').addEventListener('click', async () => {
     if (!clips.length || !window.confirm(`Supprimer les ${clips.length} capture(s) ? Cette action est définitive.`)) return;

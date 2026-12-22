@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T09:34:10.991Z",
+  "generatedAt": "2026-12-22T09:56:51.584Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -16,13 +16,13 @@
     {
       "file": "color-picker.zip",
       "name": "Color Picker",
-      "version": "1.2.0",
-      "description": "Pipette de couleur intégrée : clic sur l'extension dans la barre d'Orbit (ou Alt+C), survolez pour voir la couleur, cliquez pour copier. Ne touche pas au menu contextuel.",
+      "version": "1.3.0",
+      "description": "Pipette de couleur intégrée : clic sur l'extension dans la barre d'Orbit (ou Alt+C), survolez pour voir la couleur, cliquez pour copier. Garde les dernières couleurs et exporte la palette (CSS, Tailwind). Ne touche pas au menu contextuel.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.21.5",
-      "size": 28206,
-      "sha256": "8ad7c063634ad2d68947680f88188c0a616a671c69c0c394f5aa37242898c5f7"
+      "size": 29103,
+      "sha256": "9fb1f5c67efbe99347238d1663a26cae15c6265f21ebb7a07843e4b7539f4d07"
     },
     {
       "file": "fake-data-filler-orbit.zip",
@@ -49,13 +49,13 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "2.14.0",
+      "version": "2.15.0",
       "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale, émission de remplacement, et une antenne : musique en continu selon tes rotations, jingles et heure annoncée.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 140002,
-      "sha256": "2667c25bb4738d7340ae94b9955edfc7fd4c4301232308e386671890b4ee380a"
+      "size": 141809,
+      "sha256": "57246b7e38bd55cc1d5d15c268cb0a10164696f120fdf2cecdc46c3221bbcc4f"
     },
     {
       "file": "orbit-api.zip",
@@ -93,59 +93,59 @@
     {
       "file": "page-to-markdown.zip",
       "name": "Page to Markdown",
-      "version": "1.1.0",
-      "description": "Ajoute « Convertir la page en Markdown » au menu clic droit d'Orbit, et télécharge le .md (raccourci Alt+M).",
+      "version": "1.2.0",
+      "description": "Ajoute « Convertir la page en Markdown » au menu clic droit d'Orbit, et télécharge le .md (raccourci Alt+M). Copie ou télécharge la page entière, ou seulement la sélection.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": null,
-      "size": 21375,
-      "sha256": "bcaf9fb63dc93f259feb4de26e121f7e2671c877f92997ee26ee4b14210132c5"
+      "size": 21217,
+      "sha256": "7c9880e62cb7994950c76c0bef3c44be6fef8df987cd9e6d64ed5085f6b4d13d"
     },
     {
       "file": "qr-code-generator.zip",
       "name": "QR Code Generator",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "description": "Génère un QR code de la page ou de tout texte/lien : clic sur l'extension dans la barre d'Orbit, menu contextuel ou Alt+Q. 100% local (aucune requête réseau), personnalisable (⚙️).",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.21.5",
-      "size": 13659,
-      "sha256": "5f2c680e4855d6eb1eb1fac54d1287ec4442f4b10b223d2483116e62fac4dbc3"
+      "size": 14820,
+      "sha256": "6bb6427320981df58ba4640801c76ca54e052225c17f244df8dd524d7b55a53a"
     },
     {
       "file": "sticky-notes.zip",
       "name": "Notes",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "description": "Vos notes dans Orbit. Sur chaque site : un bloc-notes collant attaché au domaine (clic sur l'extension ou Alt+N), qui se rouvre à chaque visite. Partout ailleurs : la bibliothèque de notes — Markdown avec aperçu, dossiers, recherche plein texte, épinglées, corbeille, enregistrement automatique — ouverte depuis l'accueil ou Alt+K. Aucune donnée ne quitte la machine.",
       "nativeApp": null,
       "formerNames": [
         "Sticky Notes"
       ],
       "minOrbitVersion": "1.25.0",
-      "size": 3323863,
-      "sha256": "1791d3f46b539dd335dedd299ed7c47b24c232635bf51f762cc22b1d151725d3"
+      "size": 3325089,
+      "sha256": "aeb5336af4a4b84431ae0ad6846e5ad3c0ce865f84166cadda7abe0eb728ae82"
     },
     {
       "file": "text-snippets.zip",
       "name": "Text Snippets",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "description": "Abréviations extensibles : tapez ;email, ;addr, ;sig… puis Tab dans un champ. Champs de mot de passe exclus, réglages conservés lors des mises à jour. Configurable (⚙️).",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": null,
-      "size": 12419,
-      "sha256": "0b1db4269d77dee0ab9b78a286d449afa087b56f9f313b2f24dbfa35033148b9"
+      "size": 13419,
+      "sha256": "47b7498aacddbb8b6e38e92234b3817f00fc35b25634baf407e0d66bb2d95b87"
     },
     {
       "file": "web-clipper.zip",
       "name": "Web Clipper",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "description": "Capture localement une sélection ou le contenu principal d’une page (clic sur l'extension dans la barre d'Orbit), puis retrouvez et exportez vos captures en Markdown.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.21.5",
-      "size": 12914,
-      "sha256": "5e17ae942545fb346e6e9510442e33e27204251fc0ba34495bd54b293e6c4868"
+      "size": 13592,
+      "sha256": "f31edc6653411cafde63f86eeeefdae7388f2d9e4dbc15bc6c13e2526317d726"
     }
   ]
 }

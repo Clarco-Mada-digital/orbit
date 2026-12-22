@@ -484,6 +484,8 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
     color: /^#[0-9a-f]{6}$/i.test(String(s.color || '')) ? s.color : '#0ea5e9',
     enabled: s.enabled !== false,
     video: s.video === true,
+    // Part de cette source de musique face aux autres (0 = au prorata de ses morceaux).
+    weight: clampInt(s.weight, 0, 10, 0),
     source,
     schedule,
     start,

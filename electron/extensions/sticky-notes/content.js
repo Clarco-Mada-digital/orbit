@@ -34,19 +34,23 @@
   } catch { /* ignore */ }
 
   const noteKey = `notes:${domain}`;
+  const remindKey = `remind:${domain}`;
+  let remindAt = 0; // rappel : à la première visite du site après cette date
 
   function loadAll() {
     try {
       if (!chrome || !chrome.storage || !chrome.storage.local) return;
-      chrome.storage.local.get(['config', noteKey, 'openTabs'], (res) => {
+      chrome.storage.local.get(['config', noteKey, remindKey, 'openTabs'], (res) => {
         if (chrome.runtime.lastError) return;
         if (res && res.config) cfg = { ...DEFAULTS, ...res.config };
         if (res && typeof res[noteKey] === 'string') noteText = res[noteKey];
         if (res && res.openTabs && typeof res.openTabs === 'object') {
           openState = !!res.openTabs[domain];
         }
+        remindAt = Number(res && res[remindKey]) || 0;
         applyCfg();
-        if (openState && cfg.autoOpen) openPanel();
+        // Un rappel échu rouvre la note, même si l'ouverture automatique est coupée.
+        if ((openState && cfg.autoOpen) || (remindAt && remindAt <= Date.now())) openPanel();
       });
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local') return;
@@ -198,7 +202,36 @@
       e.stopPropagation();
       closePanel();
     });
+    // Rappel : un jour et une heure ; la note se rouvre à la visite suivante.
+    const remindRow = document.createElement('div');
+    Object.assign(remindRow.style, { display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 10px', fontSize: '11px', borderTop: '1px solid #fbbf24', flexShrink: '0' });
+    const due = remindAt && remindAt <= Date.now();
+    const label = document.createElement('span');
+    label.textContent = due ? '⏰ Rappel échu' : '⏰ Rappel';
+    if (due) label.style.fontWeight = '700';
+    const when = document.createElement('input');
+    when.type = 'datetime-local';
+    Object.assign(when.style, { flex: '1', minWidth: '0', fontSize: '11px', background: 'transparent', border: '1px solid #fbbf24', borderRadius: '4px', color: '#713f12' });
+    const local = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+    if (remindAt) when.value = local(remindAt);
+    const setRemind = (t) => {
+      remindAt = t;
+      try {
+        if (t) chrome.storage.local.set({ [remindKey]: t });
+        else chrome.storage.local.remove(remindKey);
+      } catch { /* ignore */ }
+    };
+    when.addEventListener('change', () => { setRemind(when.value ? new Date(when.value).getTime() : 0); label.textContent = '⏰ Rappel'; });
+    remindRow.append(label, when);
+    if (due) {
+      const done = document.createElement('button');
+      done.textContent = 'Fait';
+      Object.assign(done.style, { fontSize: '11px', cursor: 'pointer', border: '1px solid #b45309', borderRadius: '4px', background: '#fcd34d', color: '#713f12' });
+      done.addEventListener('click', () => { setRemind(0); when.value = ''; label.textContent = '⏰ Rappel'; done.remove(); });
+      remindRow.append(done);
+    }
     panel.appendChild(textarea);
+    panel.appendChild(remindRow);
 
     // Pied : statut + effacer
     const footer = document.createElement('div');

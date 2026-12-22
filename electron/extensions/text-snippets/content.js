@@ -170,6 +170,23 @@
     return { start, end };
   }
 
+  // Variables d'un snippet : {date} 31/12/2026, {heure} 14:05, {jour} jeudi,
+  // {annee}, {datetime}, {url}, {titre}. Une variable inconnue reste telle quelle.
+  function fill(text) {
+    const now = new Date();
+    const two = (n) => String(n).padStart(2, '0');
+    const vars = {
+      date: `${two(now.getDate())}/${two(now.getMonth() + 1)}/${now.getFullYear()}`,
+      heure: `${two(now.getHours())}:${two(now.getMinutes())}`,
+      jour: now.toLocaleDateString('fr-FR', { weekday: 'long' }),
+      annee: String(now.getFullYear()),
+      url: (typeof location !== 'undefined' && location.href) || '',
+      titre: (typeof document !== 'undefined' && document.title) || '',
+    };
+    vars.datetime = `${vars.date} ${vars.heure}`;
+    return String(text).replace(/\{(date|heure|jour|annee|datetime|url|titre)\}/gi, (_, k) => vars[k.toLowerCase()]);
+  }
+
   // Remplace la plus longue chaîne qui se termine au caret par la valeur du
   // snippet. Renvoie true si un remplacement a eu lieu.
   function expandAtCaret(el, abbr) {
@@ -180,8 +197,9 @@
         if (start !== end) return false; // sélection active : on n'expand pas
         const before = el.value.slice(0, start);
         if (!before.toLowerCase().endsWith(needle.toLowerCase())) return false;
-        const newPos = start - needle.length + snippets[abbr].length;
-        const next = el.value.slice(0, start - needle.length) + snippets[abbr] + el.value.slice(start);
+        const text = fill(snippets[abbr]);
+        const newPos = start - needle.length + text.length;
+        const next = el.value.slice(0, start - needle.length) + text + el.value.slice(start);
         setValue(el, next);
         try { el.setSelectionRange(newPos, newPos); } catch { /* ignore */ }
         return true;
@@ -195,10 +213,11 @@
         const caret = sel.anchorOffset;
         const before = text.slice(0, caret);
         if (!before.toLowerCase().endsWith(needle.toLowerCase())) return false;
-        node.textContent = before.slice(0, caret - needle.length) + snippets[abbr] + text.slice(caret);
+        const filled = fill(snippets[abbr]);
+        node.textContent = before.slice(0, caret - needle.length) + filled + text.slice(caret);
         try {
           const r = document.createRange();
-          r.setStart(node, caret - needle.length + snippets[abbr].length);
+          r.setStart(node, caret - needle.length + filled.length);
           r.collapse(true);
           sel.removeAllRanges();
           sel.addRange(r);

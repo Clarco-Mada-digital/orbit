@@ -89,6 +89,7 @@
         allowPasswordFields: allowPasswordFieldsEl.checked,
       },
       () => {
+        savedEl.textContent = '✓ Enregistré';
         savedEl.style.display = 'inline';
         setTimeout(() => (savedEl.style.display = 'none'), 1800);
       }
@@ -121,4 +122,37 @@
   });
 
   document.getElementById('save').addEventListener('click', save);
+
+  // Export / import : un simple fichier JSON { "abréviation": "texte" }.
+  document.getElementById('export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({ trigger: triggerEl.value || ';', snippets }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'text-snippets.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  const fileEl = document.getElementById('import-file');
+  document.getElementById('import').addEventListener('click', () => fileEl.click());
+  fileEl.addEventListener('change', async () => {
+    try {
+      const data = JSON.parse(await fileEl.files[0].text());
+      const incoming = data && typeof data.snippets === 'object' && data.snippets ? data.snippets : data;
+      let n = 0;
+      for (const [k, v] of Object.entries(incoming || {})) {
+        const key = String(k).trim().toLowerCase().replace(/\s+/g, '');
+        if (key && typeof v === 'string' && v.length <= 20000) {
+          snippets[key] = v;
+          n += 1;
+        }
+      }
+      render();
+      savedEl.textContent = `✓ ${n} snippet(s) importé(s) — pense à Enregistrer`;
+      savedEl.style.display = 'inline';
+    } catch {
+      savedEl.textContent = '✗ Fichier illisible';
+      savedEl.style.display = 'inline';
+    }
+    fileEl.value = '';
+  });
 })();

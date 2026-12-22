@@ -36,6 +36,17 @@ Dans l'éditeur, l'étape **Renouvellement** règle la durée de conservation
 tiers différent de la liste : **début, milieu, fin à tour de rôle**, toujours
 le même tiers, ou au hasard. Onda examine alors 50 éléments par lien.
 
+Le renouvellement vaut aussi pour une émission normale (liens ou flux) : seule
+une tranche de la liste est examinée, et elle change avec le temps. Chaque
+carte indique la tranche en cours et le prochain changement, avec un bouton
+**Renouveler maintenant**. Dans le lecteur de l'antenne, **⊘** écarte un
+morceau pour toujours (« Tout réautoriser » dans l'éditeur de la source). Sur
+une source de musique, **Part de cette source** règle son poids face aux
+autres (7 contre 3 ≈ 70 % / 30 %).
+
+Onda ne dépend d'aucune autre extension : l'attente d'un Boost Air Focus passe
+par un outil générique d'Orbit et, sans Air Focus, elle est simplement ignorée.
+
 ## Ce que fait Onda
 
 On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance et le

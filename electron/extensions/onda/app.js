@@ -496,6 +496,7 @@ function showCard(s, v, now) {
       h('div', {}, icon(KIND[src.kind].icon), h('span', { class: 'ellipsis' }, `${KIND[src.kind].label}${src.kind === 'links' && src.urls.length > 1 ? ` (${src.urls.length})` : ''} · ${sources}`)),
       h('div', {}, icon('calendar'), h('span', {}, L.scheduleSummary(s))),
       src.kind === 'voice' ? h('div', {}, icon(voiceErr ? 'alert' : engine.isMakingVoice(s.id) ? 'loader' : 'check', engine.isMakingVoice(s.id) ? 'spin' : ''), h('span', { class: voiceErr ? 'err' : '' }, voiceErr || (engine.isMakingVoice(s.id) ? 'Fabrication du fichier…' : engine.voiceReady(s) ? `Fichier prêt · ${L.clock(engine.voiceReady(s).duration)}` : 'Fichier fabriqué à la première utilisation'))) : src.kind !== 'stream' ? h('div', {}, icon('wand'), h('span', {}, L.pickSummary(src))) : s.record ? h('div', {}, icon('rec'), h('span', {}, `Enregistré ${s.duration} min`)) : null,
+      renewalLine(s),
       engine.isPoolShow(s) && src.kind !== 'voice' ? h('div', {}, icon('download'), h('span', {}, src.kind === 'folder' ? 'Lue sur place, au hasard' : `Réserve : ${state.episodes.filter((e) => e.showId === s.id && e.origin === 'pool' && e.status === 'ready' && !e.poolPlays).length} morceau(x) prêts`)) : null,
       src.watch.enabled ? h('div', {}, icon('eye'), h('span', {}, `Surveillé${w?.at ? ` · vu ${L.hm(w.at)}` : ''}${w?.error ? ` · ${w.error}` : ''}`)) : null,
       next ? h('div', {}, icon('clock'), h('span', {}, `Prochain : ${new Date(next.at).toLocaleDateString('fr-FR', { weekday: 'short' })} ${L.hm(next.at)} (${L.untilLabel(next.at, now)})`)) : null,
@@ -662,7 +663,7 @@ function editorView() {
       ),
     ) : null,
     src.kind === 'links' || src.kind === 'rss' ? step(next(), 'Surveillance', 'Onda regarde la source régulièrement et rapatrie les nouveautés d’elle-même.', watchFields(src.watch)) : null,
-    s.category !== 'show' && (src.kind === 'links' || src.kind === 'rss') ? step(next(), 'Renouvellement', 'Pour ne pas réentendre toujours les mêmes morceaux : après un temps, la sélection est remplacée.', renewFields(src.renew)) : null,
+    src.kind === 'links' || src.kind === 'rss' ? step(next(), 'Renouvellement', 'Pour ne pas réentendre toujours les mêmes morceaux : après un temps, la sélection est remplacée.', renewFields(src.renew, s)) : null,
     s.category !== 'show' ? step(next(), 'Horaire', null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.scheduled, onchange: (e) => set('scheduled', e.target.checked, true) }), h('div', {}, h('b', {}, 'La jouer aussi à heure fixe'), h('small', {}, s.category === 'music' ? 'Sinon, elle sert seulement entre deux émissions.' : s.category === 'jingle' ? 'Sinon, elle sert seulement juste avant une émission.' : 'Sinon, ses épisodes arrivent dans « À écouter » (avec la surveillance).'))),
     ) : null,
@@ -771,7 +772,15 @@ function modeFields(src) {
   return null;
 }
 
-function renewFields(r) {
+function renewalLine(s) {
+  const info = engine.renewalInfo(s);
+  if (!info) return null;
+  const when = new Date(info.next);
+  return h('div', {}, icon('refresh'), h('span', {}, `Renouvelé le ${L.ymd(new Date(info.at))} · tranche : ${info.part} · prochain ${info.next <= Date.now() ? 'bientôt' : `le ${L.ymd(when)} à ${L.hm(info.next)}`}`),
+    h('button', { class: 'btn sm ghost', title: 'Passer tout de suite à la tranche suivante', onclick: () => { engine.renewNow(s); toast('Sélection renouvelée.'); } }, 'Renouveler maintenant'));
+}
+
+function renewFields(r, s) {
   const from = [['rotate', 'À tour de rôle : début, milieu, puis fin'], ['start', 'Toujours le début de la liste'], ['middle', 'Toujours le milieu'], ['end', 'Toujours la fin'], ['random', 'Une tranche au hasard']];
   const units = [['hours', 'heure(s)'], ['days', 'jour(s)'], ['weeks', 'semaine(s)']];
   return h('div', {},
@@ -783,6 +792,12 @@ function renewFields(r) {
       h('label', { class: 'field' }, h('span', {}, 'Puis piocher'), h('select', { class: 'input', onchange: (e) => { r.from = e.target.value; } }, from.map(([v, l]) => h('option', { value: v, selected: r.from === v }, l))),
         h('div', { class: 'hint' }, 'La liste est coupée en trois (jusqu’à 50 éléments par lien examinés).')),
     ) : null,
+    s?.category === 'music' ? h('label', { class: 'field', style: { marginTop: '12px' } }, h('span', {}, 'Part de cette source dans la musique'),
+      h('select', { class: 'input', onchange: (e) => { s.weight = Number(e.target.value); } },
+        [[0, 'Au prorata de ses morceaux'], ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, `Poids ${n}${n === 5 ? ' (normal)' : ''}`])].map(([v, l]) => h('option', { value: v, selected: (s.weight || 0) === v }, l))),
+      h('div', { class: 'hint' }, 'Avec plusieurs sources, un poids 7 contre 3 donne environ 70 % / 30 %, quel que soit leur nombre de morceaux.')) : null,
+    s && (state.banned[s.id] || []).length ? h('div', { class: 'row', style: { marginTop: '10px' } }, h('span', { class: 'small muted' }, `${state.banned[s.id].length} morceau(x) écarté(s)`),
+      h('button', { class: 'btn sm ghost', onclick: () => { engine.unbanAll(s.id); renderEditor(); } }, 'Tout réautoriser')) : null,
   );
 }
 
@@ -1669,6 +1684,7 @@ function playerBar() {
         h('button', { class: 'play', title: p.playing ? 'Pause' : 'Lecture', onclick: () => player.togglePause() }, icon(p.playing ? 'pause' : 'play')),
         h('button', { class: 'icon-btn', title: 'Avancer de 30 s', disabled: !isEp, onclick: () => player.seekBy(30) }, icon('fwd30')),
         h('button', { class: 'icon-btn', title: 'Suivant', onclick: () => player.next() }, icon('next')),
+        item?.kind === 'track' && item.key && item.showId ? h('button', { class: 'icon-btn', title: 'Ne plus jamais jouer ce morceau', 'aria-label': 'Ne plus jamais jouer ce morceau', onclick: () => { engine.banTrack(item.showId, item.key); toast('Ce morceau ne passera plus.'); player.next(); } }, icon('ban')) : null,
       ),
       isEp ? h('div', { class: 'seek' }, pos, seek, h('span', {}, L.clock(p.duration))) : null,
     ),

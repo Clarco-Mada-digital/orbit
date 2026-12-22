@@ -741,7 +741,7 @@ async function trackItem(category, sourceId = '') {
   if (!t) return null;
   air.played.push(t.key);
   if (air.played.length > 80) air.played.shift();
-  return { kind: 'track', category, url: t.url, title: t.title, showId: t.showId, meanDb: t.meanDb, image: t.image || '', antenna: true };
+  return { kind: 'track', category, key: t.key, url: t.url, title: t.title, showId: t.showId, meanDb: t.meanDb, image: t.image || '', antenna: true };
 }
 
 // Texte avec {heure}, {jour}, {nom}, {station}.
