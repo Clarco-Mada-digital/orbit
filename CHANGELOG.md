@@ -8,6 +8,16 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.30.0] — 2026-12-22
+
+### Ajouté
+
+- Une extension peut en commander une autre (outil `apps`, permission `apps`) : seules les commandes que l’extension cible a déclarées `external` sont appelables, et une cible absente n’empêche jamais l’appelante de fonctionner.
+- `media.list` accepte `start` : une liste se lit par pages de 50, au-delà du plafond d’une page.
+- Onda 2.16.0 renouvelle sa sélection de musique et ses émissions (durée de conservation, début, milieu ou fin de liste, jusqu’à 300 éléments par lien), écarte un morceau pour toujours et règle le poids de chaque source de musique.
+- Air Focus 3.3.0 peut mettre Onda en pause pendant un Boost.
+- Text Snippets 1.5.0 : variables (`{date}`, `{heure}`…), import et export. Web Clipper 1.2.0 : étiquettes et export filtré. Page to Markdown 1.2.0 : sélection seule. QR Code 1.2.0 : Wi-Fi, carte de visite, SVG. Pipette 1.3.0 : historique et palette CSS ou Tailwind. Notes 2.2.0 : recherche dans toutes les notes de site et rappel daté.
+
 ## [1.29.1] — 2026-12-19
 
 ### Ajouté
