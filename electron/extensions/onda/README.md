@@ -44,6 +44,11 @@ morceau pour toujours (« Tout réautoriser » dans l'éditeur de la source). Su
 une source de musique, **Part de cette source** règle son poids face aux
 autres (7 contre 3 ≈ 70 % / 30 %).
 
+Avec Orbit 1.30 ou plus, « Éléments examinés par lien » peut monter à 300
+(lecture par pages de 50) ; avant, Onda reste à 50. Air Focus peut mettre
+Onda en pause pendant un Boost (commandes `pauseIfPlaying` et
+`resumeIfPaused`, appelables seulement par une extension autorisée).
+
 Onda ne dépend d'aucune autre extension : l'attente d'un Boost Air Focus passe
 par un outil générique d'Orbit et, sans Air Focus, elle est simplement ignorée.
 

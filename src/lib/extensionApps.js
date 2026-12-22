@@ -36,6 +36,8 @@ export const APP_PERMISSIONS = [
   'dnd',
   // Surface flottante au-dessus de la fenêtre d'Orbit (`orbit.app.overlay`).
   'overlay',
+  // Commander une AUTRE app, mais seulement ses commandes déclarées `external`.
+  'apps',
 ];
 export const ALWAYS_GRANTED = ['app', 'data', 'ipc'];
 
@@ -117,6 +119,9 @@ function normalizeCommand(raw) {
     context: Array.isArray(raw.context) ? raw.context.filter((c) => CONTEXTS.includes(c)) : [],
     // La commande montre l'app (sinon elle travaille en arrière-plan).
     open: raw.open === true,
+    // Appelable par une autre app (permission `apps`) : l'auteur de l'app doit
+    // l'avoir voulu, une commande ordinaire reste hors de portée.
+    external: raw.external === true,
     // Raccourci Alt+<lettre> (⌘ sur macOS), s'il n'est pas déjà pris.
     key: /^[a-z]$/.test(String(raw.key || '')) ? raw.key : null,
     // Rôle reconnu par Orbit : 'break' = une pause proposée par le coach d'usage.

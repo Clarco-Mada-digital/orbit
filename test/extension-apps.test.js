@@ -199,3 +199,14 @@ test('voix demandée par une app : langue réduite, identifiant de voix contrôl
   assert.equal(voiceChoice({ lang: 'auto' }).lang, 'auto');
   assert.equal(voiceChoice({ lang: 'AUTO' }).lang, 'auto');
 });
+
+test('apps : permission valide, et seule une commande « external » est appelable', () => {
+  const parsed = parseAppManifest(manifest({
+    app: { id: 'demo', page: 'a.html' },
+    permissions: ['apps', 'inconnue'],
+    contributes: { commands: [{ id: 'play', title: 'Jouer', external: true }, { id: 'prive', title: 'Privée' }] },
+  }));
+  assert.deepEqual(parsed.permissions, ['apps']);
+  assert.equal(parsed.commands.find((c) => c.id === 'play').external, true);
+  assert.equal(parsed.commands.find((c) => c.id === 'prive').external, false);
+});

@@ -313,8 +313,9 @@ export async function fetchMediaTitle(url, { cookies = null } = {}) {
 // d'extension, via `media.list`) :
 // liste « à plat », sans rien télécharger. Une adresse de vidéo seule donne
 // un seul élément. → [{ url, title, published (ms ou 0), duration (s) }]
-export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) {
+export async function listMediaEntries(url, { limit = 8, start = 1, cookies = null } = {}) {
   const bin = await resolveTool();
+  const first = Math.min(5000, Math.max(1, Math.floor(Number(start)) || 1));
   const jar = cookies ? writeCookieFile(cookies, url) : { file: null, cleanup: () => {} };
   return new Promise((resolve, reject) => {
     let output = '';
@@ -329,7 +330,9 @@ export async function listMediaEntries(url, { limit = 8, cookies = null } = {}) 
     };
     const args = [
       '--flat-playlist', '--no-warnings', '--skip-download', '--ignore-errors',
-      '--playlist-end', String(Math.min(50, Math.max(1, limit))),
+      // `start` (1 = le premier) : lire une liste par pages de 50, au-delà du plafond d'une page.
+      '--playlist-start', String(first),
+      '--playlist-end', String(first + Math.min(50, Math.max(1, limit)) - 1),
       '--print', '%(webpage_url,url)s\t%(title).180s\t%(timestamp,release_timestamp,upload_date)s\t%(duration)s\t%(thumbnails.-1.url,thumbnail)s',
     ];
     if (jar.file) args.push('--cookies', jar.file);

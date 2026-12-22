@@ -69,6 +69,7 @@ const DEFAULT_CFG = {
   masterVolume: 0.7,
   beatMode: 'binaural',
   orbitDnd: true,
+  pauseOnda: false,
   orbitDim: false,
   lastBoost: 'focused-calm',
 };
@@ -88,6 +89,7 @@ function sanitize(raw, base = DEFAULT_CFG) {
     masterVolume: clamp01(src.masterVolume, base.masterVolume),
     beatMode: src.beatMode === 'speakers' ? 'speakers' : src.beatMode === 'binaural' ? 'binaural' : base.beatMode,
     orbitDnd: typeof src.orbitDnd === 'boolean' ? src.orbitDnd : base.orbitDnd,
+    pauseOnda: typeof src.pauseOnda === 'boolean' ? src.pauseOnda : base.pauseOnda,
     orbitDim: typeof src.orbitDim === 'boolean' ? src.orbitDim : base.orbitDim,
     lastBoost: typeof src.lastBoost === 'string' && /^[a-z0-9-]{1,40}$/.test(src.lastBoost) ? src.lastBoost : base.lastBoost,
   };
@@ -161,7 +163,25 @@ function emit() {
   });
 }
 
+// Onda en pause pendant un Boost (réglage facultatif). Onda est une AUTRE
+// extension : absente, ou Orbit trop ancien, l'appel échoue et on continue.
+let ondaPausedByMe = false;
+async function applyOndaPause() {
+  try {
+    if (state.playing && cfg.pauseOnda && !ondaPausedByMe) {
+      const res = await call('apps', 'run', { app: 'onda', command: 'pauseIfPlaying' });
+      ondaPausedByMe = res?.ok === true && res.result === 'paused';
+    } else if ((!state.playing || !cfg.pauseOnda) && ondaPausedByMe) {
+      ondaPausedByMe = false;
+      await call('apps', 'run', { app: 'onda', command: 'resumeIfPaused' });
+    }
+  } catch {
+    ondaPausedByMe = false;
+  }
+}
+
 async function applyFocusEffects() {
+  applyOndaPause();
   const wantDnd = state.playing && cfg.orbitDnd;
   if (wantDnd && !dndMine) {
     const cur = await call('dnd', 'get');

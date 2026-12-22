@@ -790,7 +790,9 @@ function renewFields(r, s) {
         h('input', { class: 'input short', type: 'number', min: 1, max: 365, value: r.every, onchange: (e) => { r.every = Math.max(1, Math.min(365, Number(e.target.value) || 1)); } }),
         h('select', { class: 'input', onchange: (e) => { r.unit = e.target.value; } }, units.map(([v, l]) => h('option', { value: v, selected: r.unit === v }, l))))),
       h('label', { class: 'field' }, h('span', {}, 'Puis piocher'), h('select', { class: 'input', onchange: (e) => { r.from = e.target.value; } }, from.map(([v, l]) => h('option', { value: v, selected: r.from === v }, l))),
-        h('div', { class: 'hint' }, 'La liste est coupée en trois (jusqu’à 50 éléments par lien examinés).')),
+        h('div', { class: 'hint' }, 'La liste est coupée en trois, parmi les éléments examinés.')),
+      h('label', { class: 'field' }, h('span', {}, 'Éléments examinés par lien'),
+        h('select', { class: 'input', onchange: (e) => { r.depth = Number(e.target.value); } }, [50, 100, 200, 300].map((n) => h('option', { value: n, selected: r.depth === n }, `${n}${n > 50 ? ' (Orbit 1.30 ou plus)' : ''}`)))),
     ) : null,
     s?.category === 'music' ? h('label', { class: 'field', style: { marginTop: '12px' } }, h('span', {}, 'Part de cette source dans la musique'),
       h('select', { class: 'input', onchange: (e) => { s.weight = Number(e.target.value); } },
@@ -1836,6 +1838,16 @@ async function runCommand(command, args, origin, context) {
     case 'toggle':
       player.togglePause();
       return { ok: true };
+    // Commandes pour d'autres extensions (permission `apps`) : Air Focus met
+    // Onda en pause pendant un Boost, puis la reprend — seulement si c'est lui.
+    case 'pauseIfPlaying':
+      if (!player.ps.item || !player.ps.playing) return { ok: true, result: 'idle' };
+      player.togglePause();
+      return { ok: true, result: 'paused' };
+    case 'resumeIfPaused':
+      if (!player.ps.item || player.ps.playing) return { ok: true, result: 'idle' };
+      player.togglePause();
+      return { ok: true, result: 'resumed' };
     case 'next':
       player.next();
       return { ok: true };

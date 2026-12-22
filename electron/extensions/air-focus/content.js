@@ -224,6 +224,7 @@
       masterVolume: cfg.masterVolume,
       beatMode: cfg.beatMode,
       orbitDnd: cfg.orbitDnd,
+      pauseOnda: cfg.pauseOnda,
       orbitDim: cfg.orbitDim,
     };
   }
@@ -1222,6 +1223,7 @@
         <div class="card">
           ${ORBIT ? '' : toggle('af-orbit-play', cfg.playInOrbit, 'Lecture par Orbit', 'Le son continue même si cette app est mise en veille ou rechargée.')}
           ${toggle('af-orbit-dnd', cfg.orbitDnd, 'Ne pas déranger pendant un Boost', 'Coupe les notifications des apps, puis les rétablit à la fin.')}
+          ${ORBIT ? toggle('af-pause-onda', cfg.pauseOnda, 'Mettre Onda en pause pendant un Boost', 'Si l’extension Onda est installée, elle se met en pause puis reprend à la fin. Sans Onda, rien ne change.') : ''}
           ${toggle('af-orbit-dim', cfg.orbitDim, 'Mode concentration', 'Estompe les autres apps de la barre latérale pendant un Boost.')}
           <div class="setting">
             <div class="setting-text">
@@ -1396,6 +1398,7 @@ ${renderOrbitSettings()}
     [
       ['#af-orbit-play', 'playInOrbit'],
       ['#af-orbit-dnd', 'orbitDnd'],
+      ['#af-pause-onda', 'pauseOnda'],
       ['#af-orbit-dim', 'orbitDim'],
     ].forEach(([selector, key]) => {
       ui.view.querySelector(selector)?.addEventListener('change', (event) => {

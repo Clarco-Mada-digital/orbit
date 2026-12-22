@@ -696,11 +696,11 @@ export function createExtensionApps({
     },
 
     media: {
-      async list(_entry, { url, limit } = {}) {
+      async list(_entry, { url, limit, start } = {}) {
         const href = webUrl(url);
         if (!href) return { ok: false, error: 'invalid-url' };
         const cookies = await cookiesFor(href);
-        const items = await downloader.listMediaEntries(href, { limit: Math.min(50, Math.max(1, Number(limit) || 10)), cookies });
+        const items = await downloader.listMediaEntries(href, { limit: Math.min(50, Math.max(1, Number(limit) || 10)), start, cookies });
         return { ok: true, items };
       },
       async title(_entry, { url } = {}) {
@@ -960,6 +960,32 @@ export function createExtensionApps({
       dim(entry, { on } = {}) {
         sendToUi(getMainWindow(), 'extapps:dim', { appId: entry.app.id, on: on === true });
         return { ok: true };
+      },
+    },
+
+    // Commander une autre app installée. Garde-fous : permission `apps` au
+    // manifeste de l'appelante ET commande déclarée `external` par la cible.
+    // Cible absente → { ok: false, error: 'app-not-installed' } : l'appelante
+    // doit continuer sans (jamais de dépendance dure entre extensions).
+    apps: {
+      list(entry) {
+        const out = [];
+        for (const { app } of apps.values()) {
+          if (app.id === entry.app.id) continue;
+          const commands = app.commands.filter((c) => c.external).map((c) => ({ id: c.id, title: c.title }));
+          if (commands.length) out.push({ id: app.id, title: app.title, commands });
+        }
+        return { ok: true, apps: out };
+      },
+      async run(entry, { app: target, command, args } = {}) {
+        const id = String(target || '');
+        const dest = apps.get(id);
+        if (!dest || id === entry.app.id) return { ok: false, error: 'app-not-installed' };
+        const cmd = dest.app.commands.find((c) => c.id === String(command || ''));
+        if (!cmd?.external) return { ok: false, error: 'command-not-external' };
+        const plain = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+        if (JSON.stringify(plain).length > 8192) return { ok: false, error: 'args-too-large' };
+        return runCommand(id, { command: cmd.id, args: plain, origin: `app:${entry.app.id}` });
       },
     },
 

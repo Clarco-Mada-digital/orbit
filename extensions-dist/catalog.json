@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T09:56:51.584Z",
+  "generatedAt": "2026-12-22T10:04:24.819Z",
   "extensions": [
     {
       "file": "air-focus.zip",
       "name": "Air Focus",
-      "version": "3.2.0",
+      "version": "3.3.0",
       "description": "Un seul panneau Air Focus pour tout Orbit (Alt+A) : Boosts binauraux, ambiances et musique de ton dossier, respiration, méditations, étirements, jauge d'énergie et statistiques locales. Tout son code est dans l'extension.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.0",
-      "size": 76560,
-      "sha256": "1457365ebe0f225f7692b45735839ee2d8230f092738a84c6961e39ef1c387ce"
+      "size": 76925,
+      "sha256": "aa399c67584fd882bf7c2f3f4e3d8c862a792047c91438201e554b790a82fd06"
     },
     {
       "file": "color-picker.zip",
@@ -49,13 +49,13 @@
     {
       "file": "onda.zip",
       "name": "Onda",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "description": "Tes émissions, à l'heure : chaînes YouTube et autres liens (plusieurs par émission), podcasts, dossiers, radios en direct. Écoute ou vidéo au choix, sélection des épisodes, surveillance, Ma matinale, émission de remplacement, et une antenne : musique en continu selon tes rotations, jingles et heure annoncée.",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": "1.25.2",
-      "size": 141809,
-      "sha256": "57246b7e38bd55cc1d5d15c268cb0a10164696f120fdf2cecdc46c3221bbcc4f"
+      "size": 142633,
+      "sha256": "b3e20a2f8ae94fbd40201a612e3addfc5b65def724e3baaec834a3b5ae978ea2"
     },
     {
       "file": "orbit-api.zip",

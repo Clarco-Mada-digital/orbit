@@ -374,6 +374,8 @@ function normalizeRenew(raw, kind) {
     every: clampInt(r.every, 1, 365, 1),
     unit: RENEW_UNITS[r.unit] ? r.unit : 'days',
     from: RENEW_FROM.includes(r.from) ? r.from : 'rotate',
+    // Éléments examinés par lien (50 par page ; au-delà, Orbit ≥ 1.30.0).
+    depth: [50, 100, 200, 300].includes(Number(r.depth)) ? Number(r.depth) : 50,
   };
 }
 export const renewMs = (renew) => (renew?.every || 1) * (RENEW_UNITS[renew?.unit] || DAY_MS);

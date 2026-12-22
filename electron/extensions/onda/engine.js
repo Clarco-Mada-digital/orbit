@@ -86,7 +86,20 @@ async function listLink(url, scan, descriptions) {
   if (kind === 'file') return [{ key: url, title: basename(url), url, published: 0, via: 'direct' }];
   if (kind === 'stream') return [];
   if (kind === 'rss') return (await fetchFeed(url)).items;
-  const res = await call('media', 'list', { url, limit: scan });
+  // Orbit rend 50 éléments par page ; plus loin, on lit page après page (`start`).
+  // Un Orbit plus ancien ignore `start` et renvoie la première page : les
+  // doublons sont écartés et la lecture s'arrête, sans rien casser.
+  let res = await call('media', 'list', { url, limit: Math.min(50, scan), start: 1 });
+  if (res.ok) {
+    const seenUrls = new Set(res.items.map((i) => i.url));
+    for (let start = 51; res.items.length < scan && start <= scan && res.items.length >= start - 1; start += 50) {
+      const more = await call('media', 'list', { url, limit: Math.min(50, scan - start + 1), start });
+      const fresh = more.ok ? more.items.filter((i) => !seenUrls.has(i.url)) : [];
+      if (!fresh.length) break;
+      for (const i of fresh) seenUrls.add(i.url);
+      res = { ...res, items: [...res.items, ...fresh] };
+    }
+  }
   if (res.ok) {
     // YouTube : les dates de publication viennent du flux RSS de la chaîne.
     const metadata = isYoutube(url) && (descriptions || res.items.some(i => !i.published))
@@ -117,8 +130,8 @@ async function listLink(url, scan, descriptions) {
 // → { items, errors: [{ url, error }], title }
 export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_000 } = {}) {
   const descriptions = source.filters?.searchIn === 'all' || source.formatRules?.some(r => r.contains && r.searchIn !== 'title');
-  // Renouvellement : on regarde plus loin dans la liste (50 au plus, limite d'Orbit).
-  const scan = source.renew?.enabled ? 50 : source.filters?.scan || 15;
+  // Renouvellement : on regarde plus loin dans la liste.
+  const scan = source.renew?.enabled ? source.renew.depth || 50 : source.filters?.scan || 15;
   const sig = JSON.stringify([source.kind, source.urls, source.folderId, scan, descriptions]);
   const cached = cacheKey && sourceCache.get(cacheKey);
   if (cached && cached.sig === sig && Date.now() - cached.at < maxAge) return cached.result;
