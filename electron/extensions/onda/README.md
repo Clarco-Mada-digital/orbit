@@ -26,6 +26,16 @@ métadonnées publiques de la page de l’épisode sélectionné. En l’absence
 de correspondance, Onda passe à la règle suivante puis au format par défaut.
 Cette condition ne retire aucun épisode de la programmation.
 
+## Renouveler la réserve de musique
+
+Une source « Musique » (ou jingles) qui pioche dans des liens finit par
+rejouer les mêmes morceaux : Onda lit toujours le début de la liste.
+Dans l'éditeur, l'étape **Renouvellement** règle la durée de conservation
+(heures, jours ou semaines). Passé ce délai, Onda supprime la sélection
+(sauf ce qui joue) et refait une requête sur tes liens, en piochant dans un
+tiers différent de la liste : **début, milieu, fin à tour de rôle**, toujours
+le même tiers, ou au hasard. Onda examine alors 50 éléments par lien.
+
 ## Ce que fait Onda
 
 On choisit ce qu’on veut écouter et quand ; Onda le récupère à l’avance et le

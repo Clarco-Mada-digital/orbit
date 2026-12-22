@@ -20,6 +20,7 @@ export const state = {
   checks: {}, // clé de passage → { status, title, reason, at }
   week: null, // { at, rows: { clé: { status, titles, reason } } }
   images: {}, // showId → pochette (https)
+  renewals: {}, // showId → { at, step } : dernier renouvellement de la réserve
   lastCheck: 0,
   lastEvening: '',
 };
@@ -94,6 +95,7 @@ export async function load() {
   state.checks = raw.checks && typeof raw.checks === 'object' ? raw.checks : {};
   state.lastCheck = Number(raw.lastCheck) || 0;
   state.lastEvening = typeof raw.lastEvening === 'string' ? raw.lastEvening : '';
+  state.renewals = raw.renewals && typeof raw.renewals === 'object' ? raw.renewals : {};
   state.images = raw.images && typeof raw.images === 'object' ? raw.images : {};
   // Un téléchargement interrompu par la fermeture d'Orbit ne reprendra pas.
   for (const e of state.episodes) if (e.status === 'downloading') Object.assign(e, { status: 'error', error: 'interrompu' });

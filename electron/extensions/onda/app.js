@@ -662,6 +662,7 @@ function editorView() {
       ),
     ) : null,
     src.kind === 'links' || src.kind === 'rss' ? step(next(), 'Surveillance', 'Onda regarde la source régulièrement et rapatrie les nouveautés d’elle-même.', watchFields(src.watch)) : null,
+    s.category !== 'show' && (src.kind === 'links' || src.kind === 'rss') ? step(next(), 'Renouvellement', 'Pour ne pas réentendre toujours les mêmes morceaux : après un temps, la sélection est remplacée.', renewFields(src.renew)) : null,
     s.category !== 'show' ? step(next(), 'Horaire', null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.scheduled, onchange: (e) => set('scheduled', e.target.checked, true) }), h('div', {}, h('b', {}, 'La jouer aussi à heure fixe'), h('small', {}, s.category === 'music' ? 'Sinon, elle sert seulement entre deux émissions.' : s.category === 'jingle' ? 'Sinon, elle sert seulement juste avant une émission.' : 'Sinon, ses épisodes arrivent dans « À écouter » (avec la surveillance).'))),
     ) : null,
@@ -768,6 +769,21 @@ function modeFields(src) {
         : h('div', { class: 'hint' }, 'Teste la source pour choisir l’épisode (sinon : le premier de la liste).'));
   }
   return null;
+}
+
+function renewFields(r) {
+  const from = [['rotate', 'À tour de rôle : début, milieu, puis fin'], ['start', 'Toujours le début de la liste'], ['middle', 'Toujours le milieu'], ['end', 'Toujours la fin'], ['random', 'Une tranche au hasard']];
+  const units = [['hours', 'heure(s)'], ['days', 'jour(s)'], ['weeks', 'semaine(s)']];
+  return h('div', {},
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: r.enabled, onchange: (e) => { r.enabled = e.target.checked; renderEditor(); } }), h('div', {}, h('b', {}, 'Renouveler la sélection'), h('small', {}, 'Onda garde les morceaux un temps, les supprime, puis refait une requête sur tes liens en piochant ailleurs dans la liste.'))),
+    r.enabled ? h('div', { class: 'cols' },
+      h('label', { class: 'field' }, h('span', {}, 'Garder pendant'), h('div', { class: 'row' },
+        h('input', { class: 'input short', type: 'number', min: 1, max: 365, value: r.every, onchange: (e) => { r.every = Math.max(1, Math.min(365, Number(e.target.value) || 1)); } }),
+        h('select', { class: 'input', onchange: (e) => { r.unit = e.target.value; } }, units.map(([v, l]) => h('option', { value: v, selected: r.unit === v }, l))))),
+      h('label', { class: 'field' }, h('span', {}, 'Puis piocher'), h('select', { class: 'input', onchange: (e) => { r.from = e.target.value; } }, from.map(([v, l]) => h('option', { value: v, selected: r.from === v }, l))),
+        h('div', { class: 'hint' }, 'La liste est coupée en trois (jusqu’à 50 éléments par lien examinés).')),
+    ) : null,
+  );
 }
 
 function watchFields(w) {

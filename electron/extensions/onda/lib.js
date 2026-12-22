@@ -362,6 +362,32 @@ export function videoAt(source, at, item = {}) {
   return source.video === true;
 }
 
+// ── Renouvellement d'une réserve (musique, jingles…) ─────────────────────────
+// Garder la sélection un temps, puis la remplacer en piochant ailleurs dans la
+// liste des liens (début, milieu, fin), pour ne pas retomber sur les mêmes.
+export const RENEW_UNITS = { hours: 3600_000, days: DAY_MS, weeks: 7 * DAY_MS };
+export const RENEW_FROM = ['rotate', 'start', 'middle', 'end', 'random'];
+function normalizeRenew(raw, kind) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: r.enabled === true && (kind === 'links' || kind === 'rss'),
+    every: clampInt(r.every, 1, 365, 1),
+    unit: RENEW_UNITS[r.unit] ? r.unit : 'days',
+    from: RENEW_FROM.includes(r.from) ? r.from : 'rotate',
+  };
+}
+export const renewMs = (renew) => (renew?.every || 1) * (RENEW_UNITS[renew?.unit] || DAY_MS);
+
+// La tranche de la liste utilisée à ce tour : un tiers (début, milieu ou fin).
+// `step` : numéro du renouvellement ; « rotate » enchaîne début → milieu → fin.
+export function renewWindow(items, renew, step = 0, rand = Math.random) {
+  const list = items || [];
+  if (!renew?.enabled || list.length < 6) return list;
+  const part = Math.ceil(list.length / 3);
+  const slot = renew.from === 'rotate' ? Math.abs(step) % 3 : renew.from === 'start' ? 0 : renew.from === 'middle' ? 1 : renew.from === 'end' ? 2 : Math.floor(rand() * 3);
+  return list.slice(slot * part, slot * part + part);
+}
+
 export function normalizeSource(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const kind = SOURCE_KINDS.includes(src.kind) ? src.kind : 'links';
@@ -388,6 +414,7 @@ export function normalizeSource(raw) {
     fallbackUrl: safeUrl(src.fallbackUrl) || '',
     // « Une autre émission à la place » : l'émission de remplacement.
     fallbackShowId: /^[\w-]{1,40}$/.test(String(src.fallbackShowId || '')) ? src.fallbackShowId : '',
+    renew: normalizeRenew(src.renew, kind),
     filters: {
       include: text(f.include, 300),
       exclude: text(f.exclude, 300),

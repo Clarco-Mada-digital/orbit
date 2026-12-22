@@ -15,7 +15,7 @@ import { state, changed, save, newId, MAX_EPISODES, MAX_SHOWS } from './store.js
 import {
   mediaDescription, videoAt, normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
   applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
-  safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE,
+  safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE, renewMs, renewWindow,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
   voiceSignature, announceText, voiceKey, voiceFor,
 } from './lib.js';
@@ -117,7 +117,9 @@ async function listLink(url, scan, descriptions) {
 // → { items, errors: [{ url, error }], title }
 export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_000 } = {}) {
   const descriptions = source.filters?.searchIn === 'all' || source.formatRules?.some(r => r.contains && r.searchIn !== 'title');
-  const sig = JSON.stringify([source.kind, source.urls, source.folderId, source.filters?.scan, descriptions]);
+  // Renouvellement : on regarde plus loin dans la liste (50 au plus, limite d'Orbit).
+  const scan = source.renew?.enabled ? 50 : source.filters?.scan || 15;
+  const sig = JSON.stringify([source.kind, source.urls, source.folderId, scan, descriptions]);
   const cached = cacheKey && sourceCache.get(cacheKey);
   if (cached && cached.sig === sig && Date.now() - cached.at < maxAge) return cached.result;
   const result = { items: [], errors: [], title: '' };
@@ -141,7 +143,7 @@ export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_0
       while (queue.length) {
         const { url, i } = queue.shift();
         try {
-          lists[i] = await listLink(url, source.filters?.scan || 15, descriptions);
+          lists[i] = await listLink(url, scan, descriptions);
         } catch (err) {
           result.errors.push({ url, error: String(err.message || err).slice(0, 200) });
           lists[i] = [];
@@ -480,10 +482,24 @@ async function fillPool(show) {
   }
   if (show.source.kind === 'folder' || show.source.kind === 'stream') return;
   const size = poolSize(show);
+  const renew = show.source.renew;
+  if (renew?.enabled) {
+    const rec = state.renewals[show.id] || (state.renewals[show.id] = { at: Date.now(), step: 0 });
+    if (Date.now() - rec.at >= renewMs(renew)) {
+      // Le temps est écoulé : on retire la sélection (sauf ce qui joue) et on
+      // repart d'une autre tranche de la liste.
+      const busy = new Set([player?.playingEpisodeId?.(), ...(player?.queuedEpisodeIds?.() || [])]);
+      for (const e of state.episodes.filter((x) => x.showId === show.id && x.origin === 'pool' && !busy.has(x.id))) removeEpisode(e.id, false);
+      state.memory[show.id] = emptyMemory();
+      Object.assign(rec, { at: Date.now(), step: rec.step + 1 });
+      changed();
+    }
+  }
   const mine = state.episodes.filter((e) => e.showId === show.id && e.origin === 'pool' && e.status !== 'error');
   const fresh = mine.filter((e) => !e.poolPlays);
   if (fresh.length >= size) return;
-  const { items } = await candidates(show, { maxAge: 30 * 60_000 }).catch(() => ({ items: [] }));
+  const found = await candidates(show, { maxAge: 30 * 60_000 }).catch(() => ({ items: [] }));
+  const items = renewWindow(found.items, renew, state.renewals[show.id]?.step || 0);
   const have = new Set(mine.map((e) => e.key));
   // La règle de la source décide (au hasard sans répétition, nouveautés…).
   let memory = state.memory[show.id] || emptyMemory();
