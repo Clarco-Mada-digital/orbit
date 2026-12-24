@@ -1,0 +1,45 @@
+name: Démarrage Windows et macOS
+
+# L'app empaquetée démarre-t-elle ailleurs que sous Linux ? À part de tests.yml,
+# dont dépend la publication : quand GitHub n'a pas de machine macOS libre, le
+# job est annulé, et `continue-on-error` n'empêche pas l'ensemble d'échouer.
+on:
+  push:
+    branches: [master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  demarrage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win dir
+            binary: dist-electron/win-unpacked/Orbit.exe
+          - os: macos-latest
+            target: --mac dir
+            binary: dist-electron/mac-arm64/Orbit.app/Contents/MacOS/Orbit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run icons && npm run build
+        shell: bash
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+        shell: bash
+      - run: npm run smoke -- ${{ matrix.binary }}
+        shell: bash
