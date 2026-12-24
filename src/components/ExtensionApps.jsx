@@ -348,7 +348,8 @@ function AppOverlay({ app }) {
 
 export function ExtensionAppOverlays() {
   const apps = useExtensionApps((s) => s.apps);
-  return apps.filter((a) => a.overlayUrl).map((a) => <AppOverlay key={`${a.id}:${a.version}:${a.extId}`} app={a} />);
+  const revs = useExtensionApps((s) => s.revs);
+  return apps.filter((a) => a.overlayUrl).map((a) => <AppOverlay key={`${a.id}:${a.version}:${a.extId}:${revs[a.id] || 0}`} app={a} />);
 }
 
 // Pages des apps : montées dans la zone de contenu (voir App.jsx).
@@ -356,9 +357,10 @@ export function ExtensionAppPages() {
   const apps = useExtensionApps((s) => s.apps);
   const mounted = useExtensionApps((s) => s.mounted);
   const open = useExtensionApps((s) => s.open);
+  const revs = useExtensionApps((s) => s.revs);
   return apps
     .filter((app) => app.url && mounted.includes(app.id))
-    .map((app) => <AppPage key={`${app.id}:${app.version}:${app.extId}`} app={app} visible={open === app.id} />);
+    .map((app) => <AppPage key={`${app.id}:${app.version}:${app.extId}:${revs[app.id] || 0}`} app={app} visible={open === app.id} />);
 }
 
 // Événements du processus principal + éléments flottants.

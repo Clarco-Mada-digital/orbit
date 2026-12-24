@@ -63,7 +63,7 @@ export default [
       'react/no-unescaped-entities': 'off',
       // <webview> est une balise Electron : ses attributs (partition,
       // useragent, allowpopups…) sont inconnus de react-dom.
-      'react/no-unknown-property': ['error', { ignore: ['partition', 'useragent', 'allowpopups'] }],
+      'react/no-unknown-property': ['error', { ignore: ['partition', 'useragent', 'allowpopups', 'webpreferences'] }],
 
       // Règles react-hooks v6 (nouvelles) : de vraies pistes d'amélioration,
       // mais elles demandent du refactor. En avertissement pour l'instant, à

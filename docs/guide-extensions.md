@@ -233,7 +233,7 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
   principal de *votre* page) et n’accorde un outil que s’il est listé dans
   `permissions`. `app` et `data` sont toujours accordés. À l’installation,
   Orbit montre ces accès à l’utilisateur ; une mise à jour qui en ajoute lui
-  redemande son accord (Orbit ≥ 1.31.0) : ne demandez que le nécessaire.
+  redemande son accord (Orbit ≥ 1.30.1) : ne demandez que le nécessaire.
 
 | Outil (permission) | Actions |
 |---|---|
@@ -302,17 +302,33 @@ N’utilisez plus `nativeApp`.
 
 ---
 
-## 6. Essayer son extension
+## 6. Créer et essayer son extension
 
-1. **Dans Orbit** : Réglages → Extensions → *Installer depuis ZIP*, puis
-   sélectionnez votre archive. Réinstaller la même archive remplace la version
-   précédente (Orbit décharge l'ancienne, repérée par son nom, dans toutes les
-   sessions).
-2. Les scripts de contenu ne s'injectent **qu'à la navigation suivante** :
-   Orbit recharge les apps ouvertes après une installation. Si vous doutez,
-   rechargez l'app concernée.
-3. Pour itérer sans repackager, placez les sources dans
-   `electron/extensions/<nom>/` et utilisez *Depuis un dossier…*.
+**Partir d'un modèle** (Orbit ≥ 1.30.1) : Réglages → Extensions → *Créer une
+extension…*. Donnez un nom, choisissez un type — un script qui agit sur les
+pages, ou une app affichée dans Orbit — puis le dossier où la créer. Elle est
+installée aussitôt et prête à modifier. Le même modèle existe en ligne de
+commande, depuis le dépôt d'Orbit :
+
+```bash
+npm run extension -- create "Mon extension"        # agit sur les pages
+npm run extension -- create "Mon app" --app        # une app dans Orbit
+npm run extension -- check <dossier>               # vérifier
+```
+
+**Modifier et voir le résultat.** Une extension installée avec *Depuis un
+dossier…* a une ligne d'outils dans la liste :
+
+- *Recharger à chaque modification* : Orbit suit les fichiers du dossier,
+  recharge l'extension dès que vous enregistrez, puis la page affichée. Les
+  autres apps ouvertes gardent l'ancienne version jusqu'à leur prochain
+  chargement. Si une erreur est trouvée, l'ancienne version reste en place et
+  l'erreur s'affiche ;
+- *Vérifier* : manifeste, fichiers manquants, erreurs de syntaxe des scripts de
+  page, scripts que Chromium bloquerait sans rien dire, permissions inconnues.
+
+**Avant de publier**, essayez l'archive elle-même : *Installer depuis ZIP*.
+Réinstaller remplace la version précédente, repérée par son nom.
 
 ---
 

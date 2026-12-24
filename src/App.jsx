@@ -53,6 +53,8 @@ import { useStore, appVisibleIn } from './stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useSecurityStore } from './lib/securityStore';
 import { useMediaStore } from './lib/mediaStore';
+import { isAppBusy } from './lib/health';
+import { startExtensionDev } from './lib/extensionDev';
 import { mediaToggle, mediaPrev, mediaNext, mediaSeek, pickNowPlaying } from './lib/mediaControls';
 import { appViewKey, appPartition, resolveProxy } from './lib/session';
 import { matchShortcut, normalizeAssistantChatShortcutKey } from './lib/shortcuts';
@@ -613,8 +615,7 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
       const split = st.splitView?.appIds || [];
       for (const a of st.apps) {
         if (a.sleeping) continue;
-        const busy = a.id === active || split.includes(a.id) || md[a.id]?.playing;
-        if (busy) {
+        if (isAppBusy(a.id, { activeApp: active, splitIds: split, media: md })) {
           lastSeen[a.id] = now; // toujours « frais » tant qu'utilisée / sonore
           continue;
         }
@@ -967,6 +968,9 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
     [],
   );
 
+  // Extensions en cours d'écriture : rechargées à chaque enregistrement.
+  useEffect(() => startExtensionDev(), []);
+
   // Synchroniser les extensions Chrome avec le main process (chargées par session)
   useEffect(() => {
     const pending = window.electronAPI?.syncExtensions?.(extensions);
@@ -1133,6 +1137,9 @@ const [editUrlFor, setEditUrlFor] = useState(null); // { id, url } — boîte «
   useEffect(() => {
     window.electronAPI?.adblock?.setEnabled?.(settings.adblock !== false);
   }, [settings.adblock]);
+  useEffect(() => {
+    window.electronAPI?.dataSaver?.setEnabled(settings.dataSaver === true);
+  }, [settings.dataSaver]);
 
   // Menu contextuel : dessiné par Orbit, ou natif si l'utilisateur préfère.
   useEffect(() => {

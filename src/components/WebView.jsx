@@ -151,6 +151,11 @@ import { getBuiltinSound, playSound } from '../lib/sounds';
 //   active  — l'app a le focus (remplissage/notifications, zoom)
 //   visible — l'app est À L'ÉCRAN (active OU dans l'écran partagé)
 //   flexLayout — rendue dans une grille partagée (flex:1) au lieu de plein écran
+const AUTOPLAY = {
+  on: 'autoplayPolicy=document-user-activation-required',
+  off: 'autoplayPolicy=no-user-gesture-required',
+};
+
 export default function WebView({ app, active, visible, flexLayout }) {
   const ref = useRef(null);
   // Le <webview> est-il prêt ? executeJavaScript/sendInputEvent lèvent une
@@ -1058,6 +1063,7 @@ export default function WebView({ app, active, visible, flexLayout }) {
           wv.getWebContentsId(),
           app.adblock === 'on' || app.adblock === 'off' ? app.adblock : null
         );
+        window.electronAPI?.dataSaver?.setPage({ webContentsId: wv.getWebContentsId(), appId: app.id, mode: app.dataSaver });
       } catch {
         /* webview pas encore attaché — le prochain dom-ready s'en chargera */
       }
@@ -1072,7 +1078,7 @@ export default function WebView({ app, active, visible, flexLayout }) {
       wv.removeEventListener('did-start-loading', push);
       wv.removeEventListener('dom-ready', push);
     };
-  }, [app.adblock, app.sleeping]);
+  }, [app.id, app.adblock, app.dataSaver, app.sleeping]);
 
   // Zoom en temps réel : re-appliqué dès que le réglage change (boutons − / % / +)
   useEffect(() => {
@@ -1225,6 +1231,8 @@ export default function WebView({ app, active, visible, flexLayout }) {
               partition={partition}
               useragent={CHROME_UA}
               allowpopups="true"
+              // Lu à l'ouverture de la page ; sans choix, réglage général.
+              webpreferences={AUTOPLAY[app.dataSaver]}
               // `flex` et non `block` : l'iframe interne d'un <webview> ne
               // s'étire qu'en display:flex — en block, la page retombait à
               // 150 px de haut (mesuré).

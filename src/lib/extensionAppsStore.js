@@ -35,6 +35,8 @@ export const useExtensionApps = create((set) => ({
   status: {}, // id → { title, subtitle, playing, actions }
   prompts: {}, // id → [{ id, title, body, actions }]
   badges: {}, // id → nombre (pastille du bouton de l'app)
+  revs: {}, // id → nombre de remontages demandés (extension en cours d'écriture)
+  remount: (id) => set((s) => ({ revs: { ...s.revs, [id]: (s.revs[id] || 0) + 1 } })),
   feeds: {}, // id → { title, items, clear, more, empty } (cloche d'Orbit)
   setFeed: (id, feed) => set((s) => ({ feeds: { ...s.feeds, [id]: feed || null } })),
   setBadge: (id, count) => set((s) => ({ badges: { ...s.badges, [id]: count } })),

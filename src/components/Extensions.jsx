@@ -2,32 +2,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { Puzzle, FolderOpen, Trash2, Loader2, Info, Globe, Download, Settings2, AlertTriangle, RotateCw, Dice6, Check, X, Upload, Smartphone, Database, CloudOff, WifiOff, Search, FileJson, NotebookPen } from 'lucide-react';
 import { useStore } from '../stores/useStore';
 import { useShallow } from 'zustand/react/shallow';
-import { getRegisteredWebviews } from '../lib/webviewRegistry';
 import { appPartition } from '../lib/session';
-import { reloadUrlFor } from '../lib/urls';
+import { reloadOpenApps } from '../lib/extensionDev';
+import { ExtensionCreator, ExtensionDevTools } from './ExtensionCreator';
 import { useT } from '../lib/i18n';
 import { loadExtensionInfo, clearExtensionInfoCache } from '../lib/extensionInfo';
 import { bundledInstallState, isCompatibleWithOrbit, compareExtensionVersions, sameExtension } from '../lib/extensionCatalog';
 import { NATIVE_APP_KINDS, openNativeApp, openExtensionApp } from '../lib/nativeApps';
 import { useExtensionApps } from '../lib/extensionAppsStore';
-
-// Recharge toutes les apps ouvertes : indispensable après un changement
-// d'extensions, car les content scripts ne s'injectent que sur une navigation
-// POSTÉRIEURE au chargement de l'extension (limite d'Electron).
-function reloadAllApps() {
-  const apps = useStore.getState().apps;
-  for (const [appId, wv] of getRegisteredWebviews()) {
-    try {
-      // URL nettoyée de ses jetons éphémères (CSRF Roundcube…) si besoin
-      const app = apps.find((a) => a.id === appId);
-      const clean = reloadUrlFor(app?.url);
-      if (clean) wv.loadURL(clean);
-      else wv.reload();
-    } catch {
-      /* ignore */
-    }
-  }
-}
 
 // L'icône d'une extension est son vrai logo (manifeste `icons`), pas le même
 // puzzle pour tout le monde : le main process la renvoie en data URL. Les infos
@@ -550,7 +532,7 @@ export default function Extensions({ onClose }) {
     } catch {
       /* ignore */
     }
-    if (reload) reloadAllApps();
+    if (reload) reloadOpenApps();
   };
 
   // Source d'affichage d'une extension
@@ -607,6 +589,31 @@ export default function Extensions({ onClose }) {
       }
     } catch (err) {
       setError(String(err?.message || err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // ---- Nouvelle extension : modèle écrit sur le disque, puis chargé ----
+  const handleCreate = async (payload) => {
+    setBusy('create');
+    setError(null);
+    try {
+      const made = await window.electronAPI?.extensionDev?.create(payload);
+      if (!made?.success) {
+        if (!made?.cancelled) setError(made?.error || t('ex.cantInstall'));
+        return false;
+      }
+      const res = await window.electronAPI?.installExtension?.({ kind: 'folder', path: made.path });
+      if (!res?.success) {
+        setError(res?.error || t('ex.cantInstall'));
+        return false;
+      }
+      await applyExtensions([...extensions, { ...res.extension, enabled: true, watch: true }], { reload: true });
+      return true;
+    } catch (err) {
+      setError(String(err?.message || err));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -720,7 +727,7 @@ export default function Extensions({ onClose }) {
       <div className="card">
         <h4 className="font-semibold mb-2">{t('ex.altTitle')}</h4>
         <p className="text-sm text-text-muted mb-4">{t('ex.altDesc')}</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <button onClick={selectZipFile} disabled={!!busy} className="btn btn-secondary">
             {busy === 'zip' ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
             {t('ex.installFromZip')}
@@ -729,6 +736,7 @@ export default function Extensions({ onClose }) {
             {busy === 'folder' ? <Loader2 size={16} className="animate-spin" /> : <FolderOpen size={16} />}
             {t('ex.fromFolder')}
           </button>
+          <ExtensionCreator busy={!!busy} onCreate={handleCreate} />
         </div>
       </div>
 
@@ -916,7 +924,7 @@ export default function Extensions({ onClose }) {
           <span className="text-xs text-text-muted">({shownExtensions.length})</span>
           {visibleExtensions.length > 0 && (
             <button
-              onClick={reloadAllApps}
+              onClick={() => reloadOpenApps()}
               className="ml-auto text-xs text-accent-primary hover:text-accent-hover flex items-center gap-1"
               title={t('ex.reloadAppsTitle')}
             >
@@ -997,6 +1005,8 @@ export default function Extensions({ onClose }) {
                     <Trash2 size={16} />
                   </button>
                 </div>
+
+                {ext.source === 'folder' && !ext.managed && <ExtensionDevTools ext={ext} />}
 
                 {/* Panneau de configuration inline (Fake Data, natif ou ZIP) */}
                 {isFakeDataExt(ext) && nativeConfigOpen === ext.id && (

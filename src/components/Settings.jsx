@@ -15,7 +15,7 @@ import {
   Ban,
   Archive,
   Stethoscope,
-  HardDrive,
+  HardDrive, HeartPulse,
   Volume2,
   Workflow,
   Home,
@@ -60,6 +60,7 @@ const TRANSLATE_LANG_KEYS = {
 };
 import VoiceSettings from './VoiceSettings';
 import StorageSettings from './StorageSettings';
+import HealthCenter from './HealthCenter';
 import AssistantSettings from './AssistantSettings';
 import TopbarSettings from './TopbarSettings';
 import ShortcutsSettings from './ShortcutsSettings';
@@ -403,6 +404,7 @@ export default function Settings({ onClose, initialTab = 'general' }) {
     {
       label: t('st.group.system'),
       items: [
+        { id: 'health', name: t('st.tab.health'), icon: HeartPulse },
         { id: 'storage', name: t('st.tab.storage'), icon: HardDrive },
         { id: 'diagnostics', name: t('st.tab.diagnostics'), icon: Stethoscope },
         { id: 'about', name: t('st.tab.about'), icon: Info },
@@ -1933,6 +1935,7 @@ export default function Settings({ onClose, initialTab = 'general' }) {
               )}
 
               {activeTab === 'voice' && <VoiceSettings />}
+              {activeTab === 'health' && <HealthCenter />}
               {activeTab === 'storage' && <StorageSettings />}
               {activeTab === 'assistant' && <AssistantSettings />}
 

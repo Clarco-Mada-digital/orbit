@@ -8,10 +8,13 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
-## [1.31.0] — 2026-12-24
+## [1.30.1] — 2026-12-24
 
 ### Ajouté
 
+- **Centre de santé** (Réglages → Santé) : mémoire et données utilisées par chaque app ouverte, mise en veille des apps inactives en un clic, état des moteurs (yt-dlp, ffmpeg, Piper, LanguageTool) et mise à jour de yt-dlp.
+- **Économie de données** (Réglages → Santé) : n’affiche pas les images de plus de 400 Ko et bloque la lecture automatique des vidéos. Réglable app par app.
+- **Créer une extension** (Réglages → Extensions) : Orbit écrit un modèle prêt à modifier, l’installe, le vérifie et le recharge à chaque enregistrement. Aussi en ligne de commande : `npm run extension`.
 - Avant d’installer une extension, Orbit affiche les accès qu’elle demande (téléphone, bases de données, notes, dossiers…). Une mise à jour automatique qui en réclame de nouveaux attend votre accord.
 
 ### Modifié

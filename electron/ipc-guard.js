@@ -38,6 +38,7 @@ const GUEST_CHANNELS = new Set([
   // entrée, l'invoke était refusé : le preload retombait sur son défaut, et le
   // choix « jamais sur la vidéo » restait sans effet.
   'media:buttonSurface',
+  'dataSaver:active',
   // Pastille de téléchargement posée sur les vidéos. Absente de cette liste,
   // chaque clic finissait en « Error: forbidden » : le bouton n'a jamais pu
   // télécharger quoi que ce soit. Le handler (main.js) n'utilise QUE la

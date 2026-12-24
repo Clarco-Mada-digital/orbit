@@ -39,6 +39,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openExtensionPopup: (payload) => ipcRenderer.invoke('extensions:openPopup', payload),
   closeExtensionPopup: () => ipcRenderer.invoke('extensions:closePopup'),
   getExtensionInfo: (payload) => ipcRenderer.invoke('extensions:getInfo', payload),
+  extensionDev: {
+    create: (payload) => ipcRenderer.invoke('extensions:create', payload),
+    check: (dir) => ipcRenderer.invoke('extensions:check', dir),
+    watch: (items) => ipcRenderer.invoke('extensions:watch', items),
+    reload: (payload) => ipcRenderer.invoke('extensions:reload', payload),
+    openFolder: (id) => ipcRenderer.invoke('extensions:openFolder', id),
+    onChanged: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('extensions:changed', listener);
+      return () => ipcRenderer.removeListener('extensions:changed', listener);
+    },
+  },
   pickExtensionFolder: () => ipcRenderer.invoke('extensions:pickFolder'),
   pickZipFile: () => ipcRenderer.invoke('extensions:pickZip'),
   installExtension: (payload) => ipcRenderer.invoke('extensions:install', payload),
@@ -283,6 +295,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Réglage par app : 'on' | 'off' | null (suit le réglage global)
     setForContents: (webContentsId, mode) =>
       ipcRenderer.invoke('adblock:setForContents', { webContentsId, mode }),
+  },
+  dataSaver: {
+    setEnabled: (on) => ipcRenderer.invoke('dataSaver:setEnabled', on),
+    setPage: (page) => ipcRenderer.invoke('dataSaver:setPage', page),
+    usage: () => ipcRenderer.invoke('dataSaver:usage'),
+  },
+  health: {
+    engines: () => ipcRenderer.invoke('health:engines'),
+    updateYtdlp: () => ipcRenderer.invoke('health:updateYtdlp'),
   },
   // Boucliers de sécurité et de confidentialité (Shields)
   shields: {

@@ -34,6 +34,7 @@ export default function EditAppModal({ app, onClose }) {
   const [proxy, setProxy] = useState(app.proxy || '');
   // '' = suit le réglage global, 'on' = toujours bloquer, 'off' = jamais
   const [adblock, setAdblock] = useState(app.adblock || '');
+  const [dataSaver, setDataSaver] = useState(app.dataSaver || '');
   // 'profile' (défaut) = visible dans son profil ; 'all' = dans tous
   const [scope, setScope] = useState(app.scope === 'all' ? 'all' : 'profile');
   const fileRef = useRef(null);
@@ -66,6 +67,7 @@ export default function EditAppModal({ app, onClose }) {
       proxy: proxy.trim() || undefined,
       // Bloqueur de pub propre à cette app (absent = suit le réglage global)
       adblock: adblock || undefined,
+      dataSaver: dataSaver || undefined,
       // Portée : une app « tous profils » reste UNE app avec UNE session —
       // c'est ce qui la distingue d'une seconde installation.
       scope: scope === 'all' ? 'all' : undefined,
@@ -245,6 +247,16 @@ export default function EditAppModal({ app, onClose }) {
               <option value="off">{t('edit.adblockOff')}</option>
             </select>
             <p className="text-xs text-text-muted mt-1.5">{t('edit.adblockHint')}</p>
+          </div>
+
+          <div>
+            <label className="text-xs text-text-muted block mb-1.5" htmlFor="edit-data-saver">{t('edit.saverLabel')}</label>
+            <select id="edit-data-saver" value={dataSaver} onChange={(e) => setDataSaver(e.target.value)} className="input">
+              <option value="">{t('edit.adblockInherit')}</option>
+              <option value="on">{t('edit.saverOn')}</option>
+              <option value="off">{t('edit.saverOff')}</option>
+            </select>
+            <p className="text-xs text-text-muted mt-1.5">{t('edit.saverHint')}</p>
           </div>
 
           {/* Proxy / VPN spécifique à cette app */}

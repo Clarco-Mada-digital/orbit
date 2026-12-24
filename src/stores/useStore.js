@@ -165,6 +165,8 @@ export const defaultSettings = {
   globalProxy: '',
   // Bloqueur de pub / traceurs natif (activé par défaut)
   adblock: true,
+  // Économie de données : images lourdes et lecture automatique refusées
+  dataSaver: false,
   // Téléchargements : dossier d'enregistrement personnalisé.
   // '' (par défaut) = le dossier Téléchargements du système. Un choix nul ou
   // composé d'espaces revient au même : un réglage ne doit JAMAIS empêcher

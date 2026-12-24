@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   CHECKSUMS_URL,
   MAX_TOOL_BYTES,
+  STALE_AFTER_MS,
   assetNameFor,
   chooseTool,
   parseChecksums,
@@ -201,6 +202,16 @@ function refreshTool() {
   }
   return refreshing;
 }
+
+// Pour le Centre de santé : la copie d'Orbit, ou à défaut celle du système.
+export function toolState() {
+  const cached = cachedTool();
+  if (!cached) return { installed: Boolean(findInPath(binName())), managed: false };
+  const age = Date.now() - cached.mtimeMs;
+  return { installed: true, managed: true, updatedAt: cached.mtimeMs, stale: age > STALE_AFTER_MS };
+}
+
+export const updateTool = () => refreshTool();
 
 // Chemin du yt-dlp à lancer MAINTENANT. Ne lève que s'il n'y a vraiment rien.
 export async function resolveTool() {

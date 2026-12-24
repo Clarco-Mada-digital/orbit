@@ -26,7 +26,8 @@
     "drivers": "node scripts/bundle-db-drivers.mjs",
     "icons:recipes": "node scripts/fetch-recipe-icons.mjs",
     "net-engines": "node scripts/update-net-engines.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "extension": "node scripts/extension.mjs"
   },
   "keywords": [
     "electron",
