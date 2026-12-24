@@ -54,7 +54,7 @@ export async function checkExtensionUpdates({ force = false } = {}) {
       }
     }
     for (const entry of plan) {
-      const res = entry.local ? await api.installExtensionFromZip(entry.zipPath) : await api.installExtensionFromCatalog(entry.file);
+      const res = entry.local ? await api.installExtensionFromZip(entry.zipPath) : await api.installExtensionFromCatalog(entry.file, { background: true });
       if (!res?.success || !res.extension) {
         console.warn('[orbit] mise à jour de', entry.name, 'impossible :', res?.error);
         continue;

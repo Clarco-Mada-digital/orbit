@@ -25,3 +25,11 @@ fiche) :
 - **MG-Voca** : Apache 2.0 ; voix entraînées sur le jeu de données
   **Afrivoice Malagasy** de Digital Umuganda (CC BY 4.0), avec modifications
   (rééchantillonnage, filtrage, alignement, transcriptions automatiques).
+
+## Polices de l'interface
+
+**Inter** (The Inter Project Authors — https://github.com/rsms/inter) et
+**JetBrains Mono** (The JetBrains Mono Project Authors —
+https://github.com/JetBrains/JetBrainsMono) sont distribuées avec Orbit, sans
+modification, sous licence **SIL Open Font License 1.1** —
+https://openfontlicense.org

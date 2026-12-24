@@ -15,9 +15,9 @@
 //   • le processus piper ne vit que le temps d'une lecture.
 //
 // Le binaire est téléchargé depuis les publications GitHub de rhasspy/piper,
-// en HTTPS. Le projet ne publie pas d'empreinte pour ses archives, on ne peut
-// donc pas en vérifier la signature — d'où l'installation strictement
-// volontaire, jamais automatique. Les VOIX, elles, sont découvertes et
+// en HTTPS. Le projet ne publie pas d'empreinte : celle de chaque archive est
+// inscrite dans engine-checksums.js et contrôlée avant extraction. L'installation
+// reste volontaire, jamais automatique. Les VOIX, elles, sont découvertes et
 // vérifiées (taille, SHA-256) par voices.js.
 // ---------------------------------------------------------------------------
 import { net } from 'electron';
@@ -25,8 +25,9 @@ import { spawn } from 'child_process';
 import { compatibleConfig } from './piper-compat.js';
 import fs from 'fs';
 import path from 'path';
-import { promisify } from 'util';
-import yauzl from 'yauzl';
+import crypto from 'crypto';
+import { extractZip } from './unzip.js';
+import { PIPER_SHA256, assertChecksum } from './engine-checksums.js';
 import { storageDir, isCustom } from './storage-locations.js';
 
 const PIPER_TAG = '2023.11.14-2';
@@ -132,7 +133,7 @@ export function getState() {
 // ---------------------------------------------------------------------------
 // Téléchargement
 // ---------------------------------------------------------------------------
-async function download(url, dest, onProgress) {
+async function download(url, dest, expectedSha, onProgress) {
   const res = await net.fetch(url, { redirect: 'follow' });
   if (!res.ok) throw new Error(`HTTP ${res.status} — ${url}`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -140,6 +141,7 @@ async function download(url, dest, onProgress) {
 
   const tmp = `${dest}.part`;
   const out = fs.createWriteStream(tmp);
+  const hash = crypto.createHash('sha256');
   let received = 0;
   const reader = res.body.getReader();
   try {
@@ -147,6 +149,7 @@ async function download(url, dest, onProgress) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.byteLength;
+      hash.update(value);
       if (!out.write(Buffer.from(value))) {
         await new Promise((r) => out.once('drain', r));
       }
@@ -155,39 +158,16 @@ async function download(url, dest, onProgress) {
   } finally {
     await new Promise((r) => out.end(r));
   }
+  try {
+    assertChecksum(path.basename(url), expectedSha, hash.digest('hex'));
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
   // Renommage final : un téléchargement interrompu ne laisse jamais un fichier
   // d'apparence valide (qui ferait croire la voix installée).
   fs.renameSync(tmp, dest);
   return dest;
-}
-
-async function extractZip(file, destDir) {
-  const zipfile = await promisify(yauzl.open)(file, { lazyEntries: true });
-  const destRoot = path.resolve(destDir);
-  await new Promise((resolve, reject) => {
-    zipfile.on('error', reject);
-    zipfile.on('end', resolve);
-    zipfile.readEntry();
-    zipfile.on('entry', (entry) => {
-      const target = path.resolve(destRoot, entry.fileName);
-      const rel = path.relative(destRoot, target);
-      // Même précaution que pour les extensions .crx : une archive téléchargée
-      // n'écrit jamais hors du dossier prévu.
-      if (rel.startsWith('..') || path.isAbsolute(rel)) return reject(new Error('archive suspecte'));
-      if (/\/$/.test(entry.fileName)) {
-        fs.mkdirSync(target, { recursive: true });
-        return zipfile.readEntry();
-      }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      zipfile.openReadStream(entry, (err, stream) => {
-        if (err) return reject(err);
-        const out = fs.createWriteStream(target);
-        out.on('error', reject);
-        out.on('finish', () => zipfile.readEntry());
-        stream.pipe(out);
-      });
-    });
-  });
 }
 
 function extractTarGz(file, destDir) {
@@ -207,7 +187,7 @@ export async function install(onProgress) {
   const name = assetName();
   const archive = path.join(bin, `${name}.download`);
   onProgress?.({ phase: 'download', received: 0, total: 0 });
-  await download(`${RELEASE}/${name}`, archive, (p) => onProgress?.({ phase: 'download', ...p }));
+  await download(`${RELEASE}/${name}`, archive, PIPER_SHA256[name], (p) => onProgress?.({ phase: 'download', ...p }));
 
   onProgress?.({ phase: 'extract' });
   if (name.endsWith('.zip')) await extractZip(archive, bin);

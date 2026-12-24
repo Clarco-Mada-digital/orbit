@@ -152,6 +152,7 @@ export const fr = {
   'lock.tooShort2': 'Code trop court',
   'lock.mismatch': 'Les deux codes ne correspondent pas',
   'lock.wrong': 'Code incorrect',
+  'lock.wait': 'Trop d’essais. Réessayez dans {s} s.',
 
   // Réglages — onglets
   'st.group.personal': 'Personnalisation',
@@ -880,6 +881,7 @@ export const en = {
   'lock.tooShort2': 'Code too short',
   'lock.mismatch': 'The two codes do not match',
   'lock.wrong': 'Wrong code',
+  'lock.wait': 'Too many attempts. Try again in {s} s.',
 
   // Settings — tabs
   'st.group.personal': 'Personalisation',

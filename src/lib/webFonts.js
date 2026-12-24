@@ -7,9 +7,8 @@
 // une requête à un tiers au démarrage, et la liste complète des polices
 // qu'Orbit sait proposer — y compris celles que personne n'a choisies.
 //
-// Ne restent en dur dans index.html que les deux polices de l'interface par
-// défaut (Inter, JetBrains Mono) : elles sont nécessaires au premier pixel, et
-// les attendre dynamiquement ferait clignoter tout le texte au démarrage. Les
+// Les deux polices de l'interface par défaut (Inter, JetBrains Mono) sont
+// embarquées (src/fonts.css) : aucune requête au lancement. Les
 // quatorze autres arrivent quand on les choisit.
 //
 // `familyUrl` est séparée pour être testable sans DOM — c'est la partie qui
@@ -17,7 +16,7 @@
 // s'applique simplement pas).
 // ---------------------------------------------------------------------------
 
-// Déjà dans index.html : ne jamais les redemander.
+// Embarquées dans Orbit : ne jamais les demander.
 const DEJA_CHARGEES = new Set(['Inter', 'JetBrains Mono']);
 
 // Graisses demandées pour une police chargée à la demande. Les mêmes que la

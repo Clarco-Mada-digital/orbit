@@ -71,7 +71,7 @@ export default function LockScreen({
     try {
       const res = await onSubmit(pin);
       if (res && !res.success) {
-        setError(res.error || t('lock.wrong'));
+        setError(res.retryAfter ? t('lock.wait', { s: res.retryAfter }) : res.error || t('lock.wrong'));
         setPin('');
         setConfirmPin('');
         setStep('enter');

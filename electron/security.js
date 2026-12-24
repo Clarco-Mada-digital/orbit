@@ -20,11 +20,13 @@ import * as secureStore from './secure-store.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { noteFailure, remainingMs } from './pin-throttle.js';
 
 let configFile = null;
 
 // { appLock: { salt, hash } | null, profileLocks: { [profileId]: { salt, hash } } }
-let data = { appLock: null, profileLocks: {} };
+// attempts : essais ratés par verrou (voir pin-throttle.js)
+let data = { appLock: null, profileLocks: {}, attempts: {} };
 
 // État de déverrouillage de la SESSION en cours (réinitialisé à chaque
 // lancement d'Orbit) — jamais persisté.
@@ -50,6 +52,31 @@ function verifyEntry(entry, pin) {
   } catch {
     return false;
   }
+}
+
+// Vérifie un code en comptant les échecs. `target` : 'app' ou l'id d'un profil.
+// Renvoie null si le code est bon, sinon la réponse d'échec à transmettre.
+function checkPin(target, entry, pin) {
+  const key = target === 'app' ? 'app' : `profile:${target}`;
+  const refuse = () => {
+    const wait = Math.ceil(remainingMs(data.attempts[key]) / 1000);
+    return wait > 0
+      ? { success: false, error: `Trop d’essais. Réessayez dans ${wait} s.`, retryAfter: wait }
+      : { success: false, error: 'Code incorrect' };
+  };
+  if (remainingMs(data.attempts[key]) > 0) return refuse();
+  // Champ laissé vide : ce n'est pas un essai.
+  if (!pin) return refuse();
+  if (verifyEntry(entry, pin)) {
+    if (data.attempts[key]) {
+      delete data.attempts[key];
+      persist();
+    }
+    return null;
+  }
+  data.attempts[key] = noteFailure(data.attempts[key]);
+  persist();
+  return refuse();
 }
 
 // Écritures en FILE : le chiffrement est asynchrone, deux changements
@@ -94,6 +121,7 @@ export async function init(userDataPath) {
   data = await load();
   if (!data || typeof data !== 'object') data = { appLock: null, profileLocks: {} };
   if (!data.profileLocks) data.profileLocks = {};
+  if (!data.attempts || typeof data.attempts !== 'object') data.attempts = {};
   // Au lancement : « déverrouillé » d'emblée seulement s'il n'y a pas de verrou.
   unlocked.app = !data.appLock;
 }
@@ -112,6 +140,9 @@ export function setAppLock(pin) {
   if (!pin || String(pin).length < 4) {
     return { success: false, error: 'Code trop court (4 caractères minimum)' };
   }
+  // Changer un code exige d'être déverrouillé : sinon le remplacer suffirait
+  // à contourner l'écran de verrouillage.
+  if (data.appLock && !unlocked.app) return { success: false, error: 'Déverrouillez d’abord Orbit' };
   data.appLock = makeEntry(pin);
   unlocked.app = true; // définir un code déverrouille la session courante
   persist();
@@ -119,7 +150,8 @@ export function setAppLock(pin) {
 }
 
 export function removeAppLock(currentPin) {
-  if (!verifyEntry(data.appLock, currentPin)) return { success: false, error: 'Code incorrect' };
+  const refused = checkPin('app', data.appLock, currentPin);
+  if (refused) return refused;
   data.appLock = null;
   unlocked.app = true;
   persist();
@@ -131,11 +163,10 @@ export function unlockApp(pin) {
     unlocked.app = true;
     return { success: true };
   }
-  if (verifyEntry(data.appLock, pin)) {
-    unlocked.app = true;
-    return { success: true };
-  }
-  return { success: false, error: 'Code incorrect' };
+  const refused = checkPin('app', data.appLock, pin);
+  if (refused) return refused;
+  unlocked.app = true;
+  return { success: true };
 }
 
 export function lockApp() {
@@ -147,7 +178,7 @@ export function lockApp() {
 // un coffre dont on a oublié le mot de passe). Sans code défini : null.
 export function checkAppPin(pin) {
   if (!data.appLock) return null;
-  return verifyEntry(data.appLock, pin);
+  return checkPin('app', data.appLock, pin) === null;
 }
 
 // --- Verrou par profil -----------------------------------------------------
@@ -156,6 +187,9 @@ export function setProfileLock(profileId, pin) {
   if (!pin || String(pin).length < 4) {
     return { success: false, error: 'Code trop court (4 caractères minimum)' };
   }
+  if (data.profileLocks[profileId] && !unlocked.profiles.has(profileId)) {
+    return { success: false, error: 'Déverrouillez d’abord ce profil' };
+  }
   data.profileLocks[profileId] = makeEntry(pin);
   unlocked.profiles.add(profileId);
   persist();
@@ -163,9 +197,8 @@ export function setProfileLock(profileId, pin) {
 }
 
 export function removeProfileLock(profileId, currentPin) {
-  if (!verifyEntry(data.profileLocks[profileId], currentPin)) {
-    return { success: false, error: 'Code incorrect' };
-  }
+  const refused = checkPin(profileId, data.profileLocks[profileId], currentPin);
+  if (refused) return refused;
   delete data.profileLocks[profileId];
   unlocked.profiles.add(profileId);
   persist();
@@ -177,11 +210,10 @@ export function unlockProfile(profileId, pin) {
     unlocked.profiles.add(profileId);
     return { success: true };
   }
-  if (verifyEntry(data.profileLocks[profileId], pin)) {
-    unlocked.profiles.add(profileId);
-    return { success: true };
-  }
-  return { success: false, error: 'Code incorrect' };
+  const refused = checkPin(profileId, data.profileLocks[profileId], pin);
+  if (refused) return refused;
+  unlocked.profiles.add(profileId);
+  return { success: true };
 }
 
 export function lockProfile(profileId) {

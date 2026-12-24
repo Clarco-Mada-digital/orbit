@@ -1,10 +1,12 @@
 import { app, net } from 'electron';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import yauzl from 'yauzl';
+import { LANGUAGETOOL_SHA256, assertChecksum } from './engine-checksums.js';
 import { getJavaInstallInstructions } from '../src/lib/javaRuntime.js';
 
 const LANGUAGETOOL_VERSION = '6.6';
@@ -147,6 +149,7 @@ async function downloadArchive(destination) {
 
   const temporary = `${destination}.part`;
   const output = fs.createWriteStream(temporary);
+  const hash = crypto.createHash('sha256');
   let received = 0;
   try {
     const reader = response.body.getReader();
@@ -154,6 +157,7 @@ async function downloadArchive(destination) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.byteLength;
+      hash.update(value);
       if (received > MAX_ARCHIVE_BYTES) throw new Error('LanguageTool archive exceeds the allowed size');
       if (!output.write(Buffer.from(value))) {
         await new Promise((resolve, reject) => {
@@ -168,6 +172,7 @@ async function downloadArchive(destination) {
       output.end(resolve);
     });
     if (!received) throw new Error('LanguageTool archive is empty');
+    assertChecksum(path.basename(LANGUAGETOOL_URL), LANGUAGETOOL_SHA256[LANGUAGETOOL_VERSION], hash.digest('hex'));
     fs.renameSync(temporary, destination);
   } catch (error) {
     response.body.cancel().catch(() => {});

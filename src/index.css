@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 
 /* ===== Thème Tailwind v4 ==============================================
    Ancien `tailwind.config.js` (theme.extend) converti en `@theme`.

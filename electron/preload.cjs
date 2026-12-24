@@ -40,7 +40,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   closeExtensionPopup: () => ipcRenderer.invoke('extensions:closePopup'),
   getExtensionInfo: (payload) => ipcRenderer.invoke('extensions:getInfo', payload),
   pickExtensionFolder: () => ipcRenderer.invoke('extensions:pickFolder'),
-  pickExtensionCrx: () => ipcRenderer.invoke('extensions:pickCrx'),
   pickZipFile: () => ipcRenderer.invoke('extensions:pickZip'),
   installExtension: (payload) => ipcRenderer.invoke('extensions:install', payload),
   uninstallExtension: (payload) => ipcRenderer.invoke('extensions:uninstall', payload),
@@ -49,8 +48,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Magasin d'extensions : catalogue publié (lu en HTTPS, mis en cache) et
   // installation par téléchargement de l'archive.
   extensionCatalog: (payload) => ipcRenderer.invoke('extensions:catalog', payload || {}),
-  installExtensionFromCatalog: (file) =>
-    ipcRenderer.invoke('extensions:installFromCatalog', { file }),
+  installExtensionFromCatalog: (file, { background = false } = {}) =>
+    ipcRenderer.invoke('extensions:installFromCatalog', { file, background }),
   // KeePassXC (auto-remplissage des identifiants)
   keepassStatus: () => ipcRenderer.invoke('keepass:status'),
   keepassAssociate: () => ipcRenderer.invoke('keepass:associate'),
@@ -241,7 +240,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ouvre lui-même (pop-ups, fenêtres ouvertes par une page).
   setDefaultZoom: (factor) => ipcRenderer.send('zoom:setDefault', factor),
   downloadDefaultTarget: (name) => ipcRenderer.invoke('downloads:defaultTarget', name),
-  updateDownloadOptions: (id, options) => ipcRenderer.invoke('downloads:updateOptions', id, options),
   openTorrentLink: (url) => ipcRenderer.invoke('downloads:openTorrent', url),
   // Ouvrir une app dans une fenêtre détachée (même session)
   openDetached: (payload) => ipcRenderer.invoke('app:openDetached', payload),

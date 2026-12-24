@@ -8,6 +8,26 @@ Format : une section `## [X.Y.Z] — AAAA-MM-JJ` par version, puis des
 sous-sections `### Ajouté` / `### Modifié` / `### Corrigé` / `### Sécurité`.
 La plus récente en premier.
 
+## [1.31.0] — 2026-12-24
+
+### Ajouté
+
+- Avant d’installer une extension, Orbit affiche les accès qu’elle demande (téléphone, bases de données, notes, dossiers…). Une mise à jour automatique qui en réclame de nouveaux attend votre accord.
+
+### Modifié
+
+- L’application est nettement plus légère à télécharger et à installer : les composants en double et les pilotes de carte graphique inutilisés n’y sont plus.
+- Les polices de l’interface sont incluses dans Orbit : plus aucune requête à Google au lancement, et le même affichage hors ligne.
+- Installer une extension ne fige plus la fenêtre, et ne dépend plus d’un outil du système.
+
+### Sécurité
+
+- Electron 45.8.2, et mise à jour de `mysql2`, `parse5` et `dompurify` (vulnérabilités publiées).
+- L’interface n’exécute plus que le code livré avec Orbit (Content-Security-Policy).
+- Après cinq codes de verrouillage erronés, Orbit impose une attente croissante, conservée après un redémarrage. Remplacer un code exige d’être déverrouillé.
+- Les moteurs Piper et LanguageTool sont vérifiés par empreinte SHA-256 avant installation.
+- Text Snippets 1.5.1 : libellé manquant pour les lecteurs d’écran.
+
 ## [1.30.0] — 2026-12-22
 
 ### Ajouté

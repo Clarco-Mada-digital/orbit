@@ -16,9 +16,15 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  # Appelé par release.yml avant toute publication.
+  workflow_call:
 
 permissions:
   contents: read
+
+env:
+  # Pilotes NVIDIA d'ONNX (272 Mo) : jamais utilisés, inutile de les télécharger.
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
   test:
@@ -43,3 +49,18 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: node scripts/export-extensions.cjs --check
+
+  # L'app EMPAQUETÉE démarre-t-elle ? Les tests unitaires ne l'ouvrent jamais :
+  # une dépendance oubliée du paquet ou une CSP trop stricte leur échappe.
+  demarrage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run icons && npm run build
+      - run: npx electron-builder --linux dir --publish never
+      - run: xvfb-run -a npm run smoke -- dist-electron/linux-unpacked/orbit --no-sandbox

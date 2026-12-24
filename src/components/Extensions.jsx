@@ -446,6 +446,7 @@ export default function Extensions({ onClose }) {
   // l'utilisateur, ou archive téléchargée depuis le catalogue) : ce qui suit
   // l'arrivée de l'extension dans Orbit est le même travail.
   const finishInstall = async (res) => {
+      if (res?.cancelled) return; // accès refusés par l'utilisateur
       if (!res || !res.success) {
         setError(res?.error || t('ex.cantInstall') || 'Erreur inconnue');
         return;

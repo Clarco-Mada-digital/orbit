@@ -94,6 +94,12 @@ console.log(
 );
 console.log('');
 
+// --- Tests ------------------------------------------------------------------
+// Avant le bump : une version qui échoue ici ne laisse ni commit ni tag.
+console.log('→ Lint et tests…');
+run('npm run lint');
+run('npm test');
+
 // --- Bump de version --------------------------------------------------------
 const pkgPath = new URL('../package.json', import.meta.url).pathname;
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));

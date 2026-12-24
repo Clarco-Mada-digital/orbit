@@ -23,7 +23,7 @@ test('les espaces du nom deviennent des +', () => {
   assert.match(familyUrl('Source Sans 3'), /family=Source\+Sans\+3:/);
 });
 
-test('les deux polices déjà dans index.html ne sont pas redemandées', () => {
+test('les deux polices embarquées ne sont jamais demandées', () => {
   assert.equal(familyUrl('Inter'), null);
   assert.equal(familyUrl('JetBrains Mono'), null);
 });

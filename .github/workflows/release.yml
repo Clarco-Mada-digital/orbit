@@ -11,8 +11,17 @@ on:
 permissions:
   contents: write
 
+env:
+  # Pilotes NVIDIA d'ONNX (272 Mo) : jamais utilisés, inutile de les télécharger.
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
 jobs:
+  # Aucun paquet n'est construit ni publié tant que les tests ne passent pas.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build:
+    needs: tests
     strategy:
       fail-fast: false
       # Séquentiel (1 à la fois) : sinon les 3 jobs lancent electron-builder

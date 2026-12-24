@@ -30,6 +30,7 @@ import {
   replaceExtensionDir,
 } from './extension-files.js';
 import { createSharedSettingsStore, readOrbitManifestFlags } from './extension-shared-settings.js';
+import { extractZip } from './unzip.js';
 import { init as initKeepass, setEnabled as keepassSetEnabled, getLogins as keepassGetLogins, associate as keepassAssociate, checkStatus as keepassCheckStatus, collectAllCredentials as keepassCollectAll } from './keepass.js';
 import * as security from './security.js';
 import {
@@ -58,7 +59,7 @@ import * as themeStore from './theme-store.js';
 import { createNotesLibrary } from './notes-library.js';
 import { createHomeFolderStore, homeImageDataUrl } from './home-folders.js';
 import { createExtensionApps, APP_FILE_SCHEME } from './extension-apps.js';
-import { extensionIdFromUrl } from '../src/lib/extensionApps.js';
+import { extensionIdFromUrl, newPermissions, PERMISSION_LABELS } from '../src/lib/extensionApps.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { baseLang, guessTextLang } from './voice-pick.js';
 import * as sitePermissions from './site-permissions.js';
@@ -5532,6 +5533,8 @@ async function confirmExternalApp(wc, url, source) {
 
 async function externalPopup(wc, url) {
   try {
+    // Schéma filtré par callbackProtocol, puis confirmé par l'utilisateur.
+    // argus-ignore ELECTRON-OPEN-EXTERNAL
     if (await confirmExternalApp(wc, url)) await shell.openExternal(url);
   } catch {
     if (!wc.isDestroyed()) dialog.showErrorBox('Orbit', 'Impossible d’ouvrir cette application.');
@@ -9356,18 +9359,6 @@ ipcMain.handle('downloads:defaultTarget', (_event, name) => {
 });
 
 // Réglages d'un téléchargement déjà lancé (connexions, débit, priorité).
-ipcMain.handle('downloads:updateOptions', (_event, id, options = {}) => {
-  const normalized = normalizeDownloadOptions(options);
-  return {
-    success: getDownloadEngine().setOptions(id, {
-      connections: normalized.connections,
-      rate: normalized.rate,
-      priority: normalized.priority,
-      description: normalized.description,
-    }),
-  };
-});
-
 ipcMain.handle('downloads:openTorrent', async (_event, value) => {
   const parsed = parseDownloadUrl(value);
   if (!parsed.success || parsed.type !== 'torrent') {
@@ -9730,16 +9721,6 @@ ipcMain.handle('extensions:pickFolder', async () => {
   return res.canceled ? null : res.filePaths[0];
 });
 
-ipcMain.handle('extensions:pickCrx', async () => {
-  if (!mainWindow) return null;
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: "Choisir un fichier d'extension (.crx)",
-    properties: ['openFile'],
-    filters: [{ name: 'Extension Chrome', extensions: ['crx'] }],
-  });
-  return res.canceled ? null : res.filePaths[0];
-});
-
 // Sélecteur de fichier ZIP pour installation
 ipcMain.handle('extensions:pickZip', async () => {
   if (!mainWindow) return null;
@@ -9874,7 +9855,7 @@ ipcMain.handle('extensions:catalog', async (_event, { refresh } = {}) => {
 // réseau) au lieu de faire confiance à ce que le renderer renvoie. Le
 // renderer ne transmet qu'un nom de fichier ; taille et empreinte attendues
 // viennent du catalogue, jamais de lui.
-ipcMain.handle('extensions:installFromCatalog', async (_event, { file } = {}) => {
+ipcMain.handle('extensions:installFromCatalog', async (_event, { file, background } = {}) => {
   let zipPath = null;
   try {
     const store = await loadExtensionStore();
@@ -9895,7 +9876,7 @@ ipcMain.handle('extensions:installFromCatalog', async (_event, { file } = {}) =>
     const download = await store.downloadExtension({ entry, destDir: downloads, url: catalog.url });
     if (!download.success) return download;
     zipPath = download.zipPath;
-    const installed = await installExtensionFromZip(zipPath);
+    const installed = await installExtensionFromZip(zipPath, { background: background === true });
     return installed;
   } catch (err) {
     console.error('[orbit] installation depuis le catalogue échouée:', err);
@@ -9915,7 +9896,32 @@ ipcMain.handle('extensions:installFromCatalog', async (_event, { file } = {}) =>
 // Fonction et non handler : le magasin d'extensions télécharge une archive
 // avant de l'installer, et doit emprunter EXACTEMENT ce chemin — extraction,
 // contrôle du manifeste, déchargement de l'ancienne version, chargement.
-async function installExtensionFromZip(zipPath) {
+//
+// `background` : mise à jour automatique. Un refus n'y est pas redemandé avant
+// le prochain lancement ; une installation voulue, elle, repose la question.
+const refusedPermissions = new Set();
+async function confirmExtensionPermissions(manifest, previous, background) {
+  const added = newPermissions(manifest, previous);
+  if (!added.length) return true;
+  const key = `${manifest.name}@${manifest.version}`;
+  if (background && refusedPermissions.has(key)) return false;
+  const list = added.map((p) => `•  ${PERMISSION_LABELS[p]}`).join('\n');
+  const options = {
+    type: 'question', title: 'Orbit', buttons: ['Annuler', previous ? 'Mettre à jour' : 'Installer'],
+    defaultId: 0, cancelId: 0, noLink: true,
+    message: previous
+      ? `La nouvelle version de « ${manifest.name} » demande de nouveaux accès`
+      : `Installer « ${manifest.name} » ?`,
+    detail: `Cette extension pourra :\n\n${list}`,
+  };
+  const { response } = mainWindow && !mainWindow.isDestroyed()
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  if (response !== 1) refusedPermissions.add(key);
+  return response === 1;
+}
+
+async function installExtensionFromZip(zipPath, { background = false } = {}) {
   try {
     // Vérifier que le fichier existe
     if (!fs.existsSync(zipPath)) {
@@ -9926,45 +9932,11 @@ async function installExtensionFromZip(zipPath) {
     const tempDir = path.join(app.getPath('userData'), 'extensions', `zip-temp-${Date.now()}`);
     fs.mkdirSync(tempDir, { recursive: true });
 
-    // Extraire le ZIP (linux: unzip, windows: powershell). La sortie des deux
-    // commandes ne sert à rien en cas de succès : seul l'échec parle, via
-    // l'exception.
-    if (process.platform === 'win32') {
-      // Même principe que la branche POSIX : les arguments partent en tableau,
-      // ce qui supprime la couche cmd.exe et son expansion de `%VAR%`. Le
-      // doublement des apostrophes reste nécessaire — mais lui, c'est bien la
-      // règle de PowerShell, et il s'applique à l'intérieur de SON argument.
-      const { execFileSync } = await import('child_process');
-      try {
-        execFileSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-Command',
-            `Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${tempDir.replace(/'/g, "''")}' -Force`,
-          ],
-          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
-        );
-      } catch (e) {
-        throw new Error(`Échec extraction ZIP (PowerShell): ${e.stderr || e.message}`);
-      }
-    } else {
-      // Arguments passés en TABLEAU, sans shell : il n'y a alors plus rien à
-      // échapper. L'ancienne version doublait les apostrophes (`'` → `''`),
-      // ce qui est la règle de PowerShell — en shell POSIX, `''` à l'intérieur
-      // de guillemets simples ne protège rien, il ferme et rouvre la chaîne.
-      // L'apostrophe était donc silencieusement PERDUE : une extension rangée
-      // sous un dossier « O'Brien » ne s'installait pas, avec pour seul
-      // message une erreur d'unzip sur un chemin introuvable.
-      const { execFileSync } = await import('child_process');
-      try {
-        execFileSync('unzip', ['-o', zipPath, '-d', tempDir], {
-          encoding: 'utf8',
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-      } catch (e) {
-        throw new Error(`Échec extraction ZIP (unzip): ${e.stderr || e.stdout || e.message}`);
-      }
+    try {
+      await extractZip(zipPath, tempDir);
+    } catch (e) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      throw new Error(`Échec extraction ZIP : ${e.message}`);
     }
     console.log('[orbit] ZIP extrait:', zipPath, '→', tempDir);
 
@@ -10026,6 +9998,20 @@ async function installExtensionFromZip(zipPath) {
       /* manifeste déjà validé plus haut */
     }
     const sameName = (n) => n === extName || formerNames.includes(n);
+
+    // Accord de l'utilisateur AVANT de toucher à la version installée.
+    let previousManifest = null;
+    for (const name of [extName, ...formerNames]) {
+      try {
+        const file = path.join(extRoot, `zip-${extensionDirSlug(name)}`, 'manifest.json');
+        previousManifest = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+        break;
+      } catch { /* pas installée sous ce nom */ }
+    }
+    if (!(await confirmExtensionPermissions(manifest, previousManifest, background))) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      return { success: false, cancelled: true, error: 'Installation annulée' };
+    }
     const formerDirs = [];
 
     // Ancien ID de l'extension dans chaque session, mémorisé avant déchargement.
@@ -11124,15 +11110,6 @@ ipcMain.handle('keepass:setEnabled', (_event, enabled) => {
 ipcMain.handle('keepass:associate', async () => {
   try {
     return await keepassAssociate();
-  } catch (err) {
-    return { success: false, error: String(err.message || err) };
-  }
-});
-
-// Appelé par le preload des <webview> quand un champ de connexion reçoit le focus
-ipcMain.handle('keepass:getLogins', async (_event, { url } = {}) => {
-  try {
-    return await keepassGetLogins(url);
   } catch (err) {
     return { success: false, error: String(err.message || err) };
   }

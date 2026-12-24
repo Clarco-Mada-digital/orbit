@@ -231,7 +231,9 @@ le catalogue). Sans l’extension, rien n’en reste dans Orbit. Exemple complet
 - **`window.orbit`** dans la page : `orbit.call(cap, action, payload)` et
   `orbit.on(listener)`. Orbit vérifie l’origine de chaque appel (le cadre
   principal de *votre* page) et n’accorde un outil que s’il est listé dans
-  `permissions`. `app` et `data` sont toujours accordés.
+  `permissions`. `app` et `data` sont toujours accordés. À l’installation,
+  Orbit montre ces accès à l’utilisateur ; une mise à jour qui en ajoute lui
+  redemande son accord (Orbit ≥ 1.31.0) : ne demandez que le nécessaire.
 
 | Outil (permission) | Actions |
 |---|---|

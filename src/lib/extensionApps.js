@@ -39,6 +39,34 @@ export const APP_PERMISSIONS = [
   // Commander une AUTRE app, mais seulement ses commandes déclarées `external`.
   'apps',
 ];
+// Ce que chaque permission permet, dit à l'utilisateur avant l'installation.
+export const PERMISSION_LABELS = {
+  net: 'Se connecter à n’importe quel site',
+  media: 'Lire les listes de chaînes et de playlists',
+  files: 'Télécharger des fichiers dans son dossier',
+  folders: 'Lire les dossiers que vous choisirez',
+  dialog: 'Ouvrir et enregistrer les fichiers que vous choisirez',
+  notify: 'Afficher des notifications',
+  tts: 'Parler avec les voix d’Orbit',
+  focus: 'Lire et changer l’état de concentration',
+  notes: 'Lire et modifier vos notes',
+  documents: 'Exporter et imprimer des documents',
+  database: 'Se connecter à vos bases de données',
+  api: 'Envoyer des requêtes HTTP',
+  phone: 'Contrôler votre téléphone Android connecté',
+  dnd: 'Activer ou couper « Ne pas déranger »',
+  overlay: 'S’afficher par-dessus la fenêtre d’Orbit',
+  apps: 'Commander d’autres extensions',
+};
+
+const manifestPermissions = (manifest) =>
+  (Array.isArray(manifest?.orbit?.permissions) ? manifest.orbit.permissions : []).filter((p) => APP_PERMISSIONS.includes(p));
+
+// Accès demandés par `next` que `previous` (version installée) n'avait pas.
+export function newPermissions(next, previous = null) {
+  const had = new Set(manifestPermissions(previous));
+  return [...new Set(manifestPermissions(next))].filter((p) => !had.has(p));
+}
 export const ALWAYS_GRANTED = ['app', 'data', 'ipc'];
 
 export function extensionIdFromUrl(value) {

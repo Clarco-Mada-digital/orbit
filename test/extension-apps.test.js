@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseAppManifest, hasPermission, safeFileName, safeRelPath, parseRange, normalizeStatus, normalizePrompt, audioExtFrom,
   parseAudioAnalysis, firstPlaylistUrl, appForFile, allowedChannel, IPC_PERMISSIONS, LEGACY_STORAGE, normalizeSearchItems,
-  extensionIdFromUrl,
+  extensionIdFromUrl, newPermissions, APP_PERMISSIONS, PERMISSION_LABELS,
 } from '../src/lib/extensionApps.js';
 import { planExtensionUpdates } from '../src/lib/extensionCatalog.js';
 import { validateAction, ACTION_TYPES } from '../src/lib/automations.js';
@@ -209,4 +209,13 @@ test('apps : permission valide, et seule une commande « external » est appelab
   assert.deepEqual(parsed.permissions, ['apps']);
   assert.equal(parsed.commands.find((c) => c.id === 'play').external, true);
   assert.equal(parsed.commands.find((c) => c.id === 'prive').external, false);
+});
+
+test('accès : chaque permission est expliquée, seules les nouvelles sont demandées', () => {
+  assert.deepEqual(Object.keys(PERMISSION_LABELS).sort(), [...APP_PERMISSIONS].sort());
+  const manifest = (...permissions) => ({ orbit: { permissions } });
+  assert.deepEqual(newPermissions(manifest('net', 'tts', 'net', 'inconnue')), ['net', 'tts']);
+  assert.deepEqual(newPermissions(manifest('net', 'phone'), manifest('net')), ['phone']);
+  assert.deepEqual(newPermissions(manifest('net'), manifest('net', 'tts')), []);
+  assert.deepEqual(newPermissions({ name: 'sans app' }), []);
 });

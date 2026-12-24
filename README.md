@@ -152,7 +152,7 @@ commits.
 ## 🏗️ Architecture
 
 - **Frontend** : React 18 + Vite + TailwindCSS + Zustand (persisté)
-- **Desktop** : Electron 43, `<webview>` embarquées (partitions par profil/app)
+- **Desktop** : Electron 45, `<webview>` embarquées (partitions par profil/app)
 - **Mises à jour** : electron-updater (feed GitHub Releases)
 - **Assistant local** : Transformers.js + ONNX Runtime, modèles installés à la demande
 - **Icons** : Lucide React

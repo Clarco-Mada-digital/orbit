@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T10:04:24.819Z",
+  "generatedAt": "2026-12-24T10:14:04.279Z",
   "extensions": [
     {
       "file": "air-focus.zip",
@@ -128,13 +128,13 @@
     {
       "file": "text-snippets.zip",
       "name": "Text Snippets",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "description": "Abréviations extensibles : tapez ;email, ;addr, ;sig… puis Tab dans un champ. Champs de mot de passe exclus, réglages conservés lors des mises à jour. Configurable (⚙️).",
       "nativeApp": null,
       "formerNames": [],
       "minOrbitVersion": null,
-      "size": 13419,
-      "sha256": "47b7498aacddbb8b6e38e92234b3817f00fc35b25634baf407e0d66bb2d95b87"
+      "size": 13433,
+      "sha256": "290a2bfb33c1d789ec175360347600b3e69d7bece01d3e3df7ed001e7033cbb3"
     },
     {
       "file": "web-clipper.zip",
