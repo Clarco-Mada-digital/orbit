@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkRehype from 'remark-rehype';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
-import rehypeStringify from 'rehype-stringify';
-import { SANITIZE_SCHEMA, countRemoteImages, extractFrontMatter, linkKind, remarkAlerts, resolveAgainst } from '../src/lib/markdownDoc.js';
+import { optionalImportAll, missingDepsReason } from './helpers/optional-dep.js';
+
+const loaded = await optionalImportAll([
+  'unified', 'remark-parse', 'remark-gfm', 'remark-rehype', 'rehype-raw', 'rehype-sanitize', 'rehype-stringify',
+  new URL('../src/lib/markdownDoc.js', import.meta.url).href,
+]);
+const skip = !loaded && missingDepsReason('unified / remark / rehype');
+const [{ unified }, remarkParse, remarkGfm, remarkRehype, rehypeRaw, rehypeSanitize, rehypeStringify] =
+  (loaded || Array(8).fill({})).map((m, i) => (i === 0 || i === 7 ? m : m.default));
+const { SANITIZE_SCHEMA, countRemoteImages, extractFrontMatter, linkKind, remarkAlerts, resolveAgainst } = loaded?.[7] || {};
 
 // Même chaîne que la visionneuse (sans React) : on vérifie ce qui SURVIT au
 // nettoyage.
@@ -24,7 +26,7 @@ async function render(md) {
   return String(file);
 }
 
-test('HTML des README : gardé, mais nettoyé', async () => {
+test('HTML des README : gardé, mais nettoyé', { skip }, async () => {
   const html = await render(`<div align="center">
 <img src="assets/logo.png" alt="Logo" width="112">
 
@@ -47,14 +49,14 @@ make
   assert.doesNotMatch(html, /<script|onerror|onclick|javascript:|<iframe|style=/);
 });
 
-test('alertes GitHub', async () => {
+test('alertes GitHub', { skip }, async () => {
   const html = await render('> [!WARNING]\n> Attention au chat.');
   assert.match(html, /<blockquote class="markdown-alert markdown-alert-warning">/);
   assert.doesNotMatch(html, /\[!WARNING\]/);
   assert.match(html, /Attention au chat/);
 });
 
-test('en-tête YAML, liens, images distantes', () => {
+test('en-tête YAML, liens, images distantes', { skip }, () => {
   const fm = extractFrontMatter('---\ntitle: "Guide"\ntags:\n  - a\n  - b\n---\n# Corps');
   assert.deepEqual(fm.data, [['title', 'Guide'], ['tags', 'a, b']]);
   assert.equal(fm.body, '# Corps');

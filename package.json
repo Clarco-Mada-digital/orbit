@@ -114,6 +114,7 @@
   },
   "build": {
     "appId": "com.orbit.app",
+    "beforePack": "./scripts/before-pack.cjs",
     "productName": "Orbit",
     "directories": {
       "output": "dist-electron"
@@ -165,7 +166,7 @@
       "build/icon.png",
       "package.json",
       "!node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_*",
-      "!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/!(${env.ORBIT_TARGET})/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/*/!(${arch})/**"
     ],
     "asarUnpack": [

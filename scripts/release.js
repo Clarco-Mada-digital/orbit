@@ -56,6 +56,14 @@ try {
   process.exit(1);
 }
 
+// On travaille sur `dev` ; seule `master` est publiée.
+const branch = quiet('git rev-parse --abbrev-ref HEAD');
+if (branch !== 'master') {
+  console.error(`✗ Branche « ${branch} » : une version se publie depuis master.\n` +
+    '  git switch master && git merge --ff-only dev, puis relance.');
+  process.exit(1);
+}
+
 const existingTags = quiet('git tag -l');
 if (existingTags.split('\n').includes(tag)) {
   console.error(`✗ Le tag ${tag} existe déjà. Choisis une autre version.`);

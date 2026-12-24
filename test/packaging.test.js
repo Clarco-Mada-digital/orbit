@@ -13,6 +13,13 @@ test('aucune plateforme ne redéfinit `files`', () => {
   assert.ok(pkg.build.files.some((f) => !f.startsWith('!')));
 });
 
+// `${platform}` est la machine qui compile, pas la cible (voir before-pack.cjs).
+test('les binaires ONNX gardés sont ceux du système visé', () => {
+  assert.equal(pkg.build.beforePack, './scripts/before-pack.cjs');
+  assert.ok(pkg.build.files.some((f) => f.includes('${env.ORBIT_TARGET}')));
+  assert.ok(!pkg.build.files.some((f) => f.includes('${platform}')));
+});
+
 // Un paquet importé par electron/ mais rangé en devDependencies marche en
 // développement et plante une fois l'app installée.
 test('les paquets importés par le processus principal sont livrés', () => {

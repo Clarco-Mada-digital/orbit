@@ -13,7 +13,7 @@ name: Tests
 #    d'extensions publiables à partir de la même installation npm.
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
   pull_request:
   workflow_dispatch:
   # Appelé par release.yml avant toute publication.
