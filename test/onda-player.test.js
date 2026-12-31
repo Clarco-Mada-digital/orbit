@@ -2,11 +2,12 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const calls = [];
-globalThis.orbit = { call: async (cap, action, payload) => { calls.push({ cap, action, payload }); return { ok: true }; }, on: () => () => {} };
+let answer = () => ({ ok: true });
+globalThis.orbit = { call: async (cap, action, payload) => { calls.push({ cap, action, payload }); return answer(cap, action, payload); }, on: () => () => {} };
 globalThis.BroadcastChannel = class { postMessage() {} };
 const { state } = await import('../electron/extensions/onda/store.js');
-const { ps, onDue, answerPrompt, playByName, playOccurrence, togglePause, stop } = await import('../electron/extensions/onda/player.js');
-const { normalizeShow } = await import('../electron/extensions/onda/lib.js');
+const { ps, onDue, answerPrompt, playByName, playOccurrence, playLink, togglePause, stop } = await import('../electron/extensions/onda/player.js');
+const { normalizeShow, liveTarget, liveInPage } = await import('../electron/extensions/onda/lib.js');
 
 test('une émission proposée pendant une lecture peut passer juste après, avant la file existante', () => {
   const show = normalizeShow({ id: 'journal', name: 'Journal', source: { kind: 'links', urls: ['https://example.com'] }, schedule: { days: [1], times: ['08:00'] } });
@@ -113,4 +114,92 @@ test('une radio qui ne répond jamais finit par le dire', async (t) => {
   }
   assert.equal(ps.item, null);
   assert.match(ps.error, /ne répond pas/);
+});
+
+// ── Direct YouTube ou Facebook ───────────────────────────────────────────────
+// Le cadre du site : `site({...})` rejoue ce que sa page envoie.
+const site = (t) => {
+  let listener;
+  const sent = [];
+  const frame = { src: '', contentWindow: { postMessage: (m) => sent.push(m) } };
+  globalThis.document = { createElement: () => frame };
+  globalThis.window = { addEventListener: (_n, fn) => { listener ||= fn; site.listener ||= fn; } };
+  site.frame ||= frame; // le lecteur n'est créé qu'une fois
+  site.sent ||= sent;
+  t.after(() => { answer = () => ({ ok: true }); });
+  return (data) => site.listener({ source: site.frame.contentWindow, data: { onda: 'direct', ...data } });
+};
+const page = (id) => ({ ok: true, text: id ? `<link rel="canonical" href="https://www.youtube.com/watch?v=${id}">` : '<html>' });
+
+test('le direct d’une chaîne est attendu, puis joué, mis en pause et repris', async (t) => {
+  radio(t);
+  const say = site(t);
+  let id = '';
+  answer = (cap, action) => (cap === 'net' && action === 'fetch' ? page(id) : { ok: true });
+  assert.equal((await playLink('https://www.youtube.com/@chaine')).ok, true);
+  await settle();
+  assert.equal(calls.filter((c) => c.cap === 'net').at(-1).payload.url, 'https://www.youtube.com/@chaine/live');
+  assert.match(ps.error, /Pas encore en direct/);
+  id = 'abcdefghijk';
+  mock.timers.tick(30_000);
+  await settle();
+  assert.match(site.frame.src, /onda\/direct\.html\?yt=abcdefghijk&v=/);
+  say({ type: 'state', time: 5, playing: true, held: false });
+  mock.timers.tick(3000);
+  assert.deepEqual([ps.playing, ps.error], [true, '']);
+  // La pause garde le lecteur du site ; elle n'est pas prise pour une coupure.
+  const src = site.frame.src;
+  togglePause();
+  say({ type: 'state', time: 5, playing: false, held: true });
+  mock.timers.tick(180_000);
+  assert.deepEqual([ps.playing, site.frame.src, site.sent.at(-1).cmd], [false, src, 'pause']);
+  togglePause();
+  say({ type: 'state', time: 9, playing: true, held: false });
+  assert.equal(ps.playing, true);
+  // L'émission se termine et la chaîne n'est plus en direct : c'est fini.
+  id = '';
+  mock.timers.tick(3000);
+  say({ type: 'ended' });
+  for (let i = 0; i < 6; i += 1) { mock.timers.tick(5000); await settle(); }
+  assert.deepEqual([ps.item, ps.error], [null, '']);
+});
+
+test('« Écouter maintenant » : vidéo précise, vidéo interdite, radio sans extension', async (t) => {
+  radio(t);
+  const say = site(t);
+  answer = (cap, action) => (action === 'probe' ? { ok: true, type: 'audio/mpeg' } : { ok: true });
+  const shows = state.shows.length;
+  await playLink('https://www.facebook.com/page/videos/1234567890123/');
+  await settle();
+  assert.match(decodeURIComponent(site.frame.src), /fb=https:\/\/www\.facebook\.com\/watch\/\?v=1234567890123/);
+  say({ type: 'ended' });
+  assert.equal(ps.item, null);
+  await playLink('https://youtu.be/abcdefghijk');
+  await settle();
+  say({ type: 'error', code: 150 });
+  assert.match(ps.error, /que sur YouTube/);
+  await playLink('https://ecoute.test/fip');
+  await settle();
+  assert.deepEqual([ps.item.kind, FakeAudio.last.src], ['stream', 'https://ecoute.test/fip']);
+  assert.equal(state.shows.length, shows);
+  assert.equal((await playLink('pas une adresse')).ok, false);
+});
+
+test('reconnaître un direct YouTube ou Facebook', () => {
+  const target = (u) => { const r = liveTarget(u); return r && (r.id || r.page); };
+  assert.equal(target('https://www.youtube.com/live/abcdefghijk?si=x'), 'abcdefghijk');
+  assert.equal(target('https://m.youtube.com/channel/UCabc/streams'), 'https://www.youtube.com/channel/UCabc/live');
+  assert.equal(target('https://www.youtube.com/playlist?list=PL1'), null);
+  assert.equal(target('https://web.facebook.com/watch/live/?v=1234567890'), '1234567890');
+  assert.equal(target('https://www.facebook.com/page/videos/un-titre/1234567890/'), '1234567890');
+  assert.equal(target('https://www.facebook.com/MaRadio'), 'https://www.facebook.com/MaRadio/live');
+  assert.equal(target('https://www.facebook.com/profile.php?id=1000'), 'https://www.facebook.com/1000/live');
+  assert.equal(target('https://fb.watch/abc/'), 'https://fb.watch/abc/');
+  assert.equal(target('https://exemple-facebook.com.pirate.test/x'), null);
+  assert.equal(liveInPage('facebook', '{"user":{"currently_live_video":{"id":"1234567890","x":1}}}').id, '1234567890');
+  assert.equal(liveInPage('facebook', '{"id":"1234567890","is_live_streaming":false}'), null);
+  assert.equal(liveInPage('youtube', '<link rel="canonical" href="https://www.youtube.com/channel/UCabc">'), null);
+  // Le magnétoscope ne vaut que pour les radios.
+  const show = (url) => normalizeShow({ name: 'x', record: true, source: { kind: 'stream', urls: [url] }, schedule: { days: [1], times: ['08:00'] } }).record;
+  assert.deepEqual([show('https://www.youtube.com/@x'), show('https://radio.test/live.mp3')], [false, true]);
 });

@@ -3,7 +3,7 @@
 // quand elle est cachée. Une file d'éléments :
 //   episode : un fichier récupéré (ou d'un dossier) — reprise à la seconde,
 //             vitesse, saut des silences, volume égalisé ;
-//   stream  : une radio en direct, jusqu'à une heure donnée ;
+//   stream  : un direct (radio, YouTube, Facebook), jusqu'à une heure donnée ;
 //   speech  : un texte lu par la voix d'Orbit (Ma matinale) ;
 //   filler  : de la musique entre deux émissions, jusqu'à une heure donnée ;
 //   occurrence : un passage, résolu au moment de jouer ;
@@ -18,10 +18,11 @@ import { call } from './host.js';
 import { state, changed, save, voiceArgs } from './store.js';
 import {
   normalizeGain, skipTarget, MATINALE_ID, matinaleIntro, ymd,
-  activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL, voiceParams,
+  liveSite, liveTarget, siteOf, safeUrl, isLocalAddress, classifyUrl, activeRotation, rotationSlots, announceDue, announceSlot, announceText, STEP_LABEL, voiceParams,
 } from './lib.js';
 import * as engine from './engine.js';
 import { createMusic } from './music.js';
+import { DirectPlayer, directUrl, isForbidden } from './direct.js';
 import { performVoiceJingle } from './voice.js';
 
 export const ps = {
@@ -44,6 +45,7 @@ export const onPlayer = (fn) => {
 
 let audio = null;
 let video = null;
+let direct = null; // lecteur d'un direct YouTube ou Facebook
 let filler = null; // { stop } — musique d'enchaînement
 let voicePerf = null; // jingle voix en cours
 let fillerAudio = null;
@@ -61,12 +63,14 @@ function wantsVideo() {
   return ps.item?.kind === 'episode' && engine.episodeById(ps.item.id)?.video === true;
 }
 
+const isDirect = (item = ps.item) => item?.kind === 'stream' && Boolean(liveSite(item.url));
+
 function currentMedia() {
-  return wantsVideo() ? video : audio;
+  return isDirect() ? direct : wantsVideo() ? video : audio;
 }
 
 function makeMedia(kind) {
-  const media = kind === 'video' ? document.createElement('video') : new Audio();
+  const media = kind === 'direct' ? new DirectPlayer() : kind === 'video' ? document.createElement('video') : new Audio();
   media.preload = 'auto';
   media.preservesPitch = true;
   if (kind === 'video') {
@@ -76,9 +80,19 @@ function makeMedia(kind) {
     media.className = 'onda-video';
   }
   media.addEventListener('timeupdate', onTime);
+  if (kind === 'direct') {
+    // Pause ou reprise depuis le lecteur du site : ce n'est pas une coupure.
+    media.addEventListener('hold', () => { if (live?.media === media) live.paused = true; });
+    media.addEventListener('unhold', () => {
+      if (live?.media !== media) return;
+      live.paused = false;
+      live.movedAt = Date.now();
+    });
+  }
   media.addEventListener('ended', () => {
     if (media !== currentMedia()) return;
-    if (ps.item?.kind === 'stream') liveLost();
+    // Une vidéo précise est finie pour de bon ; une chaîne peut enchaîner.
+    if (ps.item?.kind === 'stream' && !(isDirect() && liveTarget(ps.item.url)?.id)) liveLost();
     else finishItem(true);
   });
   media.addEventListener('error', () => {
@@ -99,12 +113,12 @@ function makeMedia(kind) {
 }
 
 function el() {
-  const kind = wantsVideo() ? 'video' : 'audio';
-  if (kind === 'video' && !video) video = makeMedia('video');
-  if (kind === 'audio' && !audio) audio = makeMedia('audio');
-  const media = kind === 'video' ? video : audio;
-  const other = kind === 'video' ? audio : video;
-  if (other) {
+  if (isDirect()) direct ||= makeMedia('direct');
+  else if (wantsVideo()) video ||= makeMedia('video');
+  else audio ||= makeMedia('audio');
+  const media = currentMedia();
+  for (const other of [audio, video, direct]) {
+    if (!other || other === media) continue;
     if (!other.paused) other.pause();
     if (other.hasAttribute('src')) {
       other.removeAttribute('src');
@@ -114,9 +128,12 @@ function el() {
   return media;
 }
 
+export const plainVideo = () => (video ||= makeMedia('video'));
+
+// L'image à montrer : la vidéo de l'épisode, ou le cadre du direct.
 export function videoElement() {
-  if (!video) video = makeMedia('video');
-  return video;
+  if (isDirect()) return direct?.frame || null;
+  return plainVideo();
 }
 
 // ── Diffusion de l'état (interface d'Onda, mini-lecteur d'Orbit) ─────────────
@@ -152,7 +169,7 @@ function pushStatus() {
   call('app', 'setStatus', { status: null });
 }
 
-export const isVideoPlaying = () => wantsVideo();
+export const isVideoPlaying = () => wantsVideo() || Boolean(isDirect() && (direct ||= makeMedia('direct')));
 
 export const playingEpisodeId = () => (ps.item?.kind === 'episode' ? ps.item.id : null);
 export const queuedEpisodeIds = () => ps.queue.filter((q) => q.kind === 'episode').map((q) => q.id);
@@ -225,7 +242,7 @@ async function streamUrl(url, look = false) {
 // ── Direct ───────────────────────────────────────────────────────────────────
 // Une radio ne « finit » pas : si le flux se coupe, on s'y reconnecte. On ne
 // renonce que si elle ne répond vraiment plus.
-const LIVE = { check: 3000, stall: 15000, steady: 10000, firstTries: 5, tries: 40, maxWait: 30000 };
+const LIVE = { check: 3000, stall: 15000, steady: 10000, firstTries: 5, tries: 40, maxWait: 30000, siteStall: 60000, siteWait: 30000 };
 let live = null; // { item, media, tries, played, paused, timer, watch, time, movedAt, since }
 
 function startLive(media, item) {
@@ -239,9 +256,18 @@ async function connectLive() {
   if (!l) return;
   l.timer = null;
   l.connecting = true;
-  const url = await streamUrl(l.item.url, l.tries > 0);
+  const site = isDirect(l.item);
+  const url = site ? await directUrl(l.item.url).catch(() => null) : await streamUrl(l.item.url, l.tries > 0);
   l.connecting = false;
   if (live !== l || l.paused) return;
+  if (!url) {
+    // Rien en direct : pas encore commencé, ou déjà fini.
+    if (l.played && l.tries > 2) {
+      publish({ error: '' });
+      finishItem(true);
+    } else liveLost();
+    return;
+  }
   l.media.src = url;
   l.media.playbackRate = 1;
   l.time = 0;
@@ -263,13 +289,32 @@ function watchLive() {
       if (ps.error) publish({ error: '' });
       if (now - l.since > LIVE.steady) l.tries = 0;
     }
-  } else if (now - l.movedAt > LIVE.stall) liveLost();
+  } else if (now - l.movedAt > (isDirect(l.item) ? LIVE.siteStall : LIVE.stall)) liveLost();
 }
 
 function liveLost() {
   const l = live;
   if (!l || l.paused || l.timer) return;
+  const site = isDirect(l.item);
+  if (site && isForbidden(l.media.code)) {
+    finishItem(false);
+    if (!ps.item) publish({ error: `« ${l.item.title} » : cette chaîne n’autorise la lecture que sur YouTube.` });
+    return;
+  }
   l.tries += 1;
+  // Une émission commence souvent en retard : on l'attend, jusqu'à la fin de
+  // son créneau s'il y en a un, dix minutes sinon.
+  if (site && !l.played) {
+    if (l.item.until || l.tries <= 20) {
+      release(l.media);
+      publish({ error: 'Pas encore en direct. Onda réessaie toutes les 30 secondes.' });
+      l.timer = setTimeout(connectLive, LIVE.siteWait);
+      return;
+    }
+    finishItem(false);
+    if (!ps.item) publish({ error: `« ${l.item.title} » n’est pas en direct.` });
+    return;
+  }
   if (l.tries > (l.played ? LIVE.tries : LIVE.firstTries)) {
     finishItem(false);
     if (!ps.item) publish({ error: `« ${l.item.title} » ne répond pas. Vérifie la connexion ou l’adresse du flux.` });
@@ -282,6 +327,13 @@ function liveLost() {
 // Reprendre un direct après une pause : là où il en est, pas là où on l'a laissé.
 function toggleLive() {
   live.paused = !live.paused;
+  // YouTube et Facebook gèrent eux-mêmes la pause (et le retour au direct).
+  if (isDirect(live.item) && live.media.src) {
+    live.movedAt = Date.now();
+    if (live.paused) live.media.pause();
+    else live.media.play();
+    return;
+  }
   if (live.paused) {
     clearTimeout(live.timer);
     live.timer = null;
@@ -624,6 +676,50 @@ export function playEpisode(id, opts = {}) {
   return startItem({ kind: 'episode', id, title: ep?.title || 'Épisode', occKey: opts.occKey || ep?.occ || null, showId: ep?.showId || null }, opts);
 }
 
+// « Écouter maintenant » : un lien joué une fois, sans créer d'émission.
+// YouTube, Facebook et les radios jouent tout de suite ; le reste est récupéré
+// dans « À écouter », puis joué dès qu'il est prêt.
+export async function playLink(url, title = '', { origin = 'orbit' } = {}) {
+  const href = safeUrl(String(url || '').trim());
+  if (!href) return { ok: false, error: 'adresse invalide' };
+  if (origin === 'assistant' && isLocalAddress(href)) return { ok: false, error: 'les adresses du réseau local ne sont pas acceptées depuis l’assistant' };
+  const site = liveSite(href);
+  const kind = classifyUrl(href);
+  let now = site ? Boolean(liveTarget(href)) : kind === 'stream';
+  // Beaucoup de radios n'ont rien de reconnaissable dans leur adresse.
+  if (!site && kind === 'media') now = /^audio\/|mpegurl|scpls/i.test((await call('net', 'probe', { url: href }).catch(() => null))?.type || '');
+  if (now) {
+    const item = { kind: 'stream', url: href, title: String(title || '').slice(0, 200) || siteOf(href), until: null, once: true };
+    chainedOccurrences.clear();
+    startItem(item);
+    if (site && !title) {
+      call('media', 'title', { url: href }).then((res) => {
+        if (!res.ok || !res.title) return;
+        item.title = res.title;
+        if (ps.item === item) publish();
+      }, () => {});
+    }
+    return { ok: true, title: item.title };
+  }
+  const res = await engine.addLink(href, title, { origin });
+  if (!res.ok) return res;
+  playWhenReady(res.episodeId);
+  return { ok: true, title: engine.episodeById(res.episodeId)?.title || siteOf(href), waiting: true };
+}
+
+function playWhenReady(id) {
+  const before = ps.item;
+  const timer = setInterval(() => {
+    const ep = engine.episodeById(id);
+    if (ep?.status === 'downloading') return;
+    clearInterval(timer);
+    // Autre chose a été lancé entre-temps : l'épisode attend dans « À écouter ».
+    if (ep?.status === 'ready' && ps.item === before) {
+      startItem({ kind: 'episode', id, title: ep.title, occKey: null, showId: null });
+    }
+  }, 1000);
+}
+
 // Quand couper un direct : à la fin de son créneau s'il est en cours. Lancé à
 // la main en dehors (ou « Écouter maintenant »), il joue jusqu'à ce qu'on
 // l'arrête — un créneau déjà fini le coupait au bout de quelques secondes.
@@ -808,6 +904,7 @@ export function stop() {
     video.removeAttribute('src');
     video.load();
   }
+  direct?.removeAttribute('src');
   publish({ playing: false, sleepUntil: null, sleepAtEnd: false, antennaOn: false, antennaIdle: false });
 }
 

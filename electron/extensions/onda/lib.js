@@ -101,6 +101,45 @@ export function classifyUrl(url) {
   return 'media';
 }
 
+// ── Direct YouTube ou Facebook ───────────────────────────────────────────────
+export function liveSite(url) {
+  const host = siteOf(url).replace(/^web\./, '');
+  if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) return 'youtube';
+  if (/(^|\.)facebook\.com$|^fb\.watch$/.test(host)) return 'facebook';
+  return null;
+}
+
+// Ce qu'il faut lire : une vidéo précise ({ id }), ou la page qui dit quel est
+// le direct du moment ({ page }) — chaîne YouTube, page Facebook, lien court.
+export function liveTarget(url) {
+  const site = liveSite(url);
+  if (!site) return null;
+  const u = new URL(url);
+  if (site === 'youtube') {
+    const id = youtubeVideoId(url);
+    if (id) return { site, id };
+    const base = u.pathname.match(/^\/(@[^/]+|(?:channel|c|user)\/[^/]+)/)?.[1];
+    return base ? { site, page: `https://www.youtube.com/${base}/live` } : null;
+  }
+  const id = u.pathname.match(/\/(?:videos|reel)\/(?:[^/]+\/)?(\d{8,})/)?.[1] || (/^\d{8,}$/.test(u.searchParams.get('v') || '') ? u.searchParams.get('v') : null);
+  if (id) return { site, id };
+  if (u.pathname === '/profile.php' && /^\d+$/.test(u.searchParams.get('id') || '')) return { site, page: `https://www.facebook.com/${u.searchParams.get('id')}/live` };
+  const name = u.pathname.match(/^\/(?:pages\/[^/]+\/|people\/[^/]+\/)?([^/]+)/)?.[1];
+  if (!name) return null;
+  // Lien de partage : la page où il mène dit de quelle vidéo il s'agit.
+  if (siteOf(url) === 'fb.watch' || ['share', 'watch', 'story.php'].includes(name)) return { site, page: u.href };
+  return { site, page: `https://www.facebook.com/${name}/live` };
+}
+
+// Le direct en cours d'après cette page ; null s'il n'y en a pas.
+export function liveInPage(site, html) {
+  const text = String(html || '');
+  const id = site === 'youtube'
+    ? text.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/)?.[1]
+    : (text.match(/"currently_live_video":\{"id":"(\d{8,})"/) || text.match(/"id":"(\d{8,})"[^{}]{0,400}?"(?:broadcast_status":"LIVE"|is_live_streaming":true)/))?.[1];
+  return id ? { site, id } : null;
+}
+
 // Le site, pour l'afficher (« youtube.com », « soundcloud.com »).
 export function siteOf(url) {
   try {
@@ -492,7 +531,7 @@ export function normalizeShow(raw, idFactory = () => `s${Date.now().toString(36)
     schedule,
     start,
     duration: clampInt(s.duration, 1, 600, source.kind === 'stream' ? 60 : 30),
-    record: source.kind === 'stream' && s.record === true,
+    record: source.kind === 'stream' && s.record === true && !liveSite(source.urls[0]),
   };
 }
 

@@ -1018,7 +1018,8 @@ attendre une version d’Orbit, et la désinstaller efface ses fichiers.
 - **Sources** : *Liens en ligne* (plusieurs par émission : chaînes, playlists
   ou vidéos YouTube, Facebook, SoundCloud, Mixcloud, Vimeo… — plus de mille
   sites via yt-dlp —, fichiers audio, flux RSS), *Podcast*, *Dossier* de
-  l’ordinateur (lu sur place, jamais copié ni supprimé) ou *Radio en direct*.
+  l’ordinateur (lu sur place, jamais copié ni supprimé) ou *Direct* : une radio, ou
+  un direct YouTube ou Facebook (vidéo, chaîne ou page).
   **Tester la source** montre ce qu’elle propose et ce qu’Onda choisirait
   aujourd’hui.
 - **Catégories** (comme dans Ondaria) : *Émission* (à heure fixe),

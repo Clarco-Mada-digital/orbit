@@ -1093,7 +1093,7 @@ export async function addLink(url, title = '', { origin = 'orbit' } = {}) {
   if (!href) return { ok: false, error: 'adresse invalide' };
   if (origin === 'assistant' && isLocalAddress(href)) return { ok: false, error: 'les adresses du réseau local ne sont pas acceptées depuis l’assistant' };
   const kind = classifyUrl(href);
-  if (kind === 'stream') return { ok: false, error: 'c’est un direct : crée plutôt une émission' };
+  if (kind === 'stream') return { ok: false, error: 'c’est un direct : écoute-le « Maintenant », ou crée une émission' };
   let item = { key: href, title: String(title || '').slice(0, 200) || href, url: href, via: kind === 'media' ? 'media' : 'direct' };
   if (kind === 'rss') {
     const feed = await fetchFeed(href).catch(() => null);

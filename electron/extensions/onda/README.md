@@ -35,6 +35,24 @@ surveillance ou préparé pour un passage — la recherche reprend le lendemain,
 et un second passage le même jour rediffuse cet épisode. Un épisode daté de la
 veille ne compte pas : celui du jour reste attendu.
 
+## Écouter un lien une seule fois
+
+Dans **Aujourd’hui** ou **À écouter**, colle un lien et choisis **Maintenant** :
+il joue tout de suite, sans créer d’émission. Vidéo ou direct YouTube et
+Facebook, radio, podcast… Un site qui ne se lit pas sur place est d’abord
+récupéré, puis joué dès qu’il est prêt. Même commande au clic droit sur un lien
+et dans la palette : « Onda — écouter maintenant ».
+
+## Direct YouTube ou Facebook
+
+Une émission de type **Direct** accepte l’adresse d’une vidéo, d’une chaîne
+YouTube ou d’une page Facebook. Avec une chaîne ou une page, Onda trouve le
+direct du moment ; s’il n’a pas commencé, elle réessaie toutes les 30 secondes
+jusqu’à la fin du créneau. L’image s’affiche comme les autres vidéos. Le lecteur
+est celui du site : pubs comprises, et certaines vidéos y sont interdites hors
+de YouTube. Les directs réservés (privés, membres, groupes fermés) ne se lisent
+pas, et un direct YouTube ou Facebook ne s’enregistre pas.
+
 ## Radio en direct
 
 **Écouter maintenant** joue le direct jusqu’à ce que tu l’arrêtes. Un passage
@@ -77,7 +95,7 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
   et les libellés. Survole une icône pour lire son nom. Onda garde ton choix.
 - **Sources** : plusieurs liens par émission (YouTube, Facebook, SoundCloud,
   Mixcloud, Vimeo… via yt-dlp, fichiers audio, flux RSS), podcast, dossier de
-  l’ordinateur (lu sur place), radio en direct.
+  l’ordinateur (lu sur place), direct (radio, YouTube, Facebook).
 - **Vidéo** : option par émission pour récupérer l’image avec le son lorsque la
   source propose une vidéo compatible (Orbit ≥ 1.25.5 assemble image et son
   YouTube ; avant, Onda se replie sur le son seul). Les fichiers vidéo prennent plus de
@@ -154,6 +172,7 @@ en continu, comme une radio, on allume l’**antenne** (facultative).
 | `lib.js` | Logique pure (horaires, choix, filtres, flux…) — testée par `test/onda-extension.test.js` |
 | `engine.js` | Horloge, récupération, surveillance, semaine, conservation |
 | `player.js`, `music.js`, `voice.js`, `studio.js` | Lecteur (antenne comprise), musique composée (en direct ou hors ligne), effets et voix en direct, fabrication des jingles voix |
+| `direct.js` | Lecteur des directs YouTube et Facebook (cadre sur `docs/onda/direct.html`, publiée avec les extensions) |
 | `store.js`, `host.js` | Mémoire (`data.json` de l’app) et pont vers Orbit |
 
 ## Publier

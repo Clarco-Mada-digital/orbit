@@ -23,7 +23,7 @@ const KIND = {
   links: { label: 'Liens en ligne', icon: 'link', hint: 'YouTube, Facebook, SoundCloud, Mixcloud, Vimeo… (chaînes, playlists ou vidéos), fichiers audio, flux RSS — plusieurs à la fois.' },
   rss: { label: 'Podcast', icon: 'rss', hint: 'L’adresse du flux RSS du podcast.' },
   folder: { label: 'Dossier', icon: 'folder', hint: 'Un dossier de ton ordinateur : les fichiers y sont lus sur place, jamais copiés ni supprimés.' },
-  stream: { label: 'Radio en direct', icon: 'live', hint: 'L’adresse d’un flux (MP3, AAC, .m3u, .pls, HLS…).' },
+  stream: { label: 'Direct', icon: 'live', hint: 'Une radio (adresse du flux : MP3, AAC, .m3u, .pls, HLS…), ou un direct YouTube ou Facebook : l’adresse de la vidéo, de la chaîne ou de la page. Pour une chaîne ou une page, Onda trouve le direct du moment.' },
   voice: { label: 'Voix (TTS)', icon: 'volume', hint: 'Un texte dit par la voix d’Orbit, sur un fond et des effets composés par Onda — fabriqué en vrai fichier audio, comme le Studio d’Ondaria.' },
 };
 const MODES = [
@@ -252,6 +252,7 @@ function todayView() {
       ),
     ),
     nextOcc ? hero(nextOcc, now) : h('div', { class: 'hero' }, h('div', { class: 'kicker' }, 'Rien de prévu'), h('div', { class: 'title' }, 'Journée libre'), h('div', { class: 'what' }, 'Aucune émission dans les 7 prochains jours.')),
+    quickLine(),
     state.missed.length ? missedBanner() : null,
     h('h2', {}, 'Au programme aujourd’hui', h('span', { class: 'sub' }, todays.length ? `${todays.length} passage${todays.length > 1 ? 's' : ''}` : '')),
     todays.length
@@ -259,6 +260,35 @@ function todayView() {
       : h('p', { class: 'muted' }, 'Rien aujourd’hui. La semaine est dans l’onglet « Semaine ».'),
     h('h2', {}, 'Prêts à écouter', h('span', { class: 'sub' }, ready.length ? `${ready.length}` : '')),
     ready.length ? h('div', { class: 'grid' }, ready.map(episodeCard)) : h('p', { class: 'muted' }, 'Les épisodes récupérés apparaissent ici.'),
+  );
+}
+
+// Un lien à écouter une fois : tout de suite, ou plus tard.
+let quickUrl = '';
+async function listenNow(url) {
+  if (!url.trim()) return false;
+  const res = await player.playLink(url);
+  if (!res.ok) toast(res.error);
+  else if (res.waiting) toast('Récupération en cours : la lecture démarre dès que c’est prêt.');
+  return res.ok;
+}
+
+function quickLine() {
+  const run = async (later) => {
+    const url = quickUrl.trim();
+    if (!url) return;
+    if (later) {
+      const res = await engine.addLink(url);
+      toast(res.ok ? 'Ajouté : l’audio est en cours de récupération.' : res.error);
+      if (!res.ok) return;
+    } else if (!(await listenNow(url))) return;
+    quickUrl = '';
+    render();
+  };
+  return h('div', { class: 'addline' },
+    h('input', { class: 'input', 'aria-label': 'Lien à écouter', value: quickUrl, placeholder: 'Écouter un lien une fois : direct ou vidéo YouTube, Facebook, radio, podcast…', oninput: (e) => { quickUrl = e.target.value; }, onkeydown: (e) => e.key === 'Enter' && run(false) }),
+    h('button', { class: 'btn primary', onclick: () => run(false) }, icon('play'), 'Maintenant'),
+    h('button', { class: 'btn', onclick: () => run(true) }, icon('plus'), 'Plus tard'),
   );
 }
 
@@ -353,10 +383,11 @@ function welcome() {
     h('div', { class: 'hero', vars: { '--c': '#0ea5e9' } },
       h('div', { class: 'kicker' }, 'Pour commencer'),
       h('div', { class: 'title' }, 'Colle un lien'),
-      h('div', { class: 'what' }, 'Une chaîne YouTube, une playlist, un podcast, une radio… Onda devine le reste ; tu choisiras l’heure ensuite.'),
+      h('div', { class: 'what' }, 'Une chaîne YouTube, une playlist, un podcast, une radio… Onda devine le reste ; tu choisiras l’heure ensuite. Ou écoute-le une fois, tout de suite.'),
       h('div', { class: 'row wrap' },
         h('input', { class: 'input', style: { maxWidth: '460px' }, placeholder: 'https://…', oninput: (ev) => { url = ev.target.value; } }),
         h('button', { class: 'btn primary', onclick: () => openEditor(null, url) }, icon('plus'), 'Créer l’émission'),
+        h('button', { class: 'btn', onclick: () => listenNow(url) }, icon('play'), 'Écouter maintenant'),
       ),
     ),
     h('div', { class: 'grid', style: { marginTop: '18px' } },
@@ -673,7 +704,8 @@ function editorView() {
       h('div', { class: 'cols', style: { marginTop: '14px' } },
         h('label', { class: 'field' }, h('span', {}, isStream ? 'Durée du direct (min)' : 'Durée estimée (min)'), h('input', { class: 'input', type: 'number', min: 1, max: 600, value: s.duration, onchange: (e) => set('duration', Number(e.target.value)) }), h('div', { class: 'hint' }, isStream ? 'La lecture s’arrête en fondu à la fin.' : 'Sert à savoir si deux émissions sont assez proches pour être enchaînées.')),
       ),
-      isStream ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.record, onchange: (e) => set('record', e.target.checked) }), h('div', {}, h('b', {}, 'Enregistrer le direct au lieu de prévenir'), h('small', {}, 'Le magnétoscope : l’enregistrement t’attend dans « À écouter ».'))) : null,
+      isStream && L.liveSite(src.urls[0]) ? h('p', { class: 'small muted' }, 'Un direct YouTube ou Facebook se regarde, il ne s’enregistre pas. Pour le revoir, ajoute la chaîne comme source « Liens » : Onda récupère la vidéo une fois publiée.')
+        : isStream ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.record, onchange: (e) => set('record', e.target.checked) }), h('div', {}, h('b', {}, 'Enregistrer le direct au lieu de prévenir'), h('small', {}, 'Le magnétoscope : l’enregistrement t’attend dans « À écouter ».'))) : null,
     ),
     h('div', { class: 'savebar' },
       h('button', { class: 'btn primary', onclick: saveDraft }, icon('check'), 'Enregistrer'),
@@ -723,7 +755,7 @@ function sourceFields(src) {
       h('input', {
         class: 'input mono',
         value: u,
-        placeholder: src.kind === 'rss' ? 'https://…/feed.xml' : src.kind === 'stream' ? 'https://…/live.mp3' : 'https://www.youtube.com/@chaine, https://soundcloud.com/…',
+        placeholder: src.kind === 'rss' ? 'https://…/feed.xml' : src.kind === 'stream' ? 'https://…/live.mp3, https://www.youtube.com/@chaine, https://www.facebook.com/page' : 'https://www.youtube.com/@chaine, https://soundcloud.com/…',
         onchange: (e) => {
           src.urls[i] = e.target.value.trim();
           if (!draft.name && src.urls[i]) draft.name = L.siteOf(src.urls[i]);
@@ -967,19 +999,9 @@ function queueView() {
   const pool = eps.filter((e) => e.status === 'ready' && e.origin === 'pool');
   const listened = eps.filter((e) => e.status === 'ready' && e.listenedAt).slice(0, 15);
   const errors = eps.filter((e) => e.status === 'error');
-  let url = '';
-  const add = async () => {
-    if (!url.trim()) return;
-    const res = await engine.addLink(url.trim());
-    toast(res.ok ? 'Ajouté : l’audio est en cours de récupération.' : res.error);
-    if (res.ok) render();
-  };
   return h('div', {},
     h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'À écouter'), h('p', { class: 'lead' }, 'Ce qui est prêt, ce qui arrive, et la suite de la lecture.'))),
-    h('div', { class: 'addline' },
-      h('input', { class: 'input', placeholder: 'Écouter plus tard : colle un lien (vidéo, podcast, fichier audio…)', oninput: (e) => { url = e.target.value; }, onkeydown: (e) => e.key === 'Enter' && add() }),
-      h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Ajouter'),
-    ),
+    quickLine(),
     player.ps.queue.length ? [h('h2', {}, 'À suivre'), h('div', { class: 'list' }, player.ps.queue.map((q, i) =>
       h('div', { class: 'item' }, h('span', { class: 'bar' }), h('div', { class: 'grow' }, h('div', { class: 't ellipsis' }, q.title), h('div', { class: 'small muted' }, q.kind === 'filler' ? 'Musique' : q.kind === 'occurrence' ? 'Émission' : q.antenna ? 'Antenne' : q.kind === 'jingle' ? 'Jingle' : 'Épisode')),
         h('div', { class: 'acts' }, h('button', { class: 'icon-btn', title: 'Retirer', onclick: () => { player.removeFromQueue(i); render(); } }, icon('x'))))))] : null,
@@ -1667,7 +1689,7 @@ function playerBar() {
   const show = item ? engine.showById(item.showId) : null;
   const isEp = item?.kind === 'episode';
   const s = state.settings;
-  const sub = !item ? '' : item.antenna ? `Antenne${show ? ` · ${show.name}` : ''}` : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? `En direct${item.until ? ` jusqu’à ${L.hm(item.until)}` : ''}` : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
+  const sub = !item ? '' : item.antenna ? `Antenne${show ? ` · ${show.name}` : ''}` : item.kind === 'filler' ? 'Musique d’enchaînement' : item.once ? `${L.siteOf(item.url)} · une seule fois` : item.kind === 'stream' ? `En direct${item.until ? ` jusqu’à ${L.hm(item.until)}` : ''}` : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
   const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
   const pos = h('span', {}, L.clock(p.position));
   playerEl = { seek, pos };
@@ -1717,7 +1739,7 @@ function playerBar() {
 let dock = null;
 function videoDock() {
   if (dock) return dock;
-  const video = player.videoElement();
+  const video = player.plainVideo();
   const title = h('div', { class: 'vd-title ellipsis' });
   const btn = (ic, label, fn) => h('button', { class: 'vd-btn', title: label, 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } }, icon(ic));
   const modeBtn = btn('pip', 'Vignette', () => setVideoMode(state.settings.videoMode === 'pip' ? 'theater' : 'pip'));
@@ -1774,6 +1796,10 @@ function updateVideoDock() {
   const d = videoDock();
   const mode = state.settings.videoMode;
   const show = playing && mode !== 'hidden';
+  // Le cadre d'un direct s'ajoute une fois pour toutes : le déplacer le recharge.
+  const current = playing ? player.videoElement() : null;
+  if (current && !current.isConnected) d.el.prepend(current);
+  for (const media of d.el.querySelectorAll('.onda-video')) media.hidden = media !== current;
   d.el.hidden = !show;
   if (!show) return;
   d.title.textContent = player.ps.item?.title || '';
@@ -1822,6 +1848,11 @@ async function runCommand(command, args, origin, context) {
     return { ok: true };
   }
   switch (command) {
+    case 'now': {
+      const res = await player.playLink(context?.url || args.url, context?.title || '', { origin });
+      if (!res.ok || res.waiting) call('notify', 'show', { title: res.ok ? 'Onda — récupération en cours' : 'Onda — lecture impossible', body: res.ok ? 'La lecture démarre dès que c’est prêt.' : res.error, silent: true, tag: 'now' });
+      return res;
+    }
     case 'later': {
       const res = await engine.addLink(context?.url || args.url, context?.title || '', { origin });
       call('notify', 'show', {
@@ -1887,7 +1918,7 @@ async function assistantTool({ action, name, url, at, days, record, minutes }, o
       },
     };
   }
-  if ((action === 'schedule' || action === 'listen_later') && url && origin === 'assistant' && L.isLocalAddress(url)) {
+  if (['schedule', 'listen_later', 'play'].includes(action) && url && origin === 'assistant' && L.isLocalAddress(url)) {
     return { ok: false, error: 'local network addresses are not allowed from the assistant; the user can add them in Onda' };
   }
   if (action === 'schedule') {
@@ -1908,7 +1939,7 @@ async function assistantTool({ action, name, url, at, days, record, minutes }, o
     return res.ok ? { ok: true, result: 'added to the Onda queue; the audio is being fetched' } : res;
   }
   if (action === 'play') {
-    const res = await player.playByName(name);
+    const res = url ? await player.playLink(url, name || '', { origin }) : await player.playByName(name);
     return res.ok ? { ok: true, result: `playing ${res.title}` } : res;
   }
   if (action === 'stop') {
@@ -1956,12 +1987,14 @@ async function boot() {
     const sig = `${player.ps.item?.title}|${player.ps.playing}|${player.ps.queue.length}|${player.ps.error}|${player.ps.duration}|${player.ps.sleepUntil}|${player.ps.sleepAtEnd}|${player.ps.antennaOn}|${player.ps.antennaIdle}`;
     if (sig !== lastSig) {
       lastSig = sig;
+      // Sans attendre le rendu, suspendu quand Onda est cachée : le cadre d'un
+      // direct ne joue qu'une fois dans la page.
+      updateVideoDock();
       if (!draft) schedule();
       else {
         // L'éditeur ne se redessine pas : seul le lecteur change.
         const old = root().querySelector('.player');
         if (old) old.replaceWith(playerBar());
-        updateVideoDock();
       }
     } else updatePosition();
   });
