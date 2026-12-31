@@ -76,8 +76,16 @@ function makeMedia(kind) {
     media.className = 'onda-video';
   }
   media.addEventListener('timeupdate', onTime);
-  media.addEventListener('ended', () => media === currentMedia() && finishItem(true));
+  media.addEventListener('ended', () => {
+    if (media !== currentMedia()) return;
+    if (ps.item?.kind === 'stream') liveLost();
+    else finishItem(true);
+  });
   media.addEventListener('error', () => {
+    if (media === currentMedia() && ps.item?.kind === 'stream') {
+      liveLost();
+      return;
+    }
     if (media !== currentMedia() || !ps.item || ps.item.kind === 'speech' || ps.item.kind === 'filler') return;
     publish({ error: 'Lecture impossible : le fichier ou le flux ne répond pas.' });
     finishItem(false);
@@ -202,18 +210,119 @@ async function mediaUrl(ep) {
   return null;
 }
 
-async function streamUrl(url) {
-  if (!/\.(m3u|pls)(\?|$)/i.test(url)) return url;
+// `look` : l'adresse n'a pas joué telle quelle, c'est peut-être une liste
+// (M3U, PLS) sans l'extension habituelle.
+async function streamUrl(url, look = false) {
+  if (!/\.(m3u|pls)(\?|$)/i.test(url)) {
+    if (!look || !/mpegurl|scpls/i.test((await call('net', 'probe', { url })).type || '')) return url;
+  }
   const res = await call('net', 'fetch', { url, maxBytes: 64 * 1024 });
   const line = String(res.text || '').split(/\r?\n/).map((l) => l.replace(/^File\d+=/i, '').trim()).find((l) => /^https?:\/\//i.test(l));
-  return line || url;
+  // HLS : le navigateur lit la liste lui-même.
+  return /#EXT-X-/.test(res.text || '') ? url : line || url;
+}
+
+// ── Direct ───────────────────────────────────────────────────────────────────
+// Une radio ne « finit » pas : si le flux se coupe, on s'y reconnecte. On ne
+// renonce que si elle ne répond vraiment plus.
+const LIVE = { check: 3000, stall: 15000, steady: 10000, firstTries: 5, tries: 40, maxWait: 30000 };
+let live = null; // { item, media, tries, played, paused, timer, watch, time, movedAt, since }
+
+function startLive(media, item) {
+  live = { item, media, tries: 0, played: false, paused: false, timer: null, time: 0, movedAt: Date.now(), since: Date.now() };
+  live.watch = setInterval(watchLive, LIVE.check);
+  return connectLive();
+}
+
+async function connectLive() {
+  const l = live;
+  if (!l) return;
+  l.timer = null;
+  l.connecting = true;
+  const url = await streamUrl(l.item.url, l.tries > 0);
+  l.connecting = false;
+  if (live !== l || l.paused) return;
+  l.media.src = url;
+  l.media.playbackRate = 1;
+  l.time = 0;
+  l.movedAt = l.since = Date.now();
+  // Un échec de chargement arrive par l'événement « error ».
+  await l.media.play().catch(() => {});
+}
+
+// Le son avance-t-il ? Un flux peut se figer sans erreur ni fin.
+function watchLive() {
+  const l = live;
+  if (!l || l.paused || l.timer || l.connecting) return;
+  const now = Date.now();
+  if (l.media.currentTime !== l.time) {
+    l.time = l.media.currentTime;
+    l.movedAt = now;
+    if (l.time > 0) {
+      l.played = true;
+      if (ps.error) publish({ error: '' });
+      if (now - l.since > LIVE.steady) l.tries = 0;
+    }
+  } else if (now - l.movedAt > LIVE.stall) liveLost();
+}
+
+function liveLost() {
+  const l = live;
+  if (!l || l.paused || l.timer) return;
+  l.tries += 1;
+  if (l.tries > (l.played ? LIVE.tries : LIVE.firstTries)) {
+    finishItem(false);
+    if (!ps.item) publish({ error: `« ${l.item.title} » ne répond pas. Vérifie la connexion ou l’adresse du flux.` });
+    return;
+  }
+  publish({ error: 'Direct interrompu, reconnexion…' });
+  l.timer = setTimeout(connectLive, Math.min(LIVE.maxWait, 500 * 2 ** (l.tries - 1)));
+}
+
+// Reprendre un direct après une pause : là où il en est, pas là où on l'a laissé.
+function toggleLive() {
+  live.paused = !live.paused;
+  if (live.paused) {
+    clearTimeout(live.timer);
+    live.timer = null;
+    release(live.media);
+    publish({ playing: false, error: '' });
+  } else connectLive();
+}
+
+function stopLive() {
+  if (!live) return;
+  clearTimeout(live.timer);
+  clearInterval(live.watch);
+  release(live.media); // sinon la radio continue d'arriver, sans être entendue
+  live = null;
+}
+
+function release(media) {
+  media.pause();
+  media.removeAttribute('src');
+  media.load();
+}
+
+let endFade = false; // fondu de fin d'un direct en cours
+function endLiveAt(media, item) {
+  untilTimer = setTimeout(() => {
+    endFade = true;
+    fadeTo(media, 0, 4, () => {
+      endFade = false;
+      if (ps.item === item) finishItem(true);
+    });
+  }, Math.max(0, item.until - Date.now()));
 }
 
 // ── Éléments ─────────────────────────────────────────────────────────────────
 async function startPlain(next, { fadeIn = false } = {}) {
   stopFiller(0.6);
   stopVoice();
+  stopLive();
   clearTimeout(untilTimer);
+  if (endFade) clearInterval(fadeTimer);
+  endFade = false;
   ps.item = next;
   publish({ error: '', duration: 0, position: 0 });
   if (!next) {
@@ -252,12 +361,10 @@ async function startPlain(next, { fadeIn = false } = {}) {
     return;
   }
   if (next.kind === 'stream') {
-    media.src = await streamUrl(next.url);
-    media.playbackRate = 1;
     media.volume = fadeIn ? 0 : baseVolume(null);
-    await media.play().catch(() => publish({ playing: false }));
-    if (fadeIn) fadeTo(media, baseVolume(null), 12);
-    if (next.until) untilTimer = setTimeout(() => fadeTo(media, 0, 4, () => finishItem(true)), Math.max(0, next.until - Date.now()));
+    if (next.until) endLiveAt(media, next);
+    await startLive(media, next);
+    if (fadeIn && ps.item === next) fadeTo(media, baseVolume(null), 12);
     return;
   }
   if (next.kind === 'voice') {
@@ -285,6 +392,8 @@ async function startPlain(next, { fadeIn = false } = {}) {
 
 function finishItem(completed) {
   const done = ps.item;
+  clearTimeout(untilTimer);
+  stopLive();
   // Minuterie « fin de l'épisode » : on s'arrête là.
   if (ps.sleepAtEnd && completed) {
     clearSleep();
@@ -340,8 +449,22 @@ async function startFiller(mode, until) {
   if (mode === 'stream' && settings().fillerStream) {
     fillerAudio = new Audio();
     fillerAudio.volume = 0;
-    fillerAudio.src = await streamUrl(settings().fillerStream);
-    await fillerAudio.play().catch(() => {});
+    const radio = fillerAudio;
+    let tries = 0;
+    const connect = async () => {
+      const src = await streamUrl(settings().fillerStream, tries > 0);
+      if (fillerAudio !== radio) return;
+      radio.src = src;
+      await radio.play().catch(() => {});
+    };
+    const again = () => {
+      tries += 1;
+      if (fillerAudio === radio && tries <= LIVE.tries) setTimeout(connect, 3000);
+    };
+    radio.addEventListener('ended', again);
+    radio.addEventListener('error', again);
+    await connect();
+    if (fillerAudio !== radio) return;
     fadeTo(fillerAudio, vol, 3);
   } else if (mode === 'generated' || (mode === 'stream' && !settings().fillerStream)) {
     filler = createMusic({ volume: vol });
@@ -501,6 +624,17 @@ export function playEpisode(id, opts = {}) {
   return startItem({ kind: 'episode', id, title: ep?.title || 'Épisode', occKey: opts.occKey || ep?.occ || null, showId: ep?.showId || null }, opts);
 }
 
+// Quand couper un direct : à la fin de son créneau s'il est en cours. Lancé à
+// la main en dehors (ou « Écouter maintenant »), il joue jusqu'à ce qu'on
+// l'arrête — un créneau déjà fini le coupait au bout de quelques secondes.
+function liveEnd(show, occ, { queued = false, open = false } = {}) {
+  const now = Date.now();
+  const length = show.duration * 60000;
+  if (queued) return now + length;
+  const inSlot = occ.at - 60_000 <= now && now < occ.at + length - 5000;
+  return !open && inSlot ? occ.at + length : null;
+}
+
 export async function playOccurrence(occ, opts = {}) {
   const show = engine.showById(occ.showId);
   if (!show) return;
@@ -508,7 +642,7 @@ export async function playOccurrence(occ, opts = {}) {
   if (show.id === MATINALE_ID) return playMatinale({ ...opts, occKey: occ.key });
   if (show.source.kind === 'stream') {
     if (!opts.queued) ps.queue = [];
-    return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: (opts.queued ? Date.now() : occ.at) + show.duration * 60000, occKey: occ.key, showId: show.id }, opts);
+    return startItem({ kind: 'stream', url: show.source.urls[0], title: show.name, until: liveEnd(show, occ, opts), occKey: occ.key, showId: show.id }, opts);
   }
   let ids = (occ.episodes || []).filter((id) => engine.episodeById(id)?.status === 'ready');
   if (!ids.length) ids = state.episodes.filter((e) => (e.occ === occ.key || e.alsoOcc?.includes(occ.key)) && e.status === 'ready').map((e) => e.id);
@@ -558,7 +692,7 @@ export async function playByName(name) {
   const now = Date.now();
   const occ = engine.view().upcoming.filter((o) => o.showId === show.id).sort((a, b) => Math.abs(a.at - now) - Math.abs(b.at - now))[0]
     || { key: `${show.id}@now-${now}`, showId: show.id, at: now, episodes: [] };
-  await playOccurrence(occ);
+  await playOccurrence(occ, { open: true });
   return { ok: true, title: show.name };
 }
 
@@ -578,6 +712,10 @@ export function togglePause() {
   if (!ps.item) return;
   if (ps.item.kind === 'filler') {
     stop();
+    return;
+  }
+  if (live) {
+    toggleLive();
     return;
   }
   const media = el();
@@ -659,6 +797,7 @@ export function stop() {
   clearInterval(fadeTimer);
   stopFiller(0.8);
   stopVoice();
+  stopLive();
   if (audio) {
     audio.pause();
     audio.removeAttribute('src');

@@ -1063,6 +1063,29 @@ export function pickSummary(source) {
   return `${n}${label}${rhythm}`;
 }
 
+// Le même épisode sous deux adresses (chaîne, playlist, « short ») : une vidéo
+// YouTube se reconnaît à son identifiant.
+export const trackId = (item) => youtubeVideoId(item?.url || item?.key) || String(item?.key || '');
+
+// Surveillance : ce qui est apparu dans la liste depuis la dernière fois.
+// `seen` : ce qui y était déjà. Un élément inconnu placé APRÈS tous ceux déjà
+// vus est un vieil épisode remonté dans la fenêtre, pas une nouveauté.
+export function newItems(items, seen) {
+  const date = (i) => i.published || i.guessedDate || 0;
+  const groups = new Map(); // un lien à la fois : leurs dates ne se comparent pas toujours
+  for (const i of items || []) {
+    if (!groups.has(i.link)) groups.set(i.link, []);
+    groups.get(i.link).push(i);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    const sorted = [...list].sort((a, b) => date(b) - date(a));
+    const last = sorted.findLastIndex((i) => seen.has(trackId(i)));
+    out.push(...(last < 0 ? sorted : sorted.slice(0, last)).filter((i) => !seen.has(trackId(i))));
+  }
+  return out.sort((a, b) => date(b) - date(a));
+}
+
 // Surveillance : la vérification est-elle due maintenant ?
 export function watchDue(watch, lastAt, now, generalMinutes = 180, foundToday = false) {
   if (!watch?.enabled) return false;

@@ -498,7 +498,7 @@ function showCard(s, v, now) {
       src.kind === 'voice' ? h('div', {}, icon(voiceErr ? 'alert' : engine.isMakingVoice(s.id) ? 'loader' : 'check', engine.isMakingVoice(s.id) ? 'spin' : ''), h('span', { class: voiceErr ? 'err' : '' }, voiceErr || (engine.isMakingVoice(s.id) ? 'Fabrication du fichier…' : engine.voiceReady(s) ? `Fichier prêt · ${L.clock(engine.voiceReady(s).duration)}` : 'Fichier fabriqué à la première utilisation'))) : src.kind !== 'stream' ? h('div', {}, icon('wand'), h('span', {}, L.pickSummary(src))) : s.record ? h('div', {}, icon('rec'), h('span', {}, `Enregistré ${s.duration} min`)) : null,
       renewalLine(s),
       engine.isPoolShow(s) && src.kind !== 'voice' ? h('div', {}, icon('download'), h('span', {}, src.kind === 'folder' ? 'Lue sur place, au hasard' : `Réserve : ${state.episodes.filter((e) => e.showId === s.id && e.origin === 'pool' && e.status === 'ready' && !e.poolPlays).length} morceau(x) prêts`)) : null,
-      src.watch.enabled ? h('div', {}, icon('eye'), h('span', {}, `Surveillé${w?.at ? ` · vu ${L.hm(w.at)}` : ''}${w?.error ? ` · ${w.error}` : ''}`)) : null,
+      src.watch.enabled ? h('div', {}, icon('eye'), h('span', {}, `Surveillé${src.watch.onePerDay && engine.foundToday(s) ? ' · trouvé aujourd’hui, reprise demain' : w?.at ? ` · vu ${L.hm(w.at)}` : ''}${w?.error ? ` · ${w.error}` : ''}`)) : null,
       next ? h('div', {}, icon('clock'), h('span', {}, `Prochain : ${new Date(next.at).toLocaleDateString('fr-FR', { weekday: 'short' })} ${L.hm(next.at)} (${L.untilLabel(next.at, now)})`)) : null,
     ),
     h('footer', {},
@@ -1667,7 +1667,7 @@ function playerBar() {
   const show = item ? engine.showById(item.showId) : null;
   const isEp = item?.kind === 'episode';
   const s = state.settings;
-  const sub = !item ? '' : item.antenna ? `Antenne${show ? ` · ${show.name}` : ''}` : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? 'En direct' : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
+  const sub = !item ? '' : item.antenna ? `Antenne${show ? ` · ${show.name}` : ''}` : item.kind === 'filler' ? 'Musique d’enchaînement' : item.kind === 'stream' ? `En direct${item.until ? ` jusqu’à ${L.hm(item.until)}` : ''}` : item.kind === 'speech' ? 'Ma matinale' : show?.name || 'Onda';
   const seek = h('input', { type: 'range', min: 0, max: Math.max(1, Math.round(p.duration || 1)), value: Math.round(p.position || 0), disabled: !isEp, oninput: (e) => player.seekTo(Number(e.target.value)) });
   const pos = h('span', {}, L.clock(p.position));
   playerEl = { seek, pos };

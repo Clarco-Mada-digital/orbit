@@ -26,6 +26,21 @@ métadonnées publiques de la page de l’épisode sélectionné. En l’absence
 de correspondance, Onda passe à la règle suivante puis au format par défaut.
 Cette condition ne retire aucun épisode de la programmation.
 
+## Surveillance
+
+Onda retient ce que la liste contenait déjà : seul un épisode **apparu depuis**
+est une nouveauté. Sans nouveauté, rien n’est récupéré. Avec **Une seule
+publication par jour**, dès que l’épisode du jour est là — trouvé par la
+surveillance ou préparé pour un passage — la recherche reprend le lendemain,
+et un second passage le même jour rediffuse cet épisode. Un épisode daté de la
+veille ne compte pas : celui du jour reste attendu.
+
+## Radio en direct
+
+**Écouter maintenant** joue le direct jusqu’à ce que tu l’arrêtes. Un passage
+prévu s’arrête à la fin de son créneau. Si le flux se coupe ou se fige, Onda
+s’y reconnecte toute seule. Après une pause, l’écoute reprend en direct.
+
 ## Renouveler la réserve de musique
 
 Une source « Musique » (ou jingles) qui pioche dans des liens finit par

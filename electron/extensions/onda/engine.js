@@ -14,7 +14,7 @@ import { call } from './host.js';
 import { state, changed, save, newId, MAX_EPISODES, MAX_SHOWS } from './store.js';
 import {
   mediaDescription, videoAt, normalizeShow, normalizeSettings, upcoming, matinaleShow, MATINALE_ID, chainablePairs, parseFeed, classifyUrl,
-  applyFilters, pickItems, ymd, addDays, watchDue, parseOpml, buildOpml, retentionVictims, weatherSentence,
+  applyFilters, pickItems, ymd, addDays, watchDue, newItems, trackId, parseOpml, buildOpml, retentionVictims, weatherSentence,
   safeUrl, isLocalAddress, emptyMemory, DAY_MS, POOL_SIZE, renewMs, renewWindow,
   isYoutube, youtubeFeedUrl, youtubeFeedFromHtml, parseYoutubeFeed, youtubeVideoId,
   voiceSignature, announceText, voiceKey, voiceFor,
@@ -164,13 +164,13 @@ export async function resolveSource(source, { cacheKey = null, maxAge = 5 * 60_0
       }
     }));
     const seen = new Set();
-    for (const list of lists) {
+    lists.forEach((list, link) => {
       for (const item of list || []) {
-        if (seen.has(item.key)) continue;
-        seen.add(item.key);
-        result.items.push(item);
+        if (seen.has(trackId(item))) continue;
+        seen.add(trackId(item));
+        result.items.push({ ...item, link });
       }
-    }
+    });
   }
   if (cacheKey) sourceCache.set(cacheKey, { at: Date.now(), sig, result });
   // Pochette de la source (podcast, chaîne) : gardée pour l'affichage.
@@ -319,9 +319,22 @@ async function downloadInto(ep, item) {
   return e;
 }
 
+const sameTrack = (e, show, item) => e.showId === show.id && trackId(e) === trackId(item);
+
 // Un élément choisi → un épisode prêt (réutilise ce que la surveillance a déjà
-// rapatrié).
-async function materialize(show, item, occ, origin = 'show') {
+// rapatrié). L'horaire et la surveillance peuvent vouloir le même épisode au
+// même moment : l'un après l'autre, le second retrouve celui du premier.
+const fetching = new Map(); // émission + épisode → Promise
+function materialize(show, item, occ, origin = 'show') {
+  const lock = `${show.id}|${trackId(item)}`;
+  const turn = (fetching.get(lock) || Promise.resolve()).catch(() => {}).then(() => materializeNow(show, item, occ, origin));
+  fetching.set(lock, turn);
+  const release = () => fetching.get(lock) === turn && fetching.delete(lock);
+  turn.then(release, release);
+  return turn;
+}
+
+async function materializeNow(show, item, occ, origin) {
   const at = occ?.at ?? Date.now();
   // Une seule page, celle de l’épisode retenu. Aucun appel pour une règle de titre.
   if (item.via === 'media' && !item.description && safeUrl(item.url) && !isLocalAddress(item.url) &&
@@ -330,8 +343,9 @@ async function materialize(show, item, occ, origin = 'show') {
     if (page.ok) item.description = mediaDescription(page.text);
   }
   const video = item.via === 'media' && videoAt(show.source, at, item);
-  const ready = state.episodes.find(e => e.key === item.key && e.showId === show.id &&
-    e.status === 'ready' && Boolean(e.video) === video);
+  const ready = state.episodes.find(e => sameTrack(e, show, item) && e.status === 'ready'
+    // La surveillance n'a pas d'heure de passage : le format déjà là convient.
+    && (origin === 'watch' || Boolean(e.video) === video));
   if (ready) {
     if (item.description) ready.description = item.description;
     if (occ) {
@@ -341,8 +355,11 @@ async function materialize(show, item, occ, origin = 'show') {
     changed();
     return ready;
   }
+  // Un essai raté du même épisode : le nouveau le remplace.
+  for (const e of state.episodes.filter((x) => x.status === 'error' && sameTrack(x, show, item))) removeEpisode(e.id, false);
   const ep = addEpisode({
     showId: show.id,
+    published: item.published || 0,
     occ: occ?.key || null,
     key: item.key,
     title: item.title,
@@ -354,8 +371,29 @@ async function materialize(show, item, occ, origin = 'show') {
     video,
     origin,
   });
-  return downloadInto(ep, { ...item, video, folderId: show.source.folderId });
+  const done = await downloadInto(ep, { ...item, video, folderId: show.source.folderId });
+  dropWatchedTwins();
+  return done;
 }
+
+// Une copie venue de la surveillance ne reste pas à côté du même épisode
+// récupéré pour un passage (autre format, ou doublon d'une version d'avant).
+function dropWatchedTwins() {
+  const busy = new Set([player?.playingEpisodeId?.(), ...(player?.queuedEpisodeIds?.() || [])]);
+  const twins = state.episodes.filter((e) => e.origin === 'watch' && !e.occ && !e.position && !e.pinned && !busy.has(e.id)
+    && state.episodes.some((o) => o.id !== e.id && o.status === 'ready' && o.origin !== 'watch' && o.showId === e.showId && trackId(o) === trackId(e)));
+  for (const e of twins) removeEpisode(e.id, false);
+  return twins.length;
+}
+
+// « Une seule publication par jour » : l'épisode du jour, d'où qu'il vienne
+// (horaire ou surveillance). Sans date de publication, seule une nouveauté
+// trouvée par la surveillance est datée : du jour de son arrivée.
+const publishedOn = (e, day) => (e.published || e.origin === 'watch') && ymd(new Date(e.published || e.addedAt)) === day;
+const oneADay = (show) => show.source.watch.enabled && show.source.watch.onePerDay;
+export const foundToday = (show, day = ymd(new Date())) =>
+  state.episodes.some((e) => e.showId === show.id && ['ready', 'downloading'].includes(e.status) && publishedOn(e, day))
+  || state.watch[show.id]?.foundDay === day;
 
 // Épisodes d'un passage (y compris ceux repris d'un passage plus tôt le même jour).
 const episodesOf = (key) => state.episodes.filter((e) => (e.occ === key || e.alsoOcc?.includes(key)) && e.status !== 'error');
@@ -368,8 +406,12 @@ export function prepare(show, occ, { final = true } = {}) {
   const day = ymd(new Date(occ.at));
   // Pour une rediffusion, conserver les titres même si le format change.
   let repeat = null;
-  if (show.source.mode === 'date' || show.source.advance === 'daily') {
-    const same = state.episodes.filter((e) => e.showId === show.id && e.day === day && e.status !== 'error' && e.occ !== occ.key);
+  const once = oneADay(show) && (show.source.mode === 'new' || show.source.mode === 'newest');
+  if (show.source.mode === 'date' || show.source.advance === 'daily' || once) {
+    const same = state.episodes.filter((e) => e.showId === show.id && e.day === day && e.status !== 'error' && e.occ !== occ.key
+      // Un seul épisode par jour : le second passage le rediffuse, sans aller
+      // chercher un ancien. Un épisode de la veille, lui, laisse la place.
+      && (!once || show.source.advance === 'daily' || publishedOn(e, day) || (!e.published && state.watch[show.id]?.foundDay !== day)));
     if (same.length) {
       const firstOcc = same[0].occ;
       const group = same.filter(e => e.occ === firstOcc || e.alsoOcc?.includes(firstOcc));
@@ -483,28 +525,51 @@ async function prepareReplacement(show, alt, occ, day, reason) {
 
 // ── Surveillance des liens ───────────────────────────────────────────────────
 async function runWatch(show) {
-  const w = state.watch[show.id] || {};
-  state.watch[show.id] = { ...w, at: Date.now() };
+  const before = state.watch[show.id] || {};
+  state.watch[show.id] = { ...before, at: Date.now() };
   save();
   try {
-    const { items, errors } = await candidates(show, { maxAge: 60_000 });
-    const known = new Set([...(state.memory[show.id]?.played || []), ...state.episodes.filter((e) => e.showId === show.id).map((e) => e.key)]);
-    const fresh = items
-      .filter((i) => !known.has(i.key))
-      .sort((a, b) => (b.published || b.guessedDate || 0) - (a.published || a.guessedDate || 0))
-      .slice(0, show.source.watch.onePerDay ? 1 : show.source.watch.max);
-    for (const item of fresh) await materialize(show, item, null, 'watch').catch(() => {});
+    const { watch, filters } = show.source;
+    // Toute la liste, sans la tranche du renouvellement : elle change toute seule.
+    const res = await resolveSource(show.source, { cacheKey: show.id, maxAge: 60_000 });
+    const banned = new Set(state.banned[show.id] || []);
+    const owned = new Set([
+      ...(state.memory[show.id]?.played || []).map((key) => trackId({ key })),
+      ...state.episodes.filter((e) => e.showId === show.id && e.status !== 'error').map(trackId),
+    ]);
+    // Première fois : ce qu'Onda possède déjà sert de repère.
+    const seen = new Set([...(before.seen || []), ...owned]);
+    const usable = applyFilters(res.items, filters).filter((i) => !banned.has(i.key));
+    const isNew = new Set(newItems(res.items, seen).map((i) => i.key));
+    const fresh = newItems(usable.filter((i) => isNew.has(i.key)), new Set());
+    const wanted = fresh.slice(0, watch.onePerDay ? 1 : watch.max);
+    const got = [];
+    const waiting = new Set(); // à reprendre à la prochaine vérification
+    if (!watch.onePerDay) for (const i of fresh.slice(watch.max)) waiting.add(trackId(i));
+    for (const item of wanted) {
+      try {
+        await materialize(show, item, null, 'watch');
+        got.push(item);
+      } catch {
+        waiting.add(trackId(item));
+      }
+    }
     const today = ymd(new Date());
+    // Trouvé : plus rien à chercher avant demain. Un épisode daté d'hier ne
+    // compte pas, celui d'aujourd'hui est encore attendu.
+    const isToday = got.some((i) => !i.published || ymd(new Date(i.published)) === today);
+    const listed = res.items.map(trackId).filter((id) => !waiting.has(id));
     state.watch[show.id] = {
       at: Date.now(),
-      found: fresh.length,
-      foundDay: fresh.length ? today : w.foundDay || '',
-      error: !items.length && errors.length ? errors[0].error : '',
+      found: got.length,
+      foundDay: isToday ? today : before.foundDay || '',
+      seen: [...new Set([...listed, ...(before.seen || [])])].filter((id) => !waiting.has(id)).slice(0, 300),
+      error: !res.items.length && res.errors.length ? res.errors[0].error : '',
     };
-    if (fresh.length && state.settings.notify) {
+    if (got.length && state.settings.notify) {
       call('notify', 'show', {
-        title: `${show.name} — ${fresh.length > 1 ? `${fresh.length} nouveautés` : 'nouveauté'}`,
-        body: fresh.map((i) => i.title).join(' · ').slice(0, 280),
+        title: `${show.name} — ${got.length > 1 ? `${got.length} nouveautés` : 'nouveauté'}`,
+        body: got.map((i) => i.title).join(' · ').slice(0, 280),
         tag: 'queue',
         silent: true,
       });
@@ -517,7 +582,10 @@ async function runWatch(show) {
 
 export function watchNow(showId) {
   const show = showById(showId);
-  return show ? runWatch(show) : Promise.resolve();
+  if (!show) return Promise.resolve();
+  const key = `watch:${show.id}`;
+  if (!jobs.has(key)) jobs.set(key, runWatch(show).finally(() => jobs.delete(key)));
+  return jobs.get(key);
 }
 
 // ── Réserve de musique et de jingles ─────────────────────────────────────────
@@ -787,12 +855,8 @@ function tick() {
   // Surveillance des liens.
   const today = ymd(new Date(now));
   for (const show of state.shows) {
-    if (!show.enabled || !show.source.watch.enabled || jobs.has(`watch:${show.id}`)) continue;
-    const w = state.watch[show.id] || {};
-    if (watchDue(show.source.watch, w.at, now, s.watchMinutes, w.foundDay === today)) {
-      const job = runWatch(show).finally(() => jobs.delete(`watch:${show.id}`));
-      jobs.set(`watch:${show.id}`, job);
-    }
+    if (!show.enabled || !show.source.watch.enabled) continue;
+    if (watchDue(show.source.watch, state.watch[show.id]?.at, now, s.watchMinutes, foundToday(show, today))) watchNow(show.id);
   }
   // Vérification du lendemain, chaque soir.
   const nowHm = new Date(now).toTimeString().slice(0, 5);
@@ -892,6 +956,7 @@ async function checkTomorrow() {
 
 // ── Conservation ─────────────────────────────────────────────────────────────
 export async function cleanup(playingId = player?.playingEpisodeId?.()) {
+  const twins = dropWatchedTwins();
   const now = Date.now();
   const keep = [playingId, ...(player?.queuedEpisodeIds?.() || [])];
   for (const o of upcoming(allShows(), now, now + DAY_MS)) for (const e of episodesOf(o.key)) keep.push(e.id);
@@ -926,7 +991,7 @@ export async function cleanup(playingId = player?.playingEpisodeId?.()) {
       if (!used.has(f.file) && !busy.has(id) && now - f.mtime > 3600_000) call('files', 'remove', { file: f.file });
     }
   }
-  if (victims.length) changed();
+  if (victims.length || twins) changed();
 }
 
 export function removeEpisode(id, notify = true) {
@@ -948,7 +1013,10 @@ export function saveShow(raw) {
   const i = state.shows.findIndex((s) => s.id === clean.id);
   if (i >= 0) {
     // Source changée : la mémoire du choix repart de zéro.
-    if (JSON.stringify(state.shows[i].source.urls) !== JSON.stringify(clean.source.urls) || state.shows[i].source.folderId !== clean.source.folderId) delete state.memory[clean.id];
+    if (JSON.stringify(state.shows[i].source.urls) !== JSON.stringify(clean.source.urls) || state.shows[i].source.folderId !== clean.source.folderId) {
+      delete state.memory[clean.id];
+      delete state.watch[clean.id];
+    }
     state.shows[i] = clean;
   } else if (state.shows.length >= MAX_SHOWS) return { ok: false, error: 'trop d’émissions' };
   else state.shows.push(clean);
